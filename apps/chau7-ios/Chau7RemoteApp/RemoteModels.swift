@@ -85,20 +85,19 @@ enum RemoteTerminalViewportGeometry {
         )
     }
 
-    /// Pixel size for a host-rendered alternate screen. Its terminal grid is
-    /// authoritative, so every source cell keeps its real dimensions and the
-    /// scroll view pans over the full grid instead of folding rows to the phone.
-    static func alternateScreenContentSize(
+    /// Fit a cursor-positioned host grid to the phone without breaking rows.
+    static func alternateScreenLayout(
         cols: Int,
         rows: Int,
         cell: CGSize,
         viewport: CGSize
-    ) -> CGSize? {
+    ) -> (scale: CGFloat, contentSize: CGSize)? {
         guard cols > 0, rows > 0, cell.width >= 1, cell.height >= 1 else { return nil }
         guard viewport.width > 0, viewport.height > 0 else { return nil }
-        return CGSize(
-            width: max(viewport.width, CGFloat(cols) * cell.width),
-            height: max(viewport.height, CGFloat(rows) * cell.height)
+        let scale = min(1, viewport.width / (CGFloat(cols) * cell.width))
+        return (
+            scale,
+            CGSize(width: viewport.width, height: max(viewport.height, CGFloat(rows) * cell.height * scale))
         )
     }
 }

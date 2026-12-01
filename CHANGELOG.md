@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fit full-screen terminal apps to the iPhone’s width while preserving their cursor and layout. Tall screens can still scroll vertically.
+
 - Record the type and duration of remote relay disconnects to make connection problems easier to diagnose.
 
 - Keep AI notification messages out of the application log while retaining event type and tool for diagnostics.

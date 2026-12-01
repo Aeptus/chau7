@@ -347,6 +347,7 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
 
         scrollView.delegate = self
         scrollView.backgroundColor = .clear
+        scrollView.contentInsetAdjustmentBehavior = .never
         scrollView.alwaysBounceVertical = true
         scrollView.showsVerticalScrollIndicator = true
         addSubview(scrollView)
@@ -416,7 +417,7 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         if isAlternateScreenActive {
-            canvasView.contentOffset = scrollView.contentOffset
+            canvasView.contentOffsetY = scrollView.contentOffset.y
             return
         }
         guard let store, let renderState else { return }
@@ -441,29 +442,24 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
 
     private func recalculateViewport() {
         guard let store else { return }
-        let width = max(availableSize.width, bounds.width)
-        let height = max(availableSize.height, bounds.height)
-        guard width > 0, height > 0 else { return }
+        guard let grid = RemoteTerminalViewportGeometry.gridSize(available: bounds.size, cell: cellSize)
+            ?? RemoteTerminalViewportGeometry.gridSize(available: availableSize, cell: cellSize) else { return }
+        guard grid.cols != viewportCols || grid.rows != viewportRows else { return }
 
-        let newCols = max(1, Int(floor(width / max(cellSize.width, 1))))
-        let newRows = max(1, Int(floor(height / max(cellSize.height, 1))))
-        guard newCols != viewportCols || newRows != viewportRows else { return }
-
-        viewportCols = newCols
-        viewportRows = newRows
-        store.setViewport(cols: newCols, rows: newRows)
+        viewportCols = grid.cols
+        viewportRows = grid.rows
+        store.setViewport(cols: grid.cols, rows: grid.rows)
     }
 
     private func syncScrollPosition(force: Bool) {
         isSyncingScroll = true
         defer { isSyncingScroll = false }
 
-        scrollView.showsHorizontalScrollIndicator = isAlternateScreenActive
-        scrollView.alwaysBounceHorizontal = isAlternateScreenActive
-
         guard let renderState else {
             scrollContentView.frame = CGRect(origin: .zero, size: bounds.size)
             scrollView.contentSize = bounds.size
+            canvasView.presentationScale = 1
+            canvasView.contentOffsetY = 0
             canvasView.frame = bounds
             return
         }
@@ -476,20 +472,21 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
             isDecelerating: scrollView.isDecelerating
         )
         if isAlternateScreenActive {
-            let contentSize = RemoteTerminalViewportGeometry.alternateScreenContentSize(
+            let layout = RemoteTerminalViewportGeometry.alternateScreenLayout(
                 cols: renderState.cols,
                 rows: renderState.rows,
                 cell: cellSize,
                 viewport: bounds.size
-            ) ?? bounds.size
+            )
+            let contentSize = layout?.contentSize ?? bounds.size
+            canvasView.presentationScale = layout?.scale ?? 1
             scrollContentView.frame = CGRect(origin: .zero, size: contentSize)
             scrollView.contentSize = contentSize
-            let maxX = max(0, contentSize.width - bounds.width)
             let maxY = max(0, contentSize.height - bounds.height)
             let targetOffset = alternateScreenModeChanged
                 ? CGPoint.zero
                 : CGPoint(
-                    x: min(max(scrollView.contentOffset.x, 0), maxX),
+                    x: 0,
                     y: min(max(scrollView.contentOffset.y, 0), maxY)
                 )
             if maySynchronize && (force || alternateScreenModeChanged
@@ -500,7 +497,7 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
             // A viewport-sized layer avoids allocating/rasterizing the whole TUI.
             // Translate drawing instead of moving a source-grid-sized UIView.
             canvasView.frame = bounds
-            canvasView.contentOffset = scrollView.contentOffset
+            canvasView.contentOffsetY = scrollView.contentOffset.y
             canvasView.setNeedsDisplay()
             lastSyncedAlternateScreenActive = true
             return
@@ -508,7 +505,8 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
 
         lastSyncedAlternateScreenActive = false
         canvasView.frame = bounds
-        canvasView.contentOffset = .zero
+        canvasView.contentOffsetY = 0
+        canvasView.presentationScale = 1
 
         // Content height is measured in phone-width rows, which is what the canvas
         // paints: the engine holds the wider source grid, so its own row count
@@ -533,9 +531,14 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
 
 private final class RemoteTerminalCanvasView: UIView {
     var isAlternateScreenActive = false
-    var contentOffset: CGPoint = .zero {
+    var contentOffsetY: CGFloat = 0 {
         didSet {
-            if contentOffset != oldValue { setNeedsDisplay() }
+            if contentOffsetY != oldValue { setNeedsDisplay() }
+        }
+    }
+    var presentationScale: CGFloat = 1 {
+        didSet {
+            if presentationScale != oldValue { setNeedsDisplay() }
         }
     }
     private var renderState: RemoteTerminalRenderState?
@@ -615,20 +618,22 @@ private final class RemoteTerminalCanvasView: UIView {
 
         let cellW = metrics.cellWidth
         let cellH = metrics.cellHeight
-        // The engine holds the source grid (Mac PTY width); this canvas holds
-        // phone-width rows. Each source row is re-wrapped across as many
-        // phone-width rows as it needs, so the content reads top-to-bottom on a
-        // narrow screen instead of being clipped.
+        // Shell output reflows to the phone's width. Full-screen apps keep
+        // their source grid and scale it uniformly so cursor positions agree.
         let displayCols = isAlternateScreenActive
             ? sourceCols
             : max(1, Int((bounds.width / cellW).rounded(.down)))
-        let visibleRect = rect.intersection(bounds).offsetBy(dx: contentOffset.x, dy: contentOffset.y)
-        context.translateBy(x: -contentOffset.x, y: -contentOffset.y)
+        let inverseScale = 1 / presentationScale
+        let visibleRect = rect.intersection(bounds)
+            .offsetBy(dx: 0, dy: contentOffsetY)
+            .applying(CGAffineTransform(scaleX: inverseScale, y: inverseScale))
+        context.translateBy(x: 0, y: -contentOffsetY)
+        context.scaleBy(x: presentationScale, y: presentationScale)
 
         // Preferred path: the engine already folded the grid to the phone's
         // width, joining soft-wrapped rows, so painting is a blit — no
         // source-to-display index remap and no per-cell fold decision.
-        if let displayState, displayState.displayCols == displayCols, displayState.displayRows > 0 {
+        if !isAlternateScreenActive, let displayState, displayState.displayCols == displayCols, displayState.displayRows > 0 {
             // Folded rows can outnumber the rows that fit. Shift the surplus
             // above the canvas so the newest output and the cursor stay visible.
             let firstRow = RemoteTerminalScrollPolicy.firstFoldedRow(
