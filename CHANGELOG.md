@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Keep iPhone decision cards visible while replies are pending and show Mac confirmation or recovery steps for approvals.
+- Keep iPhone decision cards visible while replies are pending. Show when the Mac confirms an approval and let users check again after a lost connection.
 
 - Submit Codex replies made on iPhone after the selected answer reaches its editor.
 

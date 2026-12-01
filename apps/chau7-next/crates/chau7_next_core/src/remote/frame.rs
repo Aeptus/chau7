@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn frame_type_codes_match_go_client() {
         // services/chau7-remote/internal/protocol/frame.go
-        let expected: [(RemoteFrameType, u8); 29] = [
+        let expected = [
             (RemoteFrameType::Hello, 0x01),
             (RemoteFrameType::PairRequest, 0x02),
             (RemoteFrameType::PairAccept, 0x03),

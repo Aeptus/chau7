@@ -36,47 +36,10 @@ struct ApprovalsView: View {
                 }
             }
             .background(Color(.systemGroupedBackground))
-            .safeAreaInset(edge: .bottom) {
-                if let notice = client.decisionNotice {
-                    DecisionNoticeBanner(notice: notice) { client.dismissDecisionNotice(id: notice.id) }
-                }
-            }
+            .safeAreaInset(edge: .bottom) { decisionFeedback }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    if decisions.isEmpty {
-                        Text("Approvals").font(.headline)
-                    } else {
-                        QueueIndicator(index: currentIndex, count: decisions.count)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if !client.approvalHistory.isEmpty {
-                        Button {
-                            showHistory = true
-                        } label: {
-                            Image(systemName: "clock.arrow.circlepath")
-                        }
-                        .accessibilityLabel("Decision history")
-                    }
-                }
-            }
+            .toolbar { approvalsToolbar }
             .sheet(isPresented: $showHistory) { historySheet }
-            .sensoryFeedback(.success, trigger: client.decisionNotice?.id) { _, _ in
-                client.decisionNotice?.kind == .confirmed
-            }
-            .task(id: client.decisionNotice?.id) {
-                guard let notice = client.decisionNotice, notice.kind != .warning else { return }
-                try? await Task.sleep(for: .seconds(8))
-                if !Task.isCancelled {
-                    client.dismissDecisionNotice(id: notice.id)
-                }
-            }
-            .onChange(of: client.decisionNotice?.id) { _, _ in
-                if let notice = client.decisionNotice {
-                    UIAccessibility.post(notification: .announcement, argument: notice.title)
-                }
-            }
             .alert(
                 pendingPromptConfirmation?.title ?? "Confirm Prompt Response",
                 isPresented: pendingPromptConfirmationBinding
@@ -105,6 +68,49 @@ struct ApprovalsView: View {
         .onChange(of: client.approvalsNavigation, initial: true) { _, navigation in
             guard navigation != nil else { return }
             focus(client.takeApprovalsNavigation())
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var approvalsToolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            if decisions.isEmpty {
+                Text("Approvals").font(.headline)
+            } else {
+                QueueIndicator(index: currentIndex, count: decisions.count)
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if !client.approvalHistory.isEmpty {
+                Button {
+                    showHistory = true
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                }
+                .accessibilityLabel("Decision history")
+            }
+        }
+    }
+
+    private var decisionFeedback: some View {
+        let notice = client.decisionNotice
+        return Group {
+            if let notice {
+                DecisionNoticeBanner(notice: notice) { client.dismissDecisionNotice(id: notice.id) }
+            }
+        }
+        .sensoryFeedback(.success, trigger: notice?.id) { _, _ in notice?.kind == .confirmed }
+        .task(id: notice?.id) {
+            guard let notice, notice.kind != .warning else { return }
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled {
+                client.dismissDecisionNotice(id: notice.id)
+            }
+        }
+        .onChange(of: notice?.id) { _, _ in
+            if let notice {
+                UIAccessibility.post(notification: .announcement, argument: notice.title)
+            }
         }
     }
 
