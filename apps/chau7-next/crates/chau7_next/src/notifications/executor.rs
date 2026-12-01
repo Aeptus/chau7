@@ -223,6 +223,19 @@ fn style_tab(action: &NotificationActionConfig, event: &AiEvent, cx: &mut App) -
         );
         return ExecutionReport::failure("styleTab missing explicit tabID");
     };
+    use chau7_next_core::notifications::canonical::NotificationSemanticKind as K;
+    let semantic = chau7_next_core::notifications::delivery::semantic_kind(event);
+    if super::has_pending_tab_wait(tab, cx)
+        && !matches!(
+            semantic,
+            K::PermissionRequired | K::WaitingForInput | K::AttentionRequired
+        )
+    {
+        return ExecutionReport {
+            notes: vec!["Preserved the tab style for an open request".into()],
+            ..ExecutionReport::default()
+        };
+    }
     // A style already applied with its auto-clear running is not re-applied
     // (re-notifications must not restart the countdown).
     {

@@ -953,8 +953,9 @@ impl ShellSession {
                 if self.status == CommandStatus::Done && self.last_feedback_at.is_some() {
                     return false;
                 }
-                // PreToolUse can precede approval; completion proves the tool ran.
-                if kind != "tool_start" {
+                // Claude resolves approvals with a correlated permission_resolved
+                // event. Other providers may report completion as their only signal.
+                if kind != "tool_start" && provider.as_deref() != Some("claude") {
                     self.pending_feedback_approval = false;
                 }
             }
@@ -962,12 +963,12 @@ impl ShellSession {
             "user_input_requested" | "waiting_input" => self.pending_feedback_input = true,
             "approval_resolved" | "permission_resolved" => self.pending_feedback_approval = false,
             "user_input_resolved" => self.pending_feedback_input = false,
-            "response_failed" | "turn_completed" | "finished" => {
+            "response_failed" | "session_end" | "turn_completed" | "finished" => {
                 self.pending_feedback_approval = false;
                 self.pending_feedback_input = false;
                 self.provider_has_authoritative_notifications = true;
                 self.last_feedback_at = Some(observed_at);
-                self.set_status(if kind == "response_failed" {
+                self.set_status(if matches!(kind, "response_failed" | "session_end") {
                     CommandStatus::Idle
                 } else {
                     CommandStatus::Done
@@ -2004,6 +2005,10 @@ mod tests {
             s.apply_agent_feedback("tool_start", provider, Some("thread-1"), 604.0);
             assert_eq!(s.status(), CommandStatus::ApprovalRequired);
             s.apply_agent_feedback("tool_complete", provider, Some("thread-1"), 605.0);
+            if provider == "claude" {
+                assert_eq!(s.status(), CommandStatus::ApprovalRequired);
+                s.apply_agent_feedback("permission_resolved", provider, Some("thread-1"), 605.0);
+            }
             assert_eq!(s.status(), CommandStatus::Running);
             s.apply_agent_feedback("turn_completed", provider, Some("thread-1"), 606.0);
             assert_eq!(s.status(), CommandStatus::Done);

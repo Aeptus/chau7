@@ -3,11 +3,12 @@
 //! evidence never merges their authoritative state.
 use super::{
     adapters::AcceptedEvent,
-    observation::{Alias, Observation, SourceClass, State},
+    observation::{Alias, Lifecycle, Observation, SourceClass, State},
 };
 use crate::ai::event::{AiEvent, AiEventReliability};
 use chrono::{DateTime, Duration, Utc};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use uuid::Uuid;
 
 pub const TERMINAL_REPEAT_WINDOW: Duration = Duration::seconds(10);
 pub const RECORD_RETENTION: Duration = Duration::minutes(30);
@@ -20,9 +21,15 @@ pub enum Decision {
 struct Record {
     aliases: BTreeSet<Alias>,
     state: State,
+    pending: BTreeSet<State>,
     strength: u16,
     updated: DateTime<Utc>,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RawTransition {
+    pub ended_wait: bool,
+}
+
 #[derive(Debug)]
 pub struct Reconciler {
     records: BTreeMap<String, Record>,
@@ -47,73 +54,74 @@ impl Reconciler {
         self.records.clear();
         self.by_alias.clear();
     }
-    pub fn observe_raw(&mut self, event: &AiEvent, now: DateTime<Utc>) -> Option<String> {
-        let mut o = Observation::lifecycle(event, now)?;
+    /// Record activity once and report whether it invalidates a persistent
+    /// waiting style. Explicit resolutions require session or tab identity.
+    pub fn observe_raw(&mut self, event: &AiEvent, now: DateTime<Utc>) -> Option<RawTransition> {
+        let (mut o, lifecycle) = Observation::lifecycle(event, now)?;
         self.prune(now);
         if self.ambiguous(&o) {
             return None;
         }
         let previous = self.matching_record(&o);
-        if Observation::resolves_input(event) {
-            if event.reliability != AiEventReliability::Authoritative
-                || !previous.is_some_and(|record| record.state == State::InputRequested)
+        let authoritative = event.reliability == AiEventReliability::Authoritative;
+        let resets_session =
+            authoritative && matches!(lifecycle, Lifecycle::TurnStarted | Lifecycle::SessionEnded);
+        if lifecycle == Lifecycle::SessionEnded && !authoritative {
+            return None;
+        }
+        let resolved = match lifecycle {
+            Lifecycle::Resolved(state) => Some(state),
+            _ => None,
+        };
+        if let Some(resolved) = resolved {
+            // A late resolution may arrive with no record. If a record exists,
+            // it must contain this kind of wait before we change its state.
+            if !authoritative
+                || previous.is_some_and(|record| {
+                    record.state != resolved && !record.pending.contains(&resolved)
+                })
             {
                 return None;
             }
-        } else if !Observation::starts_turn(event)
-            && previous.is_some_and(|record| {
-                record.state.terminal()
-                    || matches!(
-                        record.state,
-                        State::InputRequested
-                            | State::PermissionRequired
-                            | State::AttentionRequired
-                    )
-            })
-        {
+        } else if previous.is_some_and(|record| {
+            let weak_identity = o.aliases.iter().all(|alias| alias.scope >= 2);
+            if resets_session {
+                weak_identity && !record.pending.is_empty()
+            } else {
+                !record.pending.is_empty()
+                    || record.state.terminal()
+                    || (record.state.interactive()
+                        && (!authoritative || record.state != State::WaitingForInput))
+            }
+        }) {
             return None;
         }
+        let ended_wait = resolved.is_some()
+            || resets_session
+            || (authoritative
+                && previous.is_some_and(|record| {
+                    matches!(record.state, State::WaitingForInput | State::Idle)
+                }));
         let key = self.merge(&mut o);
         let mut r = self.records.remove(&key).unwrap_or_else(|| Self::blank(&o));
         r.aliases.extend(o.aliases.clone());
-        r.state = o.state;
+        if let Some(resolved) = resolved {
+            r.pending.remove(&resolved);
+        } else if resets_session {
+            r.pending.clear();
+        }
+        r.state = r.pending.last().copied().unwrap_or(o.state);
         r.strength = o.strength();
         r.updated = now;
         self.store(key, r);
-        Some(format!(
-            "Observed raw {} as running",
-            event.normalized_type()
-        ))
+        Some(RawTransition {
+            ended_wait: ended_wait
+                && !event
+                    .tab_id
+                    .is_some_and(|tab| self.has_pending_tab_wait(tab)),
+        })
     }
-    /// Whether a raw event proves its session stopped waiting for the user,
-    /// so a persistent waiting style on its tab is stale. Call before
-    /// [`Self::observe_raw`], which records the session as running.
-    ///
-    /// A new turn ends the previous wait. A structured question remains
-    /// outstanding until a matching answer arrives, even during tool activity.
-    pub fn raw_event_ends_wait(&self, event: &AiEvent, now: DateTime<Utc>) -> bool {
-        if event.reliability != AiEventReliability::Authoritative {
-            return false;
-        }
-        let Some(observation) = Observation::lifecycle(event, now) else {
-            return false;
-        };
-        if self.ambiguous(&observation) {
-            return false;
-        }
-        if Observation::starts_turn(event) {
-            return true;
-        }
-        self.matching_record(&observation)
-            .filter(|record| now - record.updated <= self.retention)
-            .is_some_and(|record| {
-                if Observation::resolves_input(event) {
-                    record.state == State::InputRequested
-                } else {
-                    matches!(record.state, State::WaitingForInput | State::Idle)
-                }
-            })
-    }
+
     pub fn reconcile(&mut self, accepted: &AcceptedEvent, now: DateTime<Utc>) -> Decision {
         let Some(mut o) =
             Observation::notification(&accepted.shared_event, accepted.canonical_event.kind, now)
@@ -130,7 +138,13 @@ impl Reconciler {
         let mut r = self.records.remove(&key).unwrap_or_else(|| Self::blank(&o));
         let (emit, update, reason) = self.transition(&o, &r);
         r.aliases.extend(o.aliases.clone());
+        if o.reliability == AiEventReliability::Authoritative && Self::tracked_prompt(o.state) {
+            r.pending.insert(o.state);
+        }
         if update {
+            if o.state.terminal() {
+                r.pending.clear();
+            }
             r.state = o.state;
             r.strength = o.strength();
             r.updated = now;
@@ -154,8 +168,42 @@ impl Reconciler {
         };
         !self.ambiguous(&observation)
             && self.matching_record(&observation).is_none_or(|record| {
-                now - record.updated > self.retention || record.state == observation.state
+                record.pending.contains(&observation.state)
+                    || record.state == observation.state
+                    || (!Self::retains_pending(record) && now - record.updated > self.retention)
             })
+    }
+
+    /// A tab remains highlighted while any of its panes has an open request.
+    pub fn has_pending_tab_wait(&self, tab: Uuid) -> bool {
+        let tab = tab.to_string();
+        self.records.values().any(|record| {
+            !record.pending.is_empty()
+                && record
+                    .aliases
+                    .iter()
+                    .any(|alias| alias.scope == 1 && alias.value == tab)
+        })
+    }
+
+    pub fn forget_closed_tabs(&mut self, live_tabs: impl IntoIterator<Item = Uuid>) {
+        let live_tabs: HashSet<_> = live_tabs.into_iter().map(|tab| tab.to_string()).collect();
+        self.retain_records(|record| {
+            let mut tabs = record
+                .aliases
+                .iter()
+                .filter(|alias| alias.scope == 1)
+                .peekable();
+            tabs.peek().is_none() || tabs.any(|alias| live_tabs.contains(&alias.value))
+        });
+    }
+
+    fn tracked_prompt(state: State) -> bool {
+        matches!(state, State::InputRequested | State::PermissionRequired)
+    }
+
+    fn retains_pending(record: &Record) -> bool {
+        !record.pending.is_empty() && record.aliases.iter().any(|alias| alias.scope == 1)
     }
 
     fn matching_record(&self, observation: &Observation) -> Option<&Record> {
@@ -180,6 +228,7 @@ impl Reconciler {
         Record {
             aliases: o.aliases.clone(),
             state: State::Unknown,
+            pending: BTreeSet::new(),
             strength: 0,
             updated: o.timestamp,
         }
@@ -216,8 +265,16 @@ impl Reconciler {
         if o.state == r.state {
             return self.same(o, r, "duplicate session state");
         }
-        if r.state == State::InputRequested && o.state == State::Finished {
+        if (r.state == State::InputRequested || r.pending.contains(&State::InputRequested))
+            && o.state == State::Finished
+        {
             return (false, false, "structured question still awaits an answer");
+        }
+        if !r.pending.is_empty()
+            && (o.state == State::Idle
+                || (o.state.terminal() && o.reliability != AiEventReliability::Authoritative))
+        {
+            return (false, false, "open request still needs an answer");
         }
         if r.state.interactive()
             && o.state.interactive()
@@ -321,9 +378,11 @@ impl Reconciler {
         }
         let mut aliases = o.aliases.clone();
         let mut records = Vec::new();
+        let mut pending = BTreeSet::new();
         for key in &linked {
             if let Some(r) = self.records.remove(key) {
                 aliases.extend(r.aliases.clone());
+                pending.extend(r.pending.iter().copied());
                 records.push(r)
             }
         }
@@ -347,6 +406,7 @@ impl Reconciler {
             key.clone(),
             Record {
                 aliases,
+                pending,
                 ..selected
             },
         );
@@ -362,8 +422,12 @@ impl Reconciler {
         self.records.insert(key, r);
     }
     fn prune(&mut self, now: DateTime<Utc>) {
-        self.records
-            .retain(|_, r| now - r.updated <= self.retention);
+        let retention = self.retention;
+        self.retain_records(|r| now - r.updated <= retention || Self::retains_pending(r));
+    }
+
+    fn retain_records(&mut self, mut keep: impl FnMut(&Record) -> bool) {
+        self.records.retain(|_, record| keep(record));
         self.by_alias.retain(|_, keys| {
             keys.retain(|k| self.records.contains_key(k));
             !keys.is_empty()
@@ -417,19 +481,164 @@ mod tests {
         let authoritative = AiEventReliability::Authoritative;
         assert!(emits(&mut r, &event("waiting_input", authoritative), 0));
         let now = base() + Duration::seconds(1);
-        assert!(r.raw_event_ends_wait(&raw("tool_start", authoritative), now));
-        assert!(r.raw_event_ends_wait(&raw("user_prompt", authoritative), now));
-        assert!(r.raw_event_ends_wait(&raw("turn_started", authoritative), now));
-        // Weak evidence and events that are not activity never clear a tab.
-        assert!(!r.raw_event_ends_wait(&raw("tool_start", AiEventReliability::Fallback), now));
-        assert!(!r.raw_event_ends_wait(&raw("tool_complete", authoritative), now));
+        for kind in ["tool_start", "user_prompt", "turn_started"] {
+            let mut waiting = Reconciler::default();
+            assert!(emits(
+                &mut waiting,
+                &event("waiting_input", authoritative),
+                0
+            ));
+            assert!(
+                waiting
+                    .observe_raw(&raw(kind, authoritative), now)
+                    .unwrap()
+                    .ended_wait
+            );
+        }
+        assert!(
+            r.observe_raw(&raw("tool_start", AiEventReliability::Fallback), now)
+                .is_none()
+        );
+        assert!(
+            r.observe_raw(&raw("tool_complete", authoritative), now)
+                .is_none()
+        );
 
         let mut r = Reconciler::default();
         assert!(emits(&mut r, &event("permission", authoritative), 0));
-        // Another tool may start while the permission prompt is still open.
-        assert!(!r.raw_event_ends_wait(&raw("tool_start", authoritative), now));
-        assert!(r.raw_event_ends_wait(&raw("user_prompt", authoritative), now));
+        assert!(
+            r.observe_raw(&raw("tool_start", authoritative), now)
+                .is_none()
+        );
+        assert!(
+            r.observe_raw(&raw("user_prompt", authoritative), now)
+                .unwrap()
+                .ended_wait
+        );
     }
+
+    #[test]
+    fn exact_approval_resolution_invalidates_queued_badge_and_rejects_unrelated_evidence() {
+        let mut r = Reconciler::default();
+        let authoritative = AiEventReliability::Authoritative;
+        let approval = event("permission", authoritative);
+        assert!(emits(&mut r, &approval, 0));
+        let now = base() + Duration::seconds(1);
+        let resolved = raw("approval_resolved", authoritative);
+        let mut directory_only = resolved.clone();
+        directory_only.session_id = None;
+        directory_only.tab_id = None;
+        directory_only.directory = Some("/repo".into());
+        assert!(r.observe_raw(&directory_only, now).is_none());
+        assert!(
+            r.observe_raw(&raw("user_input_resolved", authoritative), now)
+                .is_none()
+        );
+        assert!(
+            r.observe_raw(
+                &raw("permission_resolved", AiEventReliability::Fallback),
+                now
+            )
+            .is_none()
+        );
+        assert!(r.is_relevant(&approval, now));
+        assert!(r.observe_raw(&resolved, now).unwrap().ended_wait);
+        assert!(!r.is_relevant(&approval, now));
+    }
+
+    #[test]
+    fn approval_resolution_leaves_another_sessions_badge_on_the_same_tab() {
+        let mut r = Reconciler::default();
+        let authoritative = AiEventReliability::Authoritative;
+        let approval = event("permission", authoritative);
+        let mut question = raw("user_input_requested", authoritative);
+        question.session_id = Some("other-pane".into());
+        assert!(emits(&mut r, &approval, 0));
+        assert!(emits(&mut r, &question, 1));
+        let now = base() + Duration::seconds(2);
+        let resolved = raw("approval_resolved", authoritative);
+        assert!(!r.observe_raw(&resolved, now).unwrap().ended_wait);
+        assert!(!r.is_relevant(&approval, now));
+        assert!(r.is_relevant(&question, now));
+    }
+
+    #[test]
+    fn resolving_overlapping_requests_in_either_order_clears_only_the_last() {
+        let authoritative = AiEventReliability::Authoritative;
+        let approval = event("permission", authoritative);
+        let question = raw("user_input_requested", authoritative);
+        for (first, last, remaining) in [
+            ("approval_resolved", "user_input_resolved", &question),
+            ("user_input_resolved", "approval_resolved", &approval),
+        ] {
+            let mut r = Reconciler::default();
+            assert!(emits(&mut r, &approval, 0));
+            // Even a less prominent question remains pending.
+            assert!(!emits(&mut r, &question, 1));
+            let now = base() + Duration::seconds(2);
+            assert!(
+                !r.observe_raw(&raw(first, authoritative), now)
+                    .unwrap()
+                    .ended_wait
+            );
+            assert!(r.is_relevant(remaining, now));
+            assert!(
+                r.observe_raw(&raw(last, authoritative), now)
+                    .unwrap()
+                    .ended_wait
+            );
+            assert!(!r.has_pending_tab_wait(uuid::Uuid::nil()));
+        }
+    }
+
+    #[test]
+    fn a_new_turn_or_completion_in_another_pane_cannot_clear_a_long_wait() {
+        let mut r = Reconciler::default();
+        let authoritative = AiEventReliability::Authoritative;
+        let question = raw("user_input_requested", authoritative);
+        assert!(emits(&mut r, &question, 0));
+        let now = base() + RECORD_RETENTION + Duration::seconds(1);
+        let mut started = raw("turn_started", authoritative);
+        started.session_id = Some("other-pane".into());
+        assert!(!r.observe_raw(&started, now).unwrap().ended_wait);
+        let mut finished = event("finished", authoritative);
+        finished.session_id = started.session_id;
+        assert_eq!(r.reconcile(&accepted(&finished), now), Decision::Emit);
+        assert!(r.has_pending_tab_wait(uuid::Uuid::nil()));
+        r.forget_closed_tabs([]);
+        assert!(!r.has_pending_tab_wait(uuid::Uuid::nil()));
+    }
+
+    #[test]
+    fn exact_session_exit_clears_its_pending_requests() {
+        let mut r = Reconciler::default();
+        let authoritative = AiEventReliability::Authoritative;
+        assert!(emits(
+            &mut r,
+            &raw("user_input_requested", authoritative),
+            0
+        ));
+        let now = base() + Duration::seconds(1);
+        assert!(
+            r.observe_raw(&raw("session_end", authoritative), now)
+                .unwrap()
+                .ended_wait
+        );
+        assert!(!r.has_pending_tab_wait(uuid::Uuid::nil()));
+    }
+
+    #[test]
+    fn late_resolution_clears_a_badge_after_the_normal_retention_window() {
+        let mut r = Reconciler::default();
+        let authoritative = AiEventReliability::Authoritative;
+        let question = raw("user_input_requested", authoritative);
+        assert!(emits(&mut r, &question, 0));
+        let now = base() + RECORD_RETENTION + Duration::seconds(1);
+        let answer = raw("user_input_resolved", authoritative);
+        assert!(r.observe_raw(&answer, now).unwrap().ended_wait);
+        assert!(!r.is_relevant(&question, now));
+    }
+
     #[test]
     fn structured_question_survives_background_work_and_completion_until_answered() {
         let mut r = Reconciler::default();
@@ -439,17 +648,15 @@ mod tests {
         assert!(emits(&mut r, &question, 0));
         let now = base() + Duration::seconds(1);
         let tool = raw("tool_start", authoritative);
-        assert!(!r.raw_event_ends_wait(&tool, now));
         assert!(r.observe_raw(&tool, now).is_none());
         assert!(!emits(&mut r, &event("finished", authoritative), 2));
         assert!(r.is_relevant(&queued.shared_event, now));
 
         let answer = raw("user_input_resolved", authoritative);
         let now = base() + Duration::seconds(3);
-        assert!(r.raw_event_ends_wait(&answer, now));
-        assert!(r.observe_raw(&answer, now).is_some());
+        assert!(r.observe_raw(&answer, now).unwrap().ended_wait);
         assert!(!r.is_relevant(&queued.shared_event, now));
-        assert!(!r.raw_event_ends_wait(&answer, now));
+        assert!(r.observe_raw(&answer, now).is_none());
         assert!(emits(&mut r, &event("finished", authoritative), 4));
     }
 

@@ -253,8 +253,8 @@ pub fn semantic_kind(event: &AiEvent) -> super::canonical::NotificationSemanticK
 }
 
 /// Current authoritative evidence clears a lingering interactive style when
-/// it no longer describes an active prompt. Tool failures remain stateless
-/// to the reconciler, but still prove the provider is actively working.
+/// its accepted session transition is terminal or idle. Background tool
+/// work and unrelated informational events leave outstanding prompts alone.
 pub fn should_clear_persistent_attention_style(
     event: &AiEvent,
     kind: super::canonical::NotificationSemanticKind,
@@ -264,13 +264,13 @@ pub fn should_clear_persistent_attention_style(
         return false;
     }
     match kind {
-        K::PermissionRequired | K::WaitingForInput | K::AttentionRequired => false,
+        K::TaskFinished | K::TaskFailed => true,
         K::Idle => !canonical::is_input_prompt_like(
             event.title.as_deref(),
             &event.message,
             event.notification_type.as_deref(),
         ),
-        _ => true,
+        _ => false,
     }
 }
 
@@ -673,19 +673,16 @@ mod tests {
         use super::super::canonical::NotificationSemanticKind as K;
         let mut e = codex("finished");
         e.reliability = AiEventReliability::Authoritative;
-        for kind in [
-            K::TaskFinished,
-            K::TaskFailed,
-            K::ToolFailed,
-            K::AuthenticationSucceeded,
-            K::Informational,
-        ] {
+        for kind in [K::TaskFinished, K::TaskFailed] {
             assert!(should_clear_persistent_attention_style(&e, kind));
         }
         for kind in [
             K::PermissionRequired,
             K::WaitingForInput,
             K::AttentionRequired,
+            K::ToolFailed,
+            K::AuthenticationSucceeded,
+            K::Informational,
         ] {
             assert!(!should_clear_persistent_attention_style(&e, kind));
         }

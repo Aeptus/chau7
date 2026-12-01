@@ -467,36 +467,7 @@ pub fn ingest_app_server(tab_id: &str, line: &str, cx: &mut App) -> bool {
             }
         }
     } else if let Some(resolved) = resolved {
-        if pending.contains(&core::InteractionKind::Approval) {
-            publish(
-                &binding,
-                "approval_requested",
-                "Codex is waiting for approval.",
-                "codex_app_server",
-                false,
-                cx,
-            );
-        } else if pending.contains(&core::InteractionKind::UserInput) {
-            if let Some(session) = manager().session_for_tab(&binding.tab) {
-                session.reconcile_approval_resolution("codex_app_server");
-                session
-                    .transition(chau7_next_core::runtime::session_state::Trigger::InputRequested);
-            }
-            publish(
-                &binding,
-                "user_input_requested",
-                "Codex is waiting for input.",
-                "codex_app_server",
-                false,
-                cx,
-            );
-        } else {
-            manager().resolve_codex_input(&binding.tab, false);
-            if let Some(session) = manager().session_for_tab(&binding.tab)
-                && session.pending_approval().is_some()
-            {
-                session.reconcile_approval_resolution("codex_app_server");
-            }
+        if !pending.contains(&resolved) {
             publish(
                 &binding,
                 if resolved == core::InteractionKind::Approval {
@@ -509,6 +480,22 @@ pub fn ingest_app_server(tab_id: &str, line: &str, cx: &mut App) -> bool {
                 false,
                 cx,
             );
+        }
+        if pending.contains(&core::InteractionKind::Approval) {
+            return true;
+        }
+        if let Some(session) = manager().session_for_tab(&binding.tab)
+            && session.pending_approval().is_some()
+        {
+            session.reconcile_approval_resolution("codex_app_server");
+        }
+        if pending.contains(&core::InteractionKind::UserInput) {
+            if let Some(session) = manager().session_for_tab(&binding.tab) {
+                session
+                    .transition(chau7_next_core::runtime::session_state::Trigger::InputRequested);
+            }
+        } else {
+            manager().resolve_codex_input(&binding.tab, false);
         }
     }
     true
