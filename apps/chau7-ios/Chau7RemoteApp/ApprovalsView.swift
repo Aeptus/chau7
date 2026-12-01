@@ -321,7 +321,6 @@ private struct PendingInteractivePromptConfirmation: Equatable {
 // MARK: - Queue indicator
 
 private struct QueueIndicator: View {
-    let decisionID: String
     let index: Int
     let count: Int
 
