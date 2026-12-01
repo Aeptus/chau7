@@ -18,8 +18,8 @@ use crate::terminal::session::TerminalSession;
 use crate::terminal::view::{GuardResolution, TerminalView};
 use crate::workspace::{AppData, Workspace};
 use chau7_next_core::remote::key_input::{
-    CodexQuestionEditor, InputStep, RemoteKey, codex_answer_step, codex_question_editor, key_steps,
-    text_steps,
+    CodexQuestionEditor, InputStep, RemoteKey, codex_answer_steps, codex_question_editor,
+    key_steps, text_steps,
 };
 
 /// Lines of a pane given to the prompt detector (it reads the last 80).
@@ -344,9 +344,9 @@ impl HostEnv for GpuiEnv<'_> {
             return false;
         };
         let session = view.read(self.cx).session.read(self.cx);
-        let answer = codex_answer_step(answer);
+        let answer = codex_answer_steps(answer);
         match Self::current_codex_editor(session, native_id, title) {
-            Some(CodexQuestionEditor::Ready) => self.dispatch_steps(view, vec![answer]),
+            Some(CodexQuestionEditor::Ready) => self.dispatch_steps(view, answer),
             Some(CodexQuestionEditor::Collapsed) => {
                 let open = key_steps(
                     &[RemoteKey {
@@ -364,7 +364,7 @@ impl HostEnv for GpuiEnv<'_> {
                     cx.spawn(async move |view, cx| {
                         // Opening the editor requires a PTY redraw. Check the
                         // new screen before sending any reply bytes.
-                        for _ in 0..10 {
+                        for _ in 0..30 {
                             cx.background_executor()
                                 .timer(std::time::Duration::from_millis(100))
                                 .await;
@@ -376,7 +376,7 @@ impl HostEnv for GpuiEnv<'_> {
                                 if Self::current_codex_editor(session, &native_id, &title)
                                     == Some(CodexQuestionEditor::Ready)
                                 {
-                                    view.send_guarded_steps(vec![answer.clone()], cx);
+                                    view.send_guarded_steps(answer.clone(), cx);
                                     return false;
                                 }
                                 // A redraw can be incomplete when this poll runs.

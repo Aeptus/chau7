@@ -117,13 +117,10 @@ pub fn codex_question_editor(screen: &str, title: &str) -> Option<CodexQuestionE
     (rendered_title == title).then_some(CodexQuestionEditor::Ready)
 }
 
-/// Queue the answer and its submit in one PTY write. Codex handles bracketed
-/// paste as a single event, independently of normal typing and paste detection.
-pub fn codex_answer_step(answer: &str) -> InputStep {
-    InputStep {
-        bytes: format!("\x15\x1b[200~{answer}\x1b[201~\r").into_bytes(),
-        delay_ms: 0,
-    }
+/// Keep Codex's paste and validation as separate input events. Reuse the
+/// guarded submit plan, which cancels the delayed Enter if input changes.
+pub fn codex_answer_steps(answer: &str) -> Vec<InputStep> {
+    text_steps(&format!("{answer}\r"), true, true)
 }
 
 /// Only terminal navigation sequences can be converted into semantic keys.
@@ -173,10 +170,14 @@ mod tests {
         assert_eq!(text_steps("hello\n", false, true)[2].delay_ms, 60);
     }
     #[test]
-    fn codex_answer_and_submit_are_one_bracketed_write() {
-        let step = codex_answer_step("Leave it");
-        assert_eq!(step.bytes, b"\x15\x1b[200~Leave it\x1b[201~\r");
-        assert_eq!(step.delay_ms, 0);
+    fn codex_answer_waits_to_validate_after_paste() {
+        let steps = codex_answer_steps("Leave it");
+        assert_eq!(steps.len(), 3);
+        assert_eq!(steps[0].bytes, b"\x15");
+        assert_eq!(steps[1].bytes, b"\x1b[200~Leave it\x1b[201~");
+        assert_eq!(steps[1].delay_ms, 0);
+        assert_eq!(steps[2].bytes, b"\r");
+        assert_eq!(steps[2].delay_ms, 120);
     }
 
     #[test]

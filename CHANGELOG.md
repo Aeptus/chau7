@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Submit Codex replies made on iPhone after the selected answer reaches its editor.
+
 - Fit full-screen terminal apps to the iPhone’s width while preserving their cursor and layout. Choose Actual Size to read wide layouts at your configured text size and pan across them.
 
 - Record the type and duration of remote relay disconnects to make connection problems easier to diagnose.
