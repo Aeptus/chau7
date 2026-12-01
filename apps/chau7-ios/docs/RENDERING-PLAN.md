@@ -29,10 +29,11 @@ That fixed the corruption. It is **readable, not correct**:
   lines, so it is chopped mid-sentence at each fold.
 
 Replay clients use a host-grid checkpoint while the Mac reports a full-screen
-alternate screen. iOS paints that grid at the source cell size and lets the user
-pan horizontally and vertically; normal terminal output keeps the existing
-phone-width reflow. This preserves cursor-positioned OpenCode, Claude Code, and
-similar layouts without changing the Mac PTY dimensions.
+alternate screen. iOS fits the grid to the phone width by default. The Actual
+Size control uses the configured terminal text size and allows panning when the
+grid extends beyond the view. Ordinary terminal output reflows to the phone
+width. This preserves cursor-positioned layouts without changing the Mac PTY
+dimensions.
 
 The root cause of both: **the fold lives in Swift, one layer above the layer that
 knows the answer.** `RustGridSnapshot` exposes bold/italic/underline/strike/

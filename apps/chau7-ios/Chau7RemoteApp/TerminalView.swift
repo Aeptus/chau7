@@ -26,6 +26,7 @@ struct TerminalView: View {
     @State private var inputSubmission = RemoteInputSubmissionState()
     @State private var inputDeliveryWarning: String?
     @State private var terminalSelection: RemoteTerminalSelectionSnapshot?
+    @State private var showsActualTerminalSize = false
     @State private var showsTabPicker = false
     /// The user hid an auto-surfaced key row for the current waiting episode.
     /// Reset when the active tab's need signal rises again, so the row
@@ -396,7 +397,7 @@ struct TerminalView: View {
     private var outputView: some View {
         Group {
             if experimentalTerminalRenderer {
-                RemoteTerminalRendererView(client: client)
+                RemoteTerminalRendererView(client: client, fitAlternateScreenWidth: !showsActualTerminalSize)
                     .contextMenu {
                         Button("Select Text", systemImage: "text.cursor", action: captureTerminalSelection)
                     }
@@ -411,14 +412,38 @@ struct TerminalView: View {
             }
         }
         .overlay(alignment: .topTrailing) {
-            Button(action: captureTerminalSelection) {
-                Image(systemName: "text.cursor")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .background(Color(UIColor.secondarySystemBackground), in: Circle())
+            HStack(spacing: 8) {
+                if experimentalTerminalRenderer,
+                   client.terminalRenderer.isActiveAlternateScreen,
+                   client.terminalRenderer.renderState != nil {
+                    Button {
+                        showsActualTerminalSize.toggle()
+                    } label: {
+                        Image(systemName: showsActualTerminalSize
+                            ? "arrow.down.right.and.arrow.up.left"
+                            : "arrow.up.left.and.arrow.down.right")
+                            .font(.system(size: 16, weight: .semibold))
+                            .frame(width: 44, height: 44)
+                            .background(Color(UIColor.secondarySystemBackground), in: Circle())
+                    }
+                    .accessibilityLabel(showsActualTerminalSize ? "Fit terminal to width" : "Show terminal at actual size")
+                    .accessibilityHint(showsActualTerminalSize ? "Shows the entire terminal width" : "Uses your terminal text size and allows panning")
+                }
+                Button(action: captureTerminalSelection) {
+                    Image(systemName: "text.cursor")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .background(Color(UIColor.secondarySystemBackground), in: Circle())
+                }
+                .accessibilityLabel("Select terminal text to copy")
             }
-            .accessibilityLabel("Select terminal text to copy")
             .padding(12)
+        }
+        .onChange(of: client.activeTabID) { _, _ in
+            showsActualTerminalSize = false
+        }
+        .onChange(of: client.terminalRenderer.isActiveAlternateScreen) { _, active in
+            if !active { showsActualTerminalSize = false }
         }
         .sheet(item: $terminalSelection) { snapshot in
             RemoteTerminalSelectionView(text: snapshot.text, fontSize: CGFloat(terminalFontSize))

@@ -29,6 +29,7 @@ extension TerminalColorScheme {
 /// attributes to avoid per-cell allocations.
 struct RemoteTerminalRendererView: View {
     let client: RemoteClient
+    let fitAlternateScreenWidth: Bool
     @AppStorage(AppSettings.renderANSIKey) private var renderANSI = AppSettings.renderANSIDefault
     @AppStorage(AppSettings.terminalFontSizeKey) private var terminalFontSize = AppSettings.terminalFontSizeDefault
     @AppStorage("terminal_show_render_diagnostics") private var showsRenderDiagnostics = false
@@ -55,6 +56,7 @@ struct RemoteTerminalRendererView: View {
                         renderState: renderState,
                         displayState: client.terminalRenderer.displayState,
                         isAlternateScreenActive: client.terminalRenderer.isActiveAlternateScreen,
+                        fitAlternateScreenWidth: fitAlternateScreenWidth,
                         frameTrace: client.terminalRenderer.publishedTrace,
                         availableSize: proxy.size,
                         colorScheme: colorScheme,
@@ -131,6 +133,7 @@ private struct RemoteTerminalRendererRepresentable: UIViewRepresentable {
     let renderState: RemoteTerminalRenderState?
     let displayState: RemoteTerminalDisplayState?
     let isAlternateScreenActive: Bool
+    let fitAlternateScreenWidth: Bool
     let frameTrace: RemoteTerminalFrameTrace?
     let availableSize: CGSize
     let colorScheme: TerminalColorScheme
@@ -144,6 +147,7 @@ private struct RemoteTerminalRendererRepresentable: UIViewRepresentable {
             renderState: renderState,
             displayState: displayState,
             isAlternateScreenActive: isAlternateScreenActive,
+            fitAlternateScreenWidth: fitAlternateScreenWidth,
             frameTrace: frameTrace,
             availableSize: availableSize,
             colorScheme: colorScheme,
@@ -159,6 +163,7 @@ private struct RemoteTerminalRendererRepresentable: UIViewRepresentable {
             renderState: renderState,
             displayState: displayState,
             isAlternateScreenActive: isAlternateScreenActive,
+            fitAlternateScreenWidth: fitAlternateScreenWidth,
             frameTrace: frameTrace,
             availableSize: availableSize,
             colorScheme: colorScheme,
@@ -331,6 +336,7 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
     private var store: RemoteTerminalRendererStore?
     private var renderState: RemoteTerminalRenderState?
     private var isAlternateScreenActive = false
+    private var fitAlternateScreenWidth = true
     private var lastSyncedAlternateScreenActive: Bool?
     private var availableSize: CGSize = .zero
     /// Cell geometry comes straight from the canvas so the grid we size the
@@ -378,6 +384,7 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
         renderState: RemoteTerminalRenderState?,
         displayState: RemoteTerminalDisplayState?,
         isAlternateScreenActive: Bool,
+        fitAlternateScreenWidth: Bool,
         frameTrace: RemoteTerminalFrameTrace?,
         availableSize: CGSize,
         colorScheme: TerminalColorScheme,
@@ -387,6 +394,7 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
         self.store = store
         self.renderState = renderState
         self.isAlternateScreenActive = isAlternateScreenActive
+        self.fitAlternateScreenWidth = fitAlternateScreenWidth
         self.availableSize = availableSize
         let bg = colorScheme.backgroundUIColor
         if backgroundColor != bg { backgroundColor = bg }
@@ -417,7 +425,7 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         if isAlternateScreenActive {
-            canvasView.contentOffsetY = scrollView.contentOffset.y
+            canvasView.contentOffset = scrollView.contentOffset
             return
         }
         guard let store, let renderState else { return }
@@ -459,7 +467,7 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
             scrollContentView.frame = CGRect(origin: .zero, size: bounds.size)
             scrollView.contentSize = bounds.size
             canvasView.presentationScale = 1
-            canvasView.contentOffsetY = 0
+            canvasView.contentOffset = .zero
             canvasView.frame = bounds
             return
         }
@@ -471,33 +479,37 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
             isDragging: scrollView.isDragging,
             isDecelerating: scrollView.isDecelerating
         )
+        scrollView.showsHorizontalScrollIndicator = isAlternateScreenActive && !fitAlternateScreenWidth
         if isAlternateScreenActive {
             let layout = RemoteTerminalViewportGeometry.alternateScreenLayout(
                 cols: renderState.cols,
                 rows: renderState.rows,
                 cell: cellSize,
-                viewport: bounds.size
+                viewport: bounds.size,
+                fitWidth: fitAlternateScreenWidth
             )
             let contentSize = layout?.contentSize ?? bounds.size
-            canvasView.presentationScale = layout?.scale ?? 1
+            let scale = layout?.scale ?? 1
+            let previousOffset = scrollView.contentOffset
+            let scaleChange = scale / canvasView.presentationScale
+            canvasView.presentationScale = scale
             scrollContentView.frame = CGRect(origin: .zero, size: contentSize)
             scrollView.contentSize = contentSize
+            let maxX = max(0, contentSize.width - bounds.width)
             let maxY = max(0, contentSize.height - bounds.height)
             let targetOffset = alternateScreenModeChanged
                 ? CGPoint.zero
                 : CGPoint(
-                    x: 0,
-                    y: min(max(scrollView.contentOffset.y, 0), maxY)
+                    x: min(max(previousOffset.x * scaleChange, 0), maxX),
+                    y: min(max(previousOffset.y * scaleChange, 0), maxY)
                 )
-            if maySynchronize && (force || alternateScreenModeChanged
-                || abs(scrollView.contentOffset.x - targetOffset.x) > 1
-                || abs(scrollView.contentOffset.y - targetOffset.y) > 1) {
+            if (maySynchronize || scaleChange != 1) && scrollView.contentOffset != targetOffset {
                 scrollView.setContentOffset(targetOffset, animated: false)
             }
             // A viewport-sized layer avoids allocating/rasterizing the whole TUI.
             // Translate drawing instead of moving a source-grid-sized UIView.
             canvasView.frame = bounds
-            canvasView.contentOffsetY = scrollView.contentOffset.y
+            canvasView.contentOffset = scrollView.contentOffset
             canvasView.setNeedsDisplay()
             lastSyncedAlternateScreenActive = true
             return
@@ -505,7 +517,7 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
 
         lastSyncedAlternateScreenActive = false
         canvasView.frame = bounds
-        canvasView.contentOffsetY = 0
+        canvasView.contentOffset = .zero
         canvasView.presentationScale = 1
 
         // Content height is measured in phone-width rows, which is what the canvas
@@ -531,9 +543,9 @@ private final class RemoteTerminalViewportView: UIView, UIScrollViewDelegate {
 
 private final class RemoteTerminalCanvasView: UIView {
     var isAlternateScreenActive = false
-    var contentOffsetY: CGFloat = 0 {
+    var contentOffset: CGPoint = .zero {
         didSet {
-            if contentOffsetY != oldValue { setNeedsDisplay() }
+            if contentOffset != oldValue { setNeedsDisplay() }
         }
     }
     var presentationScale: CGFloat = 1 {
@@ -625,9 +637,9 @@ private final class RemoteTerminalCanvasView: UIView {
             : max(1, Int((bounds.width / cellW).rounded(.down)))
         let inverseScale = 1 / presentationScale
         let visibleRect = rect.intersection(bounds)
-            .offsetBy(dx: 0, dy: contentOffsetY)
+            .offsetBy(dx: contentOffset.x, dy: contentOffset.y)
             .applying(CGAffineTransform(scaleX: inverseScale, y: inverseScale))
-        context.translateBy(x: 0, y: -contentOffsetY)
+        context.translateBy(x: -contentOffset.x, y: -contentOffset.y)
         context.scaleBy(x: presentationScale, y: presentationScale)
 
         // Preferred path: the engine already folded the grid to the phone's

@@ -1307,6 +1307,18 @@ final class RemoteTerminalViewportGeometryTests: XCTestCase {
         XCTAssertEqual(layout.contentSize.height, 585, accuracy: 0.0001)
     }
 
+    func testActualSizeUsesConfiguredCellsAndAllowsPanning() throws {
+        let layout = try XCTUnwrap(RemoteTerminalViewportGeometry.alternateScreenLayout(
+            cols: 120,
+            rows: 80,
+            cell: CGSize(width: 12, height: 24),
+            viewport: CGSize(width: 390, height: 500),
+            fitWidth: false
+        ))
+        XCTAssertEqual(layout.scale, 1)
+        XCTAssertEqual(layout.contentSize, CGSize(width: 1440, height: 1920))
+    }
+
     func testNarrowAlternateScreenKeepsConfiguredFontSize() throws {
         let layout = try XCTUnwrap(RemoteTerminalViewportGeometry.alternateScreenLayout(
             cols: 40,
