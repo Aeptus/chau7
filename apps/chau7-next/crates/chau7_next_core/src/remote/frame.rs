@@ -151,6 +151,7 @@ pub enum RemoteFrameType {
     TerminalSize = 0x28,
     ApprovalRequest = 0x50,
     ApprovalResponse = 0x51,
+    ApprovalResult = 0x53,
     /// Read-only viewers (RMT-027, `docs/remote-control/VIEWER-PROTOCOL.md`);
     /// Chau7 Next and the Go agent only, the Swift app never sends them.
     ViewerShare = 0x60,
@@ -165,7 +166,7 @@ pub enum RemoteFrameType {
 
 impl RemoteFrameType {
     /// Every case, in Swift declaration order.
-    pub const ALL: [RemoteFrameType; 35] = [
+    pub const ALL: [RemoteFrameType; 36] = [
         Self::Hello,
         Self::PairRequest,
         Self::PairAccept,
@@ -193,6 +194,7 @@ impl RemoteFrameType {
         Self::TerminalSize,
         Self::ApprovalRequest,
         Self::ApprovalResponse,
+        Self::ApprovalResult,
         Self::ViewerShare,
         Self::ViewerJoin,
         Self::ViewerDecision,
@@ -375,6 +377,7 @@ mod tests {
             (RemoteFrameType::ClientState, 0x43),
             (RemoteFrameType::ApprovalRequest, 0x50),
             (RemoteFrameType::ApprovalResponse, 0x51),
+            (RemoteFrameType::ApprovalResult, 0x53),
             (RemoteFrameType::ViewerShare, 0x60),
             (RemoteFrameType::ViewerJoin, 0x61),
             (RemoteFrameType::ViewerDecision, 0x62),

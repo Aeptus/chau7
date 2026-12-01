@@ -324,6 +324,18 @@ impl ApprovalRequestPayload {
 pub struct ApprovalResponsePayload {
     pub request_id: String,
     pub approved: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub expects_result: bool,
+}
+
+/// Authenticated Mac result for a decision, which may be replayed by request ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalResultPayload {
+    pub request_id: String,
+    pub approved: bool,
+    pub accepted: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 #[cfg(test)]

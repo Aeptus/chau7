@@ -448,39 +448,60 @@ enum ApprovalResponseState: Equatable {
     case idle
     case queued(Bool)
     case sending(Bool)
+    case confirming(Bool)
+    case unconfirmed(Bool)
 
     var isBusy: Bool {
-        switch self {
-        case .idle:
-            false
-        case .queued, .sending:
-            true
-        }
+        self != .idle
     }
 
     var actionLabel: String? {
         switch self {
-        case .idle:
-            nil
-        case .queued(true):
-            "Queued Allow"
-        case .queued(false):
-            "Queued Deny"
-        case .sending(true):
-            "Sending Allow"
-        case .sending(false):
-            "Sending Deny"
+        case .idle: nil
+        case let .queued(allow): "\(allow ? "Allow" : "Deny") · Waiting for connection"
+        case let .sending(allow): allow ? "Sending Allow…" : "Sending Deny…"
+        case let .confirming(allow): "\(allow ? "Allow" : "Deny") · Waiting for the Mac…"
+        case let .unconfirmed(allow): "The Mac hasn’t confirmed \(allow ? "Allow" : "Deny")"
         }
     }
 
-    /// Whether the in-flight decision is an allow (true) or deny (false); nil
-    /// when idle. Drives the in-flight banner's tint.
-    var isAllowIntent: Bool? {
+    var canCheckAgain: Bool {
+        if case .unconfirmed = self {
+            return true
+        }
+        return false
+    }
+}
+
+struct DecisionNotice: Equatable, Identifiable {
+    enum Kind: Equatable {
+        case confirmed
+        case information
+        case warning
+    }
+
+    let id = UUID()
+    let title: String
+    let detail: String?
+    let kind: Kind
+
+    init(_ title: String, detail: String? = nil, kind: Kind) {
+        self.title = title
+        self.detail = detail
+        self.kind = kind
+    }
+}
+
+enum PromptResponseState: Equatable {
+    case sending
+    case confirming
+    case unconfirmed(String)
+    case failed(String)
+
+    var awaitsMacUpdate: Bool {
         switch self {
-        case .idle:
-            nil
-        case let .queued(allow), let .sending(allow):
-            allow
+        case .sending, .confirming, .unconfirmed: true
+        case .failed: false
         }
     }
 }
@@ -502,6 +523,7 @@ struct ApprovalRequest: Identifiable {
     /// otherwise `ApprovalSeverity.classify(...)` computed at decode time.
     let severity: ApprovalSeverity
     var responseState: ApprovalResponseState = .idle
+    var expectsResult = false
 
     var id: String {
         requestID

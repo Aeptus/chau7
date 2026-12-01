@@ -38,7 +38,7 @@ pub struct GpuiEnv<'a> {
     pub cx: &'a mut App,
     /// The window remote control follows when no window is active.
     pub focus_window: &'a mut Option<AnyWindowHandle>,
-    pub resolved: Vec<(String, bool)>,
+    approval_resolver: Option<&'a super::ApprovalResolver>,
     pub telemetry: Vec<RemoteClientTelemetryEvent>,
     cache: Option<(Vec<TabInfo>, HashMap<TabKey, CachedTab>)>,
     now: DateTime<Utc>,
@@ -52,11 +52,12 @@ impl<'a> GpuiEnv<'a> {
         focus_window: &'a mut Option<AnyWindowHandle>,
         grid_worker: &'a mut snapshot::GridSnapshotWorker,
         grid_epoch: u64,
+        approval_resolver: Option<&'a super::ApprovalResolver>,
     ) -> Self {
         Self {
             cx,
             focus_window,
-            resolved: Vec::new(),
+            approval_resolver,
             telemetry: Vec::new(),
             cache: None,
             now: Utc::now(),
@@ -448,8 +449,9 @@ impl HostEnv for GpuiEnv<'_> {
         }
     }
 
-    fn resolve_approval(&mut self, request_id: &str, approved: bool) {
-        self.resolved.push((request_id.to_string(), approved));
+    fn resolve_approval(&mut self, request_id: &str, approved: bool) -> bool {
+        self.approval_resolver
+            .is_some_and(|resolve| resolve(request_id, approved))
     }
 
     fn store_telemetry(&mut self, event: RemoteClientTelemetryEvent) {

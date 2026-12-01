@@ -65,12 +65,7 @@ pub fn init(cx: &mut App) {
     // AI run telemetry: MCP, repository stats, Data Explorer, Debug Console
     // Analytics, iOS client events.
     crate::telemetry::connect(cx);
-    crate::remote::set_approval_resolver(
-        Box::new(|request_id, approved, _cx| {
-            crate::mcp::approval::resolve_remote(request_id, approved);
-        }),
-        cx,
-    );
+    crate::remote::set_approval_resolver(Box::new(crate::mcp::approval::resolve_remote), cx);
 }
 
 /// An event that entered the notification engine, for the Events tab.

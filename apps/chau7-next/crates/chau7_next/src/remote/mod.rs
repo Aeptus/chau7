@@ -48,7 +48,7 @@ use crate::workspace::AppData;
 
 /// Answers MCP command approvals from the phone (`TerminalControlService
 /// .resolveApproval`). Set by the MCP module.
-pub type ApprovalResolver = Box<dyn Fn(&str, bool, &mut App)>;
+pub type ApprovalResolver = Box<dyn Fn(&str, bool) -> bool>;
 /// Stores iOS telemetry events (TEL-015). Set by the telemetry module.
 pub type TelemetrySink = Box<dyn Fn(RemoteClientTelemetryEvent, &mut App)>;
 
@@ -507,18 +507,19 @@ impl RemoteControl {
     }
 
     /// Run `f` on the host with the app as its environment and the socket
-    /// as its sink, then hand out what it resolved.
+    /// as its sink, then store any captured telemetry.
     fn with_host<R>(
         &mut self,
         cx: &mut Context<Self>,
         f: impl FnOnce(&mut RemoteHost, &mut GpuiEnv, &mut IpcSink) -> R,
     ) -> R {
-        let (result, resolved, telemetry) = {
+        let (result, telemetry) = {
             let mut env = GpuiEnv::new(
                 cx,
                 &mut self.focus_window,
                 &mut self.grid_worker,
                 self.grid_epoch,
+                self.approval_resolver.as_ref(),
             );
             let mut sink = IpcSink(self.ipc.as_ref());
             self.host
@@ -539,14 +540,8 @@ impl RemoteControl {
                 self.host
                     .deliver_grid_result(&mut env, &mut sink, self.grid_epoch, frame);
             }
-            (result, env.resolved, env.telemetry)
+            (result, env.telemetry)
         };
-        for (id, approved) in resolved {
-            match &self.approval_resolver {
-                Some(resolve) => resolve(&id, approved, cx),
-                None => log::info!("Remote: approval {id} answered ({approved}), no MCP handler"),
-            }
-        }
         for event in telemetry {
             match &self.telemetry_sink {
                 Some(store) => store(event, cx),

@@ -404,6 +404,7 @@ public struct RemoteTabListPayload: Codable, Equatable, Sendable {
     public static let keyInputCapability = "key_input"
     public static let checkpointRequestCapability = "checkpoint_request"
     public static let scopedPromptResponseCapability = "scoped_prompt_response"
+    public static let approvalResultCapability = "approval_result"
     public static let codexQuestionReplyCapability = "codex_question_reply"
     public static let paneInputCapability = "pane_input"
 
@@ -528,6 +529,7 @@ public struct ApprovalRequestPayload: Codable, Equatable, Sendable {
     /// back to `ApprovalSeverity.classify(...)`; stored raw so an unknown future
     /// tier degrades to the fallback instead of failing decode.
     public let severity: String?
+    public let responseConfirmation: Bool?
 
     public init(
         requestID: String,
@@ -546,7 +548,8 @@ public struct ApprovalRequestPayload: Codable, Equatable, Sendable {
         pushSubtitle: String? = nil,
         pushBody: String? = nil,
         spineSeq: UInt64? = nil,
-        severity: String? = nil
+        severity: String? = nil,
+        responseConfirmation: Bool? = nil
     ) {
         self.requestID = requestID
         self.command = command
@@ -565,6 +568,7 @@ public struct ApprovalRequestPayload: Codable, Equatable, Sendable {
         self.pushBody = pushBody
         self.spineSeq = spineSeq
         self.severity = severity
+        self.responseConfirmation = responseConfirmation
     }
 
     enum CodingKeys: String, CodingKey {
@@ -585,6 +589,7 @@ public struct ApprovalRequestPayload: Codable, Equatable, Sendable {
         case pushBody = "push_body"
         case spineSeq = "spine_seq"
         case severity
+        case responseConfirmation = "response_confirmation"
     }
 
     public init(from decoder: Decoder) throws {
@@ -608,6 +613,7 @@ public struct ApprovalRequestPayload: Codable, Equatable, Sendable {
         self.pushBody = try container.decodeIfPresent(String.self, forKey: .pushBody)
         self.spineSeq = try container.decodeIfPresent(UInt64.self, forKey: .spineSeq)
         self.severity = try container.decodeIfPresent(String.self, forKey: .severity)
+        self.responseConfirmation = try container.decodeIfPresent(Bool.self, forKey: .responseConfirmation)
     }
 }
 
@@ -659,15 +665,32 @@ public struct RemoteNotificationEventPayload: Codable, Equatable, Sendable {
 public struct ApprovalResponsePayload: Codable, Equatable, Sendable {
     public let requestID: String
     public let approved: Bool
+    public let expectsResult: Bool?
 
-    public init(requestID: String, approved: Bool) {
+    public init(requestID: String, approved: Bool, expectsResult: Bool? = nil) {
         self.requestID = requestID
         self.approved = approved
+        self.expectsResult = expectsResult
     }
 
     enum CodingKeys: String, CodingKey {
         case requestID = "request_id"
         case approved
+        case expectsResult = "expects_result"
+    }
+}
+
+public struct ApprovalResultPayload: Codable, Equatable, Sendable {
+    public let requestID: String
+    public let approved: Bool
+    public let accepted: Bool
+    public let message: String?
+
+    enum CodingKeys: String, CodingKey {
+        case requestID = "request_id"
+        case approved
+        case accepted
+        case message
     }
 }
 
@@ -713,9 +736,17 @@ public struct RemotePendingStatePayload: Codable, Equatable, Sendable {
 public struct RemoteErrorPayload: Codable, Equatable, Sendable {
     public let code: String
     public let message: String
+    public let promptID: String?
 
-    public init(code: String, message: String) {
+    public init(code: String, message: String, promptID: String? = nil) {
         self.code = code
         self.message = message
+        self.promptID = promptID
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case code
+        case message
+        case promptID = "prompt_id"
     }
 }

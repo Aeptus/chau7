@@ -150,6 +150,7 @@ public enum RemoteFrameType: UInt8, CaseIterable, Sendable {
     case approvalRequest = 0x50
     case approvalResponse = 0x51
     case notificationEvent = 0x52
+    case approvalResult = 0x53
     case ping = 0x30
     case pong = 0x31
     case error = 0x7F

@@ -230,13 +230,15 @@ type ApprovalNotificationPayload struct {
 	// present, syncPendingState stamps state_version from it (monotonic
 	// across Mac app restarts). Pointer so absence (old Macs) is
 	// distinguishable from zero.
-	SpineSeq *uint64 `json:"spine_seq,omitempty"`
-	Severity string  `json:"severity,omitempty"`
+	SpineSeq             *uint64 `json:"spine_seq,omitempty"`
+	Severity             string  `json:"severity,omitempty"`
+	ResponseConfirmation bool    `json:"response_confirmation,omitempty"`
 }
 
 type ApprovalResponsePayload struct {
-	RequestID string `json:"request_id"`
-	Approved  bool   `json:"approved"`
+	RequestID     string `json:"request_id"`
+	Approved      bool   `json:"approved"`
+	ExpectsResult bool   `json:"expects_result,omitempty"`
 }
 
 type InteractivePromptNotification struct {
@@ -691,6 +693,14 @@ func (a *Agent) handleIPCFrame(ctx context.Context, frame *protocol.Frame) {
 			a.updatePendingApproval(ctx, payload)
 			a.handleApprovalRequestForPush(ctx, payload)
 		})
+	case protocol.TypeApprovalResult:
+		if a.isSessionReady() {
+			a.sendEncryptedToRelay(ctx, frame)
+		}
+		var result ApprovalResponsePayload
+		if err := json.Unmarshal(frame.Payload, &result); err == nil {
+			a.relayWork(func() { a.clearPendingApproval(ctx, result.RequestID) })
+		}
 	case protocol.TypeInteractivePromptList:
 		if a.isSessionReady() {
 			a.sendEncryptedToRelay(ctx, frame)
@@ -801,11 +811,11 @@ func (a *Agent) handleRelayFrame(ctx context.Context, frame *protocol.Frame) {
 		if requiresEncryptedRelayFrame(frame.Type) && !wasEncrypted {
 			return
 		}
-		// The app acts first; clearing the relay's pending copy can wait.
+		// For receipt-aware peers the Mac clears the pending copy with its result.
 		a.sendToIPC(frame)
 		if frame.Type == protocol.TypeApprovalResponse {
 			var response ApprovalResponsePayload
-			if err := json.Unmarshal(frame.Payload, &response); err == nil {
+			if err := json.Unmarshal(frame.Payload, &response); err == nil && !response.ExpectsResult {
 				a.relayWork(func() { a.clearPendingApproval(ctx, response.RequestID) })
 			}
 		}

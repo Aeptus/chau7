@@ -65,6 +65,19 @@ enum RemoteNotificationScheduler {
         add(content, identifier: interactivePromptIdentifier(prompt.id))
     }
 
+    /// Quiet feedback for a decision made directly from a notification.
+    /// The receipt carries no command, directory, or prompt details.
+    static func scheduleApprovalFeedback(requestID: String, title: String, body: String) {
+        let identifier = "approval-feedback-\(requestID)"
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [identifier])
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.interruptionLevel = .passive
+        content.userInfo = [RemoteNotificationID.UserInfoKey.openApprovals: true]
+        add(content, identifier: identifier)
+    }
+
     // MARK: - Removal
 
     static func removeApprovalNotifications(requestIDs: [String]) {
@@ -152,6 +165,7 @@ enum RemoteNotificationScheduler {
     private static func add(_ content: UNMutableNotificationContent, identifier: String) {
         // trigger nil = deliver immediately. The old 0.1s timer trigger left
         // a ~100ms window where a just-resolved approval could still fire,
+
         // because resolution only removed *delivered* notifications.
         let request = UNNotificationRequest(
             identifier: identifier,
@@ -165,5 +179,4 @@ enum RemoteNotificationScheduler {
         let trimmed = value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return trimmed.isEmpty ? nil : trimmed
     }
-
 }

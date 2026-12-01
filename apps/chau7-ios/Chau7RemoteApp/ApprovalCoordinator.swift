@@ -11,8 +11,10 @@ import Foundation
 final class ApprovalCoordinator {
 
     enum SendOutcome: Equatable {
-        /// Delivered and still the user's current answer — complete it.
+        /// The transport accepted the send and this peer has no receipt protocol.
         case completed(approved: Bool)
+        /// The transport accepted the frame. Only the Mac can settle the decision.
+        case awaitingConfirmation
         /// Delivery failed and the answer is still current — requeue.
         case requeue(approved: Bool)
         /// The user changed (or cleared) the answer while the send was in
@@ -51,16 +53,24 @@ final class ApprovalCoordinator {
     }
 
     /// Resolve a send completion for the answer that was sent.
-    func resolveSend(requestID: String, approved: Bool, success: Bool) -> SendOutcome {
-        inFlight.remove(requestID)
+    func resolveSend(requestID: String, approved: Bool, success: Bool, expectsResult: Bool = false) -> SendOutcome {
         guard queuedResponses[requestID] == approved else {
+            inFlight.remove(requestID)
             return .superseded
         }
+        if success && expectsResult {
+            return .awaitingConfirmation
+        }
+        inFlight.remove(requestID)
         if success {
             queuedResponses.removeValue(forKey: requestID)
             return .completed(approved: approved)
         }
         return .requeue(approved: approved)
+    }
+
+    func retry(requestID: String) {
+        inFlight.remove(requestID)
     }
 
     /// Drop a request entirely (it was resolved through another path).

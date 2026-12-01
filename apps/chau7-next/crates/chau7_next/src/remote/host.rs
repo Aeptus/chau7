@@ -7,7 +7,7 @@
 //! sessions, input) and a [`FrameSink`] (the IPC socket), so the whole
 //! protocol is tested with a fake app and a fake agent.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 use chau7_next_core::interactive_prompt_detector;
 use chau7_next_core::monitoring::claude_code::ClaudeCodeEvent;
@@ -21,7 +21,7 @@ use chau7_next_core::remote::interactive_prompt::{
 };
 use chau7_next_core::remote::key_input::{RemoteKey, RemoteKeyInput, navigation_keys};
 use chau7_next_core::remote::models::{
-    ApprovalRequestPayload, ApprovalResponsePayload, RemoteClientAppState,
+    ApprovalRequestPayload, ApprovalResponsePayload, ApprovalResultPayload, RemoteClientAppState,
     RemoteClientStatePayload, RemoteClientStreamMode, RemoteErrorPayload, RemotePairingInfo,
     RemoteSessionStatus, RemoteTabDescriptor, RemoteTabListPayload, RemoteTabSwitchPayload,
     RemoteTerminalPresentation, RemoteTerminalSizePayload,
@@ -203,7 +203,7 @@ pub trait HostEnv {
     /// Clear the tab's persistent notification style (approval answered).
     fn clear_persistent_style(&mut self, key: TabKey);
     /// Answer an MCP command approval (`TerminalControlService.resolveApproval`).
-    fn resolve_approval(&mut self, request_id: &str, approved: bool);
+    fn resolve_approval(&mut self, request_id: &str, approved: bool) -> bool;
     /// Store an iOS telemetry event (TEL-015).
     fn store_telemetry(&mut self, event: RemoteClientTelemetryEvent);
     fn spine_seq(&self) -> Option<u64> {
@@ -454,6 +454,7 @@ pub struct RemoteHost {
     pub prompts: Vec<RemoteInteractivePrompt>,
     structured: StructuredPromptStore,
     answered_prompts: HashMap<String, PromptSubmission>,
+    approval_results: VecDeque<ApprovalResultPayload>,
     last_tab_list: Option<Vec<RemoteTabDescriptor>>,
     selected_tab_id: Option<u32>,
     /// Output of the selected tab not sent yet, with its tab ID.
@@ -587,6 +588,22 @@ impl RemoteHost {
             message: message.into(),
         };
         self.send_json(sink, RemoteFrameType::Error, tab_id, &payload);
+    }
+
+    fn send_prompt_error(
+        &mut self,
+        sink: &mut dyn FrameSink,
+        prompt_id: &str,
+        code: &str,
+        message: &str,
+        tab_id: u32,
+    ) {
+        self.send_json(
+            sink,
+            RemoteFrameType::Error,
+            tab_id,
+            &serde_json::json!({ "code": code, "message": message, "prompt_id": prompt_id }),
+        );
     }
 
     // ----- connection -------------------------------------------------------
@@ -1055,7 +1072,7 @@ impl RemoteHost {
                     "That prompt has already been answered. Refresh before answering.",
                 )
             };
-            self.send_error(sink, code, message, frame.tab_id);
+            self.send_prompt_error(sink, &response.prompt_id, code, message, frame.tab_id);
             self.send_activity(env, sink, true);
             return;
         }
@@ -1069,8 +1086,9 @@ impl RemoteHost {
             .iter()
             .find(|prompt| prompt.id == response.prompt_id)
         else {
-            self.send_error(
+            self.send_prompt_error(
                 sink,
+                &response.prompt_id,
                 "stale_prompt",
                 "That prompt or terminal pane is no longer available. Refresh before answering.",
                 frame.tab_id,
@@ -1088,8 +1106,9 @@ impl RemoteHost {
             || prompt.pane_id != Some(response.pane_id)
             || !panes.contains(&response.pane_id)
         {
-            self.send_error(
+            self.send_prompt_error(
                 sink,
+                &response.prompt_id,
                 "stale_prompt",
                 "That prompt or terminal pane is no longer available. Refresh before answering.",
                 frame.tab_id,
@@ -1125,8 +1144,9 @@ impl RemoteHost {
             let Some((session, answer)) =
                 entry.zip(response.codex_answer(prompt, resolved, &panes))
             else {
-                self.send_error(
+                self.send_prompt_error(
                     sink,
+                    &response.prompt_id,
                     "codex_question_unavailable",
                     "This Codex question could not be verified. Open the terminal to answer it.",
                     frame.tab_id,
@@ -1142,8 +1162,9 @@ impl RemoteHost {
                 &mut |env| env.write_codex_answer(key, pane, &session, &prompt.prompt, answer),
             );
             if delivery == Delivery::Failed {
-                self.send_error(
+                self.send_prompt_error(
                     sink,
+                    &response.prompt_id,
                     "codex_question_unavailable",
                     "Open this question in the Codex terminal and try again.",
                     frame.tab_id,
@@ -1152,8 +1173,9 @@ impl RemoteHost {
             delivery == Delivery::Written
         } else {
             let Some(text) = response.response_text(prompt, resolved, &panes) else {
-                self.send_error(
+                self.send_prompt_error(
                     sink,
+                    &response.prompt_id,
                     "stale_prompt",
                     "That prompt or terminal pane is no longer available. Refresh before answering.",
                     frame.tab_id,
@@ -1173,7 +1195,7 @@ impl RemoteHost {
                 return;
             }
             let keys = navigation_keys(&text);
-            self.write_guarded(
+            let delivery = self.write_guarded(
                 env,
                 sink,
                 (key, resolved, Some(pane)),
@@ -1182,7 +1204,17 @@ impl RemoteHost {
                     Some(keys) => env.write_keys(key, Some(pane), keys),
                     None => env.write_pane_input(key, pane, &text),
                 },
-            ) == Delivery::Written
+            );
+            if delivery == Delivery::Failed {
+                self.send_prompt_error(
+                    sink,
+                    &response.prompt_id,
+                    "tab_unavailable",
+                    "This pane could not receive your reply. Open the terminal to check it.",
+                    frame.tab_id,
+                );
+            }
+            delivery == Delivery::Written
         };
         if written && response.action != Action::Toggle {
             if self.answered_prompts.len() >= 128
@@ -1336,9 +1368,7 @@ impl RemoteHost {
             .get(&request.request_id)
             .map(ApprovalContext::payload)
             .unwrap_or_else(|| request.clone());
-        let wire =
-            chau7_next_core::remote::push_composition::compose_approval(&enriched, env.spine_seq());
-        self.send_json(sink, RemoteFrameType::ApprovalRequest, 0, &wire);
+        self.send_approval_payload(sink, &enriched, env.spine_seq());
         self.send_activity(env, sink, false);
         log::info!("Remote: sent approval request {}", request.request_id);
     }
@@ -1423,83 +1453,110 @@ impl RemoteHost {
             log::warn!("Failed to decode approval response");
             return;
         };
+        if let Some(result) = self
+            .approval_results
+            .iter()
+            .find(|result| result.request_id == response.request_id)
+        {
+            if response.expects_result {
+                self.send_json(sink, RemoteFrameType::ApprovalResult, 0, &result.clone());
+            }
+            return;
+        }
+
         let context = self.approvals.remove(&response.request_id);
-        if let Some(hold) = self.guard_holds.remove(&response.request_id) {
-            let outcome = env.resolve_input_hold(
-                hold.key,
-                hold.pane_id,
-                &response.request_id,
-                response.approved,
-            );
+        let mut result = ApprovalResultPayload {
+            request_id: response.request_id,
+            approved: response.approved,
+            accepted: true,
+            message: None,
+        };
+        let mut tab_id = 0;
+        if let Some(hold) = self.guard_holds.remove(&result.request_id) {
+            tab_id = hold.tab_id;
+            let outcome =
+                env.resolve_input_hold(hold.key, hold.pane_id, &result.request_id, result.approved);
             match outcome {
-                HoldResolution::Stale => self.send_error(
-                    sink,
-                    "approval_stale",
-                    "The terminal changed after this command was held, so it was not sent. Send it again.",
-                    hold.tab_id,
-                ),
-                HoldResolution::Gone if response.approved => self.send_error(
-                    sink,
-                    "approval_stale",
-                    "That command was already answered on the Mac.",
-                    hold.tab_id,
-                ),
-                _ => {}
-            }
-            log::info!(
-                "Remote: command guard hold for tab {} answered ({}): {outcome:?}",
-                hold.tab_id,
-                if response.approved {
-                    "allowed"
-                } else {
-                    "denied"
+                HoldResolution::Delivered | HoldResolution::Dropped => {}
+                HoldResolution::Stale => {
+                    result.accepted = false;
+                    result.message = Some(
+                        "The terminal changed. Open the terminal to review the command again."
+                            .into(),
+                    );
                 }
-            );
-            self.send_activity(env, sink, false);
-            return;
-        }
-        if let Some(input) = self.pending_protected.remove(&response.request_id) {
-            let key = if input.tab_id == 0 {
-                env.selected()
-            } else {
-                self.registry.key(input.tab_id)
-            };
-            if response.approved
-                && let Some(key) = key
-            {
-                // The Mac's command guard still reviews it: a hold or a
-                // block is reported to the phone, not left on the Mac.
-                self.write_guarded(
-                    env,
-                    sink,
-                    (key, input.tab_id, input.pane_id),
-                    input.tab_id,
-                    &mut |env| match input.pane_id {
-                        Some(pane) => env.write_pane_input(key, pane, &input.text),
-                        None => env.write_input(key, &input.text),
-                    },
-                );
-                log::info!("Remote: protected action approved for tab {}", input.tab_id);
-            } else {
-                log::info!("Remote: protected action denied for tab {}", input.tab_id);
+                HoldResolution::Gone => {
+                    result.accepted = false;
+                }
             }
-            self.send_activity(env, sink, false);
-            return;
+        } else if let Some(input) = self.pending_protected.remove(&result.request_id) {
+            tab_id = input.tab_id;
+            if result.approved {
+                let key = if input.tab_id == 0 {
+                    env.selected()
+                } else {
+                    self.registry.key(input.tab_id)
+                };
+                let delivery = key.map_or(Delivery::Failed, |key| {
+                    self.write_guarded(
+                        env,
+                        sink,
+                        (key, input.tab_id, input.pane_id),
+                        input.tab_id,
+                        &mut |env| match input.pane_id {
+                            Some(pane) => env.write_pane_input(key, pane, &input.text),
+                            None => env.write_input(key, &input.text),
+                        },
+                    )
+                });
+                match delivery {
+                    Delivery::Written => {}
+                    Delivery::Held => {
+                        result.message =
+                            Some("The command guard is waiting for another approval.".into());
+                    }
+                    Delivery::Blocked | Delivery::Failed => {
+                        result.accepted = false;
+                        result.message =
+                            Some("The Mac did not run this command. Check the terminal.".into());
+                    }
+                }
+            }
+        } else {
+            result.accepted = env.resolve_approval(&result.request_id, result.approved);
+            if let Some(key) = context.and_then(|c| self.registry.key(c.tab_id)) {
+                env.clear_persistent_style(key);
+            }
         }
-        if let Some(key) = context.and_then(|c| self.registry.key(c.tab_id)) {
-            env.clear_persistent_style(key);
+        if !result.accepted && result.message.is_none() {
+            result.message = Some("This approval is no longer waiting on the Mac.".into());
         }
-        env.resolve_approval(&response.request_id, response.approved);
+        if response.expects_result {
+            self.send_json(sink, RemoteFrameType::ApprovalResult, 0, &result);
+        } else if !result.accepted
+            && let Some(message) = &result.message
+        {
+            self.send_error(sink, "approval_stale", message, tab_id);
+        }
+        // Keep the first terminal outcome so a reconnect or lost receipt can
+        // replay the result without applying the decision or input twice.
+        if self.approval_results.len() >= 128 {
+            self.approval_results.pop_front();
+        }
+        self.approval_results.push_back(result);
         self.send_activity(env, sink, false);
-        log::info!(
-            "Remote: approval response for {}: {}",
-            response.request_id,
-            if response.approved {
-                "allowed"
-            } else {
-                "denied"
-            }
-        );
+    }
+
+    fn send_approval_payload(
+        &mut self,
+        sink: &mut dyn FrameSink,
+        payload: &ApprovalRequestPayload,
+        spine_seq: Option<u64>,
+    ) {
+        let mut wire =
+            chau7_next_core::remote::push_composition::compose_approval(payload, spine_seq);
+        wire["response_confirmation"] = serde_json::Value::Bool(true);
+        self.send_json(sink, RemoteFrameType::ApprovalRequest, 0, &wire);
     }
 
     fn send_pending_approvals(&mut self, env: &mut dyn HostEnv, sink: &mut dyn FrameSink) {
@@ -1510,15 +1567,7 @@ impl RemoteHost {
         let mut contexts: Vec<ApprovalContext> = self.approvals.values().cloned().collect();
         contexts.sort_by_key(|c| c.requested_at);
         for context in contexts {
-            self.send_json(
-                sink,
-                RemoteFrameType::ApprovalRequest,
-                0,
-                &chau7_next_core::remote::push_composition::compose_approval(
-                    &context.payload(),
-                    env.spine_seq(),
-                ),
-            );
+            self.send_approval_payload(sink, &context.payload(), env.spine_seq());
         }
     }
 
@@ -1565,6 +1614,7 @@ impl RemoteHost {
                 "scoped_prompt_response",
                 "pane_input",
                 "codex_question_reply",
+                "approval_result",
             ]
             .map(str::to_string)
             .to_vec(),
@@ -2280,8 +2330,9 @@ pub(crate) mod tests {
         fn clear_persistent_style(&mut self, key: TabKey) {
             self.cleared.push(key);
         }
-        fn resolve_approval(&mut self, request_id: &str, approved: bool) {
+        fn resolve_approval(&mut self, request_id: &str, approved: bool) -> bool {
             self.resolved.push((request_id.to_string(), approved));
+            true
         }
         fn store_telemetry(&mut self, event: RemoteClientTelemetryEvent) {
             self.telemetry.push(event);
@@ -2674,6 +2725,46 @@ pub(crate) mod tests {
             &mut out,
         );
         out
+    }
+
+    #[test]
+    fn approval_receipt_replays_the_first_result_without_resolving_twice() {
+        let (mut host, mut env, _) = connected();
+        let mut out = Vec::new();
+        host.send_approval_request(
+            &ApprovalRequestPayload::new("receipt", "git status", "git status", iso8601(env.now)),
+            None,
+            &mut env,
+            &mut out,
+        );
+        let request: serde_json::Value = serde_json::from_slice(&out[0].payload).unwrap();
+        assert_eq!(request["response_confirmation"], true);
+
+        for approved in [true, false] {
+            out.clear();
+            host.handle_frame(
+                frame(
+                    RemoteFrameType::ApprovalResponse,
+                    0,
+                    &serde_json::json!({
+                        "request_id": "receipt",
+                        "approved": approved,
+                        "expects_result": true,
+                    })
+                    .to_string(),
+                ),
+                &mut env,
+                &mut out,
+            );
+            let receipt = out
+                .iter()
+                .find(|f| f.frame_type() == Some(RemoteFrameType::ApprovalResult))
+                .unwrap();
+            let receipt: ApprovalResultPayload = serde_json::from_slice(&receipt.payload).unwrap();
+            assert_eq!(receipt.request_id, "receipt");
+            assert!(receipt.accepted && receipt.approved);
+        }
+        assert_eq!(env.resolved, vec![("receipt".into(), true)]);
     }
 
     /// Phone input the Mac's command guard holds is not refused: the phone
