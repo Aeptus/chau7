@@ -18,8 +18,8 @@ use crate::terminal::session::TerminalSession;
 use crate::terminal::view::{GuardResolution, TerminalView};
 use crate::workspace::{AppData, Workspace};
 use chau7_next_core::remote::key_input::{
-    CodexQuestionEditor, InputStep, RemoteKey, codex_answer_step, codex_question_editor, key_steps,
-    text_steps,
+    CodexQuestionEditor, InputStep, RemoteKey, codex_answer_steps, codex_question_editor,
+    key_steps, text_steps,
 };
 
 /// Lines of a pane given to the prompt detector (it reads the last 80).
@@ -38,7 +38,7 @@ pub struct GpuiEnv<'a> {
     pub cx: &'a mut App,
     /// The window remote control follows when no window is active.
     pub focus_window: &'a mut Option<AnyWindowHandle>,
-    pub resolved: Vec<(String, bool)>,
+    approval_resolver: Option<&'a super::ApprovalResolver>,
     pub telemetry: Vec<RemoteClientTelemetryEvent>,
     cache: Option<(Vec<TabInfo>, HashMap<TabKey, CachedTab>)>,
     now: DateTime<Utc>,
@@ -52,11 +52,12 @@ impl<'a> GpuiEnv<'a> {
         focus_window: &'a mut Option<AnyWindowHandle>,
         grid_worker: &'a mut snapshot::GridSnapshotWorker,
         grid_epoch: u64,
+        approval_resolver: Option<&'a super::ApprovalResolver>,
     ) -> Self {
         Self {
             cx,
             focus_window,
-            resolved: Vec::new(),
+            approval_resolver,
             telemetry: Vec::new(),
             cache: None,
             now: Utc::now(),
@@ -344,9 +345,9 @@ impl HostEnv for GpuiEnv<'_> {
             return false;
         };
         let session = view.read(self.cx).session.read(self.cx);
-        let answer = codex_answer_step(answer);
+        let answer = codex_answer_steps(answer);
         match Self::current_codex_editor(session, native_id, title) {
-            Some(CodexQuestionEditor::Ready) => self.dispatch_steps(view, vec![answer]),
+            Some(CodexQuestionEditor::Ready) => self.dispatch_steps(view, answer),
             Some(CodexQuestionEditor::Collapsed) => {
                 let open = key_steps(
                     &[RemoteKey {
@@ -364,7 +365,7 @@ impl HostEnv for GpuiEnv<'_> {
                     cx.spawn(async move |view, cx| {
                         // Opening the editor requires a PTY redraw. Check the
                         // new screen before sending any reply bytes.
-                        for _ in 0..10 {
+                        for _ in 0..30 {
                             cx.background_executor()
                                 .timer(std::time::Duration::from_millis(100))
                                 .await;
@@ -376,7 +377,7 @@ impl HostEnv for GpuiEnv<'_> {
                                 if Self::current_codex_editor(session, &native_id, &title)
                                     == Some(CodexQuestionEditor::Ready)
                                 {
-                                    view.send_guarded_steps(vec![answer.clone()], cx);
+                                    view.send_guarded_steps(answer.clone(), cx);
                                     return false;
                                 }
                                 // A redraw can be incomplete when this poll runs.
@@ -448,8 +449,9 @@ impl HostEnv for GpuiEnv<'_> {
         }
     }
 
-    fn resolve_approval(&mut self, request_id: &str, approved: bool) {
-        self.resolved.push((request_id.to_string(), approved));
+    fn resolve_approval(&mut self, request_id: &str, approved: bool) -> bool {
+        self.approval_resolver
+            .is_some_and(|resolve| resolve(request_id, approved))
     }
 
     fn store_telemetry(&mut self, event: RemoteClientTelemetryEvent) {

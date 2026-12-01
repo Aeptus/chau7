@@ -49,6 +49,7 @@ const (
 	TypeApprovalRequest   = 0x50
 	TypeApprovalResponse  = 0x51
 	TypeNotificationEvent = 0x52
+	TypeApprovalResult    = 0x53
 	// Read-only viewers (docs/remote-control/VIEWER-PROTOCOL.md). Sent by
 	// Chau7 Next only; the Swift app never shares, so the agent rejects joins.
 	TypeViewerShare    = 0x60

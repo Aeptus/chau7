@@ -33,7 +33,8 @@ public extension ApprovalRequestPayload {
             ),
             pushBody: headline,
             spineSeq: spineSeq,
-            severity: severity
+            severity: severity,
+            responseConfirmation: responseConfirmation
         )
     }
 
@@ -58,7 +59,8 @@ public extension ApprovalRequestPayload {
             pushSubtitle: pushSubtitle,
             pushBody: pushBody,
             spineSeq: seq,
-            severity: severity
+            severity: severity,
+            responseConfirmation: responseConfirmation
         )
     }
 
@@ -83,7 +85,8 @@ public extension ApprovalRequestPayload {
             pushSubtitle: pushSubtitle,
             pushBody: pushBody,
             spineSeq: spineSeq,
-            severity: severity.rawValue
+            severity: severity.rawValue,
+            responseConfirmation: responseConfirmation
         )
     }
 }

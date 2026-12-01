@@ -45,19 +45,21 @@ static PENDING_REMOTE: Mutex<Option<HashMap<String, oneshot::Sender<MCPApprovalR
 
 /// An answer from the paired iPhone (`resolveApproval(requestID:approved:)`):
 /// approve is "Allow Once", deny is "Deny".
-pub fn resolve_remote(request_id: &str, approved: bool) {
+pub fn resolve_remote(request_id: &str, approved: bool) -> bool {
     let sender = PENDING_REMOTE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .as_mut()
         .and_then(|pending| pending.remove(request_id));
-    if let Some(sender) = sender {
-        let _ = sender.send(if approved {
-            MCPApprovalResult::AllowedOnce
-        } else {
-            MCPApprovalResult::Denied
-        });
-    }
+    sender.is_some_and(|sender| {
+        sender
+            .send(if approved {
+                MCPApprovalResult::AllowedOnce
+            } else {
+                MCPApprovalResult::Denied
+            })
+            .is_ok()
+    })
 }
 
 /// The window a dialog goes on: the given one if still open, else the

@@ -12,7 +12,6 @@ struct ApprovalsView: View {
     /// Switches the main tab bar to the terminal and activates the given remote
     /// tab, so a card can offer a "read more" jump into the live session.
     var onOpenTerminalTab: (UInt32) -> Void
-    @State private var hapticTrigger = false
     @State private var pendingPromptConfirmation: PendingInteractivePromptConfirmation?
     @State private var customPromptDrafts: [String: String] = [:]
     @State private var selection: String?
@@ -37,38 +36,10 @@ struct ApprovalsView: View {
                 }
             }
             .background(Color(.systemGroupedBackground))
-            .safeAreaInset(edge: .bottom) {
-                if let error = client.codexReplyError, !decisions.isEmpty {
-                    Text(error)
-                        .font(.footnote)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 8)
-                        .background(.bar)
-                }
-            }
+            .safeAreaInset(edge: .bottom) { decisionFeedback }
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .principal) {
-                    if decisions.isEmpty {
-                        Text("Approvals").font(.headline)
-                    } else {
-                        QueueIndicator(index: currentIndex, count: decisions.count)
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    if !client.approvalHistory.isEmpty {
-                        Button {
-                            showHistory = true
-                        } label: {
-                            Image(systemName: "clock.arrow.circlepath")
-                        }
-                        .accessibilityLabel("Decision history")
-                    }
-                }
-            }
+            .toolbar { approvalsToolbar }
             .sheet(isPresented: $showHistory) { historySheet }
-            .sensoryFeedback(.success, trigger: hapticTrigger)
             .alert(
                 pendingPromptConfirmation?.title ?? "Confirm Prompt Response",
                 isPresented: pendingPromptConfirmationBinding
@@ -83,15 +54,63 @@ struct ApprovalsView: View {
         }
         .onAppear { normalizeSelection() }
         .onDisappear { pendingFocusID = nil }
-        .onChange(of: decisions.map(\.id)) { _, _ in
+        .onChange(of: decisions.map(\.id)) { previous, current in
             let promptIDs = Set(client.pendingInteractivePrompts.map(\.id))
             customPromptDrafts = customPromptDrafts.filter { promptIDs.contains($0.key) }
             applyPendingFocus()
+            if let selection, !current.contains(selection),
+               let index = previous.firstIndex(of: selection), !current.isEmpty
+            {
+                self.selection = current[min(index, current.count - 1)]
+            }
             normalizeSelection()
         }
         .onChange(of: client.approvalsNavigation, initial: true) { _, navigation in
             guard navigation != nil else { return }
             focus(client.takeApprovalsNavigation())
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var approvalsToolbar: some ToolbarContent {
+        ToolbarItem(placement: .principal) {
+            if decisions.isEmpty {
+                Text("Approvals").font(.headline)
+            } else {
+                QueueIndicator(index: currentIndex, count: decisions.count)
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            if !client.approvalHistory.isEmpty {
+                Button {
+                    showHistory = true
+                } label: {
+                    Image(systemName: "clock.arrow.circlepath")
+                }
+                .accessibilityLabel("Decision history")
+            }
+        }
+    }
+
+    private var decisionFeedback: some View {
+        let notice = client.decisionNotice
+        return Group {
+            if let notice {
+                DecisionNoticeBanner(notice: notice) { client.dismissDecisionNotice(id: notice.id) }
+            }
+        }
+        .sensoryFeedback(.success, trigger: notice?.id) { _, _ in notice?.kind == .confirmed }
+        .task(id: notice?.id) {
+            guard let notice, notice.kind != .warning else { return }
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled {
+                client.dismissDecisionNotice(id: notice.id)
+            }
+        }
+        .onChange(of: notice?.id) { _, _ in
+            if let notice {
+                UIAccessibility.post(notification: .announcement, argument: notice.title)
+            }
         }
     }
 
@@ -113,51 +132,49 @@ struct ApprovalsView: View {
         case let .approval(request):
             FullScreenApprovalCard(
                 request: request,
-                onGoToTab: tabID(for: request).map { id in { onOpenTerminalTab(id) } }
-            ) { approved in
-                let next = nextSelection(after: decision.id)
-                hapticTrigger.toggle()
-                client.respondToApproval(requestID: request.requestID, approved: approved)
-                selection = next
-            }
+                onGoToTab: tabID(for: request).map { id in { onOpenTerminalTab(id) } },
+                onCheckAgain: { client.retryApprovalConfirmation(requestID: request.requestID) },
+                onRespond: { client.respondToApproval(requestID: request.requestID, approved: $0) }
+            )
         case let .prompt(prompt):
             FullScreenPromptCard(
                 prompt: prompt,
                 customText: binding(for: prompt.id),
-                replyPending: prompt.awaitsCodexReply && client.pendingCodexReplyID != nil,
-                awaitingConfirmation: client.pendingCodexReplyID == prompt.id,
-                onRespond: { option in respondToPrompt(prompt, option: option, decisionID: decision.id) },
-                onSendCustom: { sendCustomReply(for: prompt, decisionID: decision.id) },
-                onDismiss: {
-                    let next = nextSelection(after: decision.id)
-                    dismissPrompt(prompt.id)
-                    selection = next
+                replyPending: client.pendingPromptReplyID != nil,
+                responseState: client.promptResponseStates[prompt.id],
+                onRespond: { option in respondToPrompt(prompt, option: option) },
+                onSendCustom: {
+                    client.respondToInteractivePrompt(promptID: prompt.id, customText: customText(for: prompt.id))
                 },
+                onDismiss: { dismissPrompt(prompt.id) },
                 onGoToTab: { onOpenTerminalTab(prompt.tabID) },
                 onToggleOption: { option in
-                    hapticTrigger.toggle()
-                    _ = client.toggleInteractivePromptOption(promptID: prompt.id, optionID: option.id)
+                    client.toggleInteractivePromptOption(promptID: prompt.id, optionID: option.id)
                 },
-                onSubmitMultiSelect: {
-                    let next = nextSelection(after: decision.id)
-                    if client.submitInteractivePrompt(promptID: prompt.id) {
-                        resetCustomPromptState(for: prompt.id)
-                        hapticTrigger.toggle()
-                        selection = next
-                    }
-                }
+                onSubmitMultiSelect: { _ = client.submitInteractivePrompt(promptID: prompt.id) }
             )
         }
     }
 
+    @ViewBuilder
     private var emptyState: some View {
-        ContentUnavailableView {
-            Label("You're all caught up", systemImage: "checkmark.shield")
-        } description: {
-            Text("Protected actions, command approvals, and detected Claude / Codex prompts appear here. Agents pause until you decide.")
-        } actions: {
-            if !client.approvalHistory.isEmpty {
-                Button("View history") { showHistory = true }
+        if client.isConnected {
+            ContentUnavailableView {
+                Label("No decisions waiting", systemImage: "checkmark.shield")
+            } actions: {
+                if !client.approvalHistory.isEmpty {
+                    Button("View history") { showHistory = true }
+                }
+            }
+        } else {
+            ContentUnavailableView {
+                Label("Waiting for your Mac", systemImage: "wifi")
+            } description: {
+                Text("Connect to check for pending approvals and prompts.")
+            } actions: {
+                if client.pairingInfo != nil {
+                    Button("Connect") { client.connect() }
+                }
             }
         }
     }
@@ -188,17 +205,6 @@ struct ApprovalsView: View {
         return idx
     }
 
-    /// The id to land on after the item at `id` is resolved — the next one, or
-    /// the previous when it was last, or nil when the queue empties. Computed
-    /// against the queue *before* the resolving mutation removes the item.
-    private func nextSelection(after id: String) -> String? {
-        let ids = decisions.map(\.id)
-        guard let idx = ids.firstIndex(of: id) else { return ids.first }
-        if idx + 1 < ids.count { return ids[idx + 1] }
-        if idx > 0 { return ids[idx - 1] }
-        return nil
-    }
-
     /// Land on the card a deep link or notification named. On a cold launch
     /// the card may not have arrived yet, so the focus waits for it.
     private func focus(_ navigation: ApprovalsNavigationRequest?) {
@@ -216,53 +222,31 @@ struct ApprovalsView: View {
     /// Keep `selection` pointing at a real page as the queue changes.
     private func normalizeSelection() {
         let ids = decisions.map(\.id)
-        if let selection, ids.contains(selection) { return }
+        if let selection, ids.contains(selection) {
+            return
+        }
         selection = ids.first
     }
 
     // MARK: - Actions (preserved behaviour)
 
-    private func respondToPrompt(_ prompt: RemoteInteractivePrompt, option: RemoteInteractivePromptOption, decisionID: String) {
+    private func respondToPrompt(_ prompt: RemoteInteractivePrompt, option: RemoteInteractivePromptOption) {
         if option.isDestructive {
-            // Defer advancing until the confirmation alert is accepted.
             pendingPromptConfirmation = PendingInteractivePromptConfirmation(
                 promptID: prompt.id,
-                decisionID: decisionID,
                 promptText: prompt.prompt,
                 toolName: prompt.toolName,
                 tabTitle: prompt.tabTitle,
                 option: option
             )
-        } else if client.respondToInteractivePrompt(promptID: prompt.id, optionID: option.id),
-                  !prompt.awaitsCodexReply {
-            let next = nextSelection(after: decisionID)
-            resetCustomPromptState(for: prompt.id)
-            hapticTrigger.toggle()
-            selection = next
-        }
-    }
-
-    private func sendCustomReply(for prompt: RemoteInteractivePrompt, decisionID: String) {
-        let text = customText(for: prompt.id)
-        if client.respondToInteractivePrompt(promptID: prompt.id, customText: text),
-           !prompt.awaitsCodexReply {
-            let next = nextSelection(after: decisionID)
-            resetCustomPromptState(for: prompt.id)
-            hapticTrigger.toggle()
-            selection = next
+        } else {
+            client.respondToInteractivePrompt(promptID: prompt.id, optionID: option.id)
         }
     }
 
     private func confirmPendingPrompt() {
         guard let confirmation = pendingPromptConfirmation else { return }
-        let next = nextSelection(after: confirmation.decisionID)
-        let awaitsCodexReply = client.pendingInteractivePrompts.first { $0.id == confirmation.promptID }?.awaitsCodexReply
-        if client.respondToInteractivePrompt(promptID: confirmation.promptID, optionID: confirmation.option.id),
-           awaitsCodexReply != true {
-            resetCustomPromptState(for: confirmation.promptID)
-            hapticTrigger.toggle()
-            selection = next
-        }
+        client.respondToInteractivePrompt(promptID: confirmation.promptID, optionID: confirmation.option.id)
         pendingPromptConfirmation = nil
     }
 
@@ -270,7 +254,9 @@ struct ApprovalsView: View {
         Binding(
             get: { pendingPromptConfirmation != nil },
             set: { isPresented in
-                if !isPresented { pendingPromptConfirmation = nil }
+                if !isPresented {
+                    pendingPromptConfirmation = nil
+                }
             }
         )
     }
@@ -293,7 +279,6 @@ struct ApprovalsView: View {
     private func dismissPrompt(_ promptID: String) {
         client.dismissInteractivePrompt(promptID: promptID)
         resetCustomPromptState(for: promptID)
-        hapticTrigger.toggle()
     }
 
     /// Best-effort resolution of the remote tab for a structured approval, which
@@ -321,7 +306,6 @@ private enum PendingDecision: Identifiable {
 
 private struct PendingInteractivePromptConfirmation: Equatable {
     let promptID: String
-    let decisionID: String
     let promptText: String
     let toolName: String
     let tabTitle: String
@@ -622,21 +606,70 @@ private struct HoldToConfirmButton: View {
     }
 }
 
-/// A "…in flight" banner shown in place of the action row once a decision is
-/// optimistically sent, so the card reflects the pending outcome immediately.
-private struct InFlightBanner: View {
-    let label: String
-    let allow: Bool
+private struct DecisionStatusRow: View {
+    let title: String
+    var warning = false
 
     var body: some View {
-        HStack(spacing: 9) {
-            ProgressView().controlSize(.small)
-            Text(label).font(.headline)
+        HStack(spacing: 10) {
+            if warning {
+                Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+            } else {
+                ProgressView().controlSize(.small)
+            }
+            Text(title)
+                .font(.subheadline)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 54)
-        .foregroundStyle(allow ? Color.green : Color.red)
-        .background((allow ? Color.green : Color.red).opacity(0.12), in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct DecisionNoticeBanner: View {
+    let notice: DecisionNotice
+    let onDismiss: () -> Void
+
+    private var symbol: String {
+        switch notice.kind {
+        case .confirmed: "checkmark.circle.fill"
+        case .information: "info.circle.fill"
+        case .warning: "exclamationmark.circle.fill"
+        }
+    }
+
+    private var tint: Color {
+        switch notice.kind {
+        case .confirmed: .green
+        case .information: .accentColor
+        case .warning: .orange
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(notice.title).font(.subheadline.weight(.semibold))
+                if let detail = notice.detail {
+                    Text(detail).font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 0)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.footnote.weight(.semibold))
+                    .frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Dismiss decision feedback")
+        }
+        .padding(.leading, 20)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4)
+        .background(.bar)
     }
 }
 
@@ -661,6 +694,7 @@ private struct GoToTabButton: View {
 struct FullScreenApprovalCard: View {
     let request: ApprovalRequest
     var onGoToTab: (() -> Void)?
+    var onCheckAgain: () -> Void = {}
     let onRespond: (Bool) -> Void
 
     var body: some View {
@@ -712,10 +746,17 @@ struct FullScreenApprovalCard: View {
             Divider()
             Group {
                 if request.responseState.isBusy {
-                    InFlightBanner(
-                        label: request.responseState.actionLabel ?? "Sending…",
-                        allow: request.responseState.isAllowIntent ?? true
-                    )
+                    VStack(alignment: .leading, spacing: 4) {
+                        DecisionStatusRow(
+                            title: request.responseState.actionLabel ?? "Sending…",
+                            warning: request.responseState.canCheckAgain
+                        )
+                        if request.responseState.canCheckAgain {
+                            Button("Check again", action: onCheckAgain)
+                                .buttonStyle(.bordered)
+                                .controlSize(.large)
+                        }
+                    }
                 } else {
                     HStack(spacing: 11) {
                         Button(role: .destructive) { onRespond(false) } label: {
@@ -765,13 +806,13 @@ struct FullScreenPromptCard: View {
     let prompt: RemoteInteractivePrompt
     @Binding var customText: String
     var replyPending = false
-    var awaitingConfirmation = false
+    var responseState: PromptResponseState?
     let onRespond: (RemoteInteractivePromptOption) -> Void
     let onSendCustom: () -> Void
     let onDismiss: () -> Void
     let onGoToTab: () -> Void
     /// Multi-select prompts only: toggle one option in the TUI (no submit).
-    var onToggleOption: (RemoteInteractivePromptOption) -> Void = { _ in }
+    var onToggleOption: (RemoteInteractivePromptOption) -> Bool = { _ in false }
     /// Multi-select prompts only: confirm the current selection with Enter.
     var onSubmitMultiSelect: () -> Void = {}
 
@@ -779,11 +820,11 @@ struct FullScreenPromptCard: View {
         VStack(spacing: 0) {
             DecisionHeader(
                 icon: "text.bubble.fill",
-                title: "Interactive prompt",
+                title: prompt.awaitsCodexReply ? "Codex needs a reply" : "Interactive prompt",
                 subtitle: prompt.cardCopy.subtitle,
                 tint: .accentColor,
                 background: Color.accentColor.opacity(0.12),
-                onDismiss: onDismiss
+                onDismiss: replyPending ? nil : onDismiss
             )
 
             ScrollView {
@@ -832,14 +873,27 @@ struct FullScreenPromptCard: View {
                     }
                     .disabled(replyPending)
 
-                    if awaitingConfirmation {
-                        ProgressView("Waiting for Codex to confirm")
-                            .font(.footnote)
-                    }
-
                     GoToTabButton(action: onGoToTab)
                 }
                 .padding(20)
+            }
+            if responseState != nil || replyPending {
+                Divider()
+                Group {
+                    switch responseState {
+                    case nil:
+                        DecisionStatusRow(title: "Confirming another reply…")
+                    case .sending:
+                        DecisionStatusRow(title: "Sending reply…")
+                    case .confirming:
+                        DecisionStatusRow(title: prompt.awaitsCodexReply ? "Waiting for Codex…" : "Waiting for the Mac…")
+                    case let .failed(message), let .unconfirmed(message):
+                        DecisionStatusRow(title: message, warning: true)
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 6)
+                .background(Color(.systemBackground))
             }
         }
     }
@@ -865,7 +919,7 @@ struct FullScreenPromptCard: View {
 /// submit button confirms with a bare Enter.
 private struct MultiSelectPromptOptions: View {
     let options: [RemoteInteractivePromptOption]
-    let onToggle: (RemoteInteractivePromptOption) -> Void
+    let onToggle: (RemoteInteractivePromptOption) -> Bool
     let onSubmit: () -> Void
 
     @State private var toggledOptionIDs: Set<String> = []
@@ -878,12 +932,12 @@ private struct MultiSelectPromptOptions: View {
 
             ForEach(options) { option in
                 Button {
+                    guard onToggle(option) else { return }
                     if toggledOptionIDs.contains(option.id) {
                         toggledOptionIDs.remove(option.id)
                     } else {
                         toggledOptionIDs.insert(option.id)
                     }
-                    onToggle(option)
                 } label: {
                     HStack(alignment: .center, spacing: 12) {
                         Image(systemName: toggledOptionIDs.contains(option.id) ? "checkmark.square.fill" : "square")

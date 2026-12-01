@@ -127,6 +127,7 @@ function sanitizeApproval(input) {
   }
   copyPushText(input, out, ['push_title', 'push_subtitle', 'push_body']);
   if (input.spine_seq != null) out.spine_seq = input.spine_seq;
+  if (input.response_confirmation === true) out.response_confirmation = true;
   return out;
 }
 

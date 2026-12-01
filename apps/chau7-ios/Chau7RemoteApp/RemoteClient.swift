@@ -77,8 +77,10 @@ final class RemoteClient {
 
     /// Recovery that drives the error banner's primary action.
     private(set) var lastErrorRecovery: RemoteConnectionRecovery = .none
-    private(set) var codexReplyError: String?
-    private(set) var pendingCodexReplyID: String?
+    private(set) var decisionNotice: DecisionNotice?
+    private(set) var promptResponseStates: [String: PromptResponseState] = [:]
+    private(set) var pendingPromptReplyID: String?
+    @ObservationIgnored private var promptReplyAttempt: UUID?
     var pendingApprovals: [ApprovalRequest] = []
     var pendingInteractivePrompts: [RemoteInteractivePrompt] = []
     var approvalHistory: [ApprovalHistoryEntry] = []
@@ -188,6 +190,8 @@ final class RemoteClient {
     /// Approval-response ledger: queued answers, in-flight sends, and send
     /// outcomes (C7 extraction from this class).
     @ObservationIgnored private let approvalCoordinator = ApprovalCoordinator()
+    @ObservationIgnored private var notificationDecisionIDs: Set<String> = []
+    @ObservationIgnored private var approvalConfirmationTasks: [String: Task<Void, Never>] = [:]
     /// Single merge authority for approvals/prompts across the WS and REST
     /// channels (NF-1 fix: stale snapshots can no longer clobber live state).
     @ObservationIgnored private var pendingReconciler = PendingStateReconciler()
@@ -244,7 +248,7 @@ final class RemoteClient {
     /// underlying state changed — so a genuinely new occurrence still surfaces.
     private var suppressedPromptIDs: Set<String> = []
     private var pendingStateFetchTask: Task<Void, Never>?
-    private var codexReplyTimeout: Task<Void, Never>?
+    private var promptReplyTimeout: Task<Void, Never>?
     private var pendingStateFetchFence: PendingStateFetchFence?
     private var lastPendingStateFetchAt: Date?
     /// Approval decisions taken from a notification before the request was
@@ -721,11 +725,14 @@ final class RemoteClient {
         // The next session may be a different (older) Mac: never carry a
         // capability advertisement across connections.
         macCapabilities = []
-        finishCodexReply()
+        interruptPromptReply()
         outputText = ""
         strippedOutputText = ""
         if clearIntent {
             pendingInteractivePrompts = []
+            promptResponseStates = [:]
+            decisionNotice = nil
+            notificationDecisionIDs.removeAll()
             approvalCoordinator.reset()
             pendingReconciler.reset()
         }
@@ -874,14 +881,18 @@ final class RemoteClient {
     /// authoritative list arrives.
     private func recordPendingUserDecision(requestID: String, approved: Bool) {
         if let evicted = deferredDecisions.record(requestID: requestID, approved: approved) {
+            notificationDecisionIDs.remove(evicted)
             DiagnosticsLog.shared.warn(.approval, "Deferred approval decision dropped: ledger full", [
-                "evicted_request_id": evicted
+                "evicted_request_id": evicted,
             ])
         }
         DiagnosticsLog.shared.info(.approval, "Approval decision deferred until the request is known", [
             "request_id": requestID,
-            "approved": approved ? "true" : "false"
+            "approved": approved ? "true" : "false",
         ])
+        if currentAppState != .foreground {
+            backgroundKeepalive.begin()
+        }
         // Make sure the list that resolves this decision is actually fetched.
         if !transport.isOpen, pairingInfo != nil {
             connectIfNeeded(trigger: .approvalDelivery)
@@ -904,7 +915,23 @@ final class RemoteClient {
     /// depend on the root view's `NotificationCenter` subscription, which is
     /// not installed yet on a cold launch.
     func recordApprovalDecisionFromNotification(requestID: String, approved: Bool) {
+        notificationDecisionIDs.insert(requestID)
+        showApprovals(.approval(requestID: requestID))
         respondToApproval(requestID: requestID, approved: approved)
+    }
+
+    func retryApprovalConfirmation(requestID: String) {
+        guard let request = approvalRequest(for: requestID),
+              case let .unconfirmed(approved) = request.responseState else { return }
+        approvalCoordinator.retry(requestID: requestID)
+        updateApprovalResponseState(requestID: requestID) { _ in .queued(approved) }
+        flushPendingApprovalResponses()
+    }
+
+    func dismissDecisionNotice(id: UUID) {
+        if decisionNotice?.id == id {
+            decisionNotice = nil
+        }
     }
 
     func respondToApproval(requestID: String, approved: Bool) {
@@ -937,15 +964,7 @@ final class RemoteClient {
             return false
         }
 
-        guard sendScopedPromptAction(prompt, action: .select, optionID: optionID) else {
-            return false
-        }
-
-        // The host keeps Codex questions pending until the rollout confirms the reply.
-        if !prompt.awaitsCodexReply {
-            completeInteractivePrompt(at: promptIndex, id: prompt.id)
-        }
-        return true
+        return sendScopedPromptAction(prompt, action: .select, optionID: optionID)
     }
 
     /// Toggle one option of a multi-select prompt: sends the digit (which
@@ -969,11 +988,7 @@ final class RemoteClient {
             return false
         }
         let prompt = pendingInteractivePrompts[promptIndex]
-        guard sendScopedPromptAction(prompt, action: .submit) else {
-            return false
-        }
-        completeInteractivePrompt(at: promptIndex, id: prompt.id)
-        return true
+        return sendScopedPromptAction(prompt, action: .submit)
     }
 
     @discardableResult
@@ -986,15 +1001,7 @@ final class RemoteClient {
         guard !trimmed.isEmpty else { return false }
 
         let prompt = pendingInteractivePrompts[promptIndex]
-        guard sendScopedPromptAction(prompt, action: .custom, customText: trimmed) else {
-            return false
-        }
-
-        // The host keeps Codex questions pending until the rollout confirms the reply.
-        if !prompt.awaitsCodexReply {
-            completeInteractivePrompt(at: promptIndex, id: prompt.id)
-        }
-        return true
+        return sendScopedPromptAction(prompt, action: .custom, customText: trimmed)
     }
 
     func handle(url: URL) {
@@ -1105,6 +1112,7 @@ final class RemoteClient {
         // mistake a failed socket for a live one.
         transport.close()
         releaseInFlightApprovals()
+        interruptPromptReply()
         cancelPendingStateFetch()
         isConnected = false
         status = .disconnected
@@ -1425,6 +1433,7 @@ final class RemoteClient {
                     || terminalRenderer.isAlternateScreenActive(for: frame.tabID) else { return }
             storeGridSnapshot(payload, tabID: frame.tabID)
         case .approvalRequest: handleApprovalRequest(payload)
+        case .approvalResult: handleApprovalResult(payload)
         case .ping: sendEncrypted(type: .pong, tabID: frame.tabID, payload: payload)
         case .error: handleError(payload, tabID: frame.tabID)
         default:
@@ -1575,11 +1584,12 @@ private func handlePairAccept(_ data: Data) {
         let (errorText, code): (String, String)
         if let msg = try? RemoteJSON.decoder.decode(RemoteErrorPayload.self, from: data) {
             (errorText, code) = ("\(msg.code): \(msg.message)", msg.code)
-            let pendingPrompt = pendingInteractivePrompts.first { $0.id == pendingCodexReplyID }
-            if let pendingPrompt, pendingPrompt.tabID == tabID,
+            if let id = msg.promptID ?? pendingPromptReplyID,
+               pendingInteractivePrompts.contains(where: { $0.id == id && $0.tabID == tabID }),
                RemoteConnectionStartPolicy.isInputRefusal(code: code),
-               code != "prompt_reply_pending" {
-                finishCodexReply(error: msg.message)
+               code != "prompt_reply_pending"
+            {
+                finishPromptReply(id: id, state: .failed(msg.message))
             }
         } else if let text = String(data: data, encoding: .utf8), !text.isEmpty {
             (errorText, code) = (text, "error")
@@ -1699,7 +1709,7 @@ private func handlePairAccept(_ data: Data) {
         ) else {
             return
         }
-        syncPrompts(with: pendingReconciler.applyWSPromptList(payload.prompts, now: Date()))
+        syncPrompts(with: pendingReconciler.applyWSPromptList(payload.prompts, now: Date()), fromMac: true)
     }
 
     /// Only ingest terminal frames when foregrounded and full-streaming is
@@ -1920,9 +1930,10 @@ private func handlePairAccept(_ data: Data) {
     private func sendApprovalResponse(
         requestID: String,
         approved: Bool,
+        expectsResult: Bool,
         completion: @escaping @MainActor (Bool) -> Void
     ) {
-        let payload = ApprovalResponsePayload(requestID: requestID, approved: approved)
+        let payload = ApprovalResponsePayload(requestID: requestID, approved: approved, expectsResult: expectsResult ? true : nil)
         guard let data = try? RemoteJSON.encoder.encode(payload) else {
             log.error("Failed to encode ApprovalResponsePayload for request \(requestID)")
             completion(false)
@@ -2017,6 +2028,7 @@ private func handlePairAccept(_ data: Data) {
     /// "queued", matching what the next session will resend.
     private func releaseInFlightApprovals() {
         for (requestID, approved) in approvalCoordinator.resetInFlight() {
+            approvalConfirmationTasks.removeValue(forKey: requestID)?.cancel()
             updateApprovalResponseState(requestID: requestID) { _ in .queued(approved) }
         }
     }
@@ -2052,16 +2064,19 @@ private func handlePairAccept(_ data: Data) {
             approvalRequest(for: requestID) != nil
         }
         for (requestID, approved) in sendable {
+            let expectsResult = approvalRequest(for: requestID)?.expectsResult == true
+                || macCapabilities.contains(RemoteTabListPayload.approvalResultCapability)
             updateApprovalResponseState(requestID: requestID) { _ in .sending(approved) }
 
-            sendApprovalResponse(requestID: requestID, approved: approved) { [weak self] success in
+            sendApprovalResponse(requestID: requestID, approved: approved, expectsResult: expectsResult) { [weak self] success in
                 guard let self else { return }
-                switch approvalCoordinator.resolveSend(requestID: requestID, approved: approved, success: success) {
-                case let .completed(approved):
-                    completeApprovalResponse(requestID: requestID, approved: approved)
-                    if !approvalCoordinator.hasQueuedResponses {
-                        backgroundKeepalive.end()
-                    }
+                switch approvalCoordinator.resolveSend(
+                    requestID: requestID, approved: approved, success: success, expectsResult: expectsResult
+                ) {
+                case .awaitingConfirmation:
+                    awaitApprovalConfirmation(requestID: requestID, approved: approved)
+                case .completed:
+                    completeApprovalResponse(requestID: requestID, result: nil)
                 case let .requeue(approved):
                     updateApprovalResponseState(requestID: requestID) { _ in .queued(approved) }
                     lastError = "Approval response was not delivered. Chau7 will retry when the connection is ready."
@@ -2082,13 +2097,54 @@ private func handlePairAccept(_ data: Data) {
         }
     }
 
-    private func completeApprovalResponse(requestID: String, approved: Bool) {
+    private func awaitApprovalConfirmation(requestID: String, approved: Bool) {
+        updateApprovalResponseState(requestID: requestID) { _ in .confirming(approved) }
+        approvalConfirmationTasks[requestID] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, let self else { return }
+            approvalConfirmationTasks.removeValue(forKey: requestID)
+            updateApprovalResponseState(requestID: requestID) { _ in .unconfirmed(approved) }
+            if currentAppState != .foreground, notificationDecisionIDs.contains(requestID) {
+                RemoteNotificationScheduler.scheduleApprovalFeedback(
+                    requestID: requestID,
+                    title: "Mac hasn’t confirmed your choice",
+                    body: "Open Chau7 to check this decision."
+                )
+            }
+        }
+    }
+
+    private func handleApprovalResult(_ data: Data) {
+        guard let result = decodePayload(data, as: ApprovalResultPayload.self, context: "handleApprovalResult"),
+              approvalCoordinator.queuedResponses[result.requestID] != nil else { return }
+        completeApprovalResponse(requestID: result.requestID, result: result)
+    }
+
+    private func completeApprovalResponse(requestID: String, result: ApprovalResultPayload?) {
         guard let idx = pendingApprovals.firstIndex(where: { $0.requestID == requestID }) else { return }
+        let intended = approvalCoordinator.queuedResponses[requestID]
+        approvalCoordinator.forget(requestID: requestID)
+        approvalConfirmationTasks.removeValue(forKey: requestID)?.cancel()
+        if !approvalCoordinator.hasQueuedResponses, deferredDecisions.isEmpty {
+            backgroundKeepalive.end()
+        }
         let request = pendingApprovals.remove(at: idx)
         // Journal the resolution so a stale /pending snapshot can't resurrect it.
         _ = pendingReconciler.applyLocalApprovalResolution(requestID: requestID, now: Date())
         clearPushDeliveredID(requestID)
+        RemoteNotificationScheduler.removeApprovalNotifications(requestIDs: [requestID])
 
+        let notice = Self.approvalNotice(for: result, intended: intended)
+        decisionNotice = notice
+        if notificationDecisionIDs.remove(requestID) != nil, currentAppState != .foreground {
+            RemoteNotificationScheduler.scheduleApprovalFeedback(
+                requestID: requestID,
+                title: notice.title,
+                body: notice.kind == .confirmed ? "Your decision was confirmed." : "Open Chau7 for details."
+            )
+        }
+        guard let result, result.accepted else { return }
+        let approved = result.approved
         approvalHistory.append(ApprovalHistoryEntry(
             command: request.command,
             flaggedCommand: request.flaggedCommand,
@@ -2105,7 +2161,24 @@ private func handlePairAccept(_ data: Data) {
             message: request.flaggedCommand,
             metadata: ["request_id": requestID]
         )
-        RemoteNotificationScheduler.removeApprovalNotifications(requestIDs: [requestID])
+    }
+
+    private static func approvalNotice(for result: ApprovalResultPayload?, intended: Bool?) -> DecisionNotice {
+        guard let result else {
+            return DecisionNotice(
+                "Choice sent",
+                detail: "This version of Chau7 on the Mac can’t confirm the outcome.",
+                kind: .information
+            )
+        }
+        guard result.accepted else {
+            return DecisionNotice("Choice not confirmed", detail: result.message, kind: .warning)
+        }
+        let label = result.approved ? "Allowed" : "Denied"
+        if intended == result.approved {
+            return DecisionNotice("\(label) on Mac", detail: result.message, kind: .confirmed)
+        }
+        return DecisionNotice("Already \(label.lowercased()) on Mac", detail: result.message, kind: .information)
     }
 
     // MARK: - Input gating
@@ -2114,54 +2187,86 @@ private func handlePairAccept(_ data: Data) {
         _ prompt: RemoteInteractivePrompt, action: RemotePromptResponse.Action,
         optionID: String? = nil, customText: String? = nil
     ) -> Bool {
+        guard pendingPromptReplyID == nil else { return false }
+        let promptID = prompt.id
+        guard canSendInput(to: prompt.tabID, allowUnlistedTab: true) else {
+            promptResponseStates[promptID] = .failed("Connect to your Mac to send this reply.")
+            connectIfNeeded(trigger: .approvalDelivery)
+            return false
+        }
         guard macCapabilities.contains(RemoteTabListPayload.scopedPromptResponseCapability),
-              let paneID = prompt.paneID else {
-            reportBlockedInput("Update Chau7 on the Mac to answer prompts with verified pane routing.", reason: "scoped_prompt_required", tabID: prompt.tabID)
+              let paneID = prompt.paneID
+        else {
+            promptResponseStates[promptID] = .failed("Open the terminal to answer this prompt.")
             return false
         }
         guard let wireAction = prompt.replyAction(action, capabilities: macCapabilities) else {
-            let message = "Update Chau7 on the Mac to answer Codex from your phone."
-            codexReplyError = message
-            reportBlockedInput(message, reason: "codex_reply_required", tabID: prompt.tabID)
+            promptResponseStates[promptID] = .failed("Open Codex in the terminal to answer this prompt.")
             return false
         }
-        if wireAction == .codexAnswer, pendingCodexReplyID != nil { return false }
 
         let validation = RemotePromptResponse(
-            promptID: prompt.id, paneID: paneID, action: action, optionID: optionID, customText: customText
+            promptID: promptID, paneID: paneID, action: action, optionID: optionID, customText: customText
         )
         let request = RemotePromptResponse(
-            promptID: prompt.id, paneID: paneID, action: wireAction, optionID: optionID, customText: customText
+            promptID: promptID, paneID: paneID, action: wireAction, optionID: optionID, customText: customText
         )
-        guard canSendInput(to: prompt.tabID, allowUnlistedTab: true),
-              validation.responseText(for: prompt, tabID: prompt.tabID, availablePaneIDs: [paneID]) != nil,
-              let data = try? RemoteJSON.encoder.encode(request),
-              sendEncrypted(type: .interactivePromptResponse, tabID: prompt.tabID, payload: data) else {
-            let message = "Prompt response was not sent. Refresh the prompt and try again."
-            if prompt.awaitsCodexReply { codexReplyError = message }
-            reportBlockedInput(message, reason: "prompt_send_failed", tabID: prompt.tabID)
+        guard validation.responseText(for: prompt, tabID: prompt.tabID, availablePaneIDs: [paneID]) != nil,
+              let data = try? RemoteJSON.encoder.encode(request)
+        else {
+            promptResponseStates[promptID] = .failed("This reply is unavailable. Open the terminal to answer.")
             return false
         }
-        if wireAction == .codexAnswer { startCodexReply(promptID: prompt.id) }
-        lastError = nil
-        return true
-    }
-
-    private func startCodexReply(promptID: String) {
-        codexReplyError = nil
-        pendingCodexReplyID = promptID
-        codexReplyTimeout = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled, let self, pendingCodexReplyID == promptID else { return }
-            finishCodexReply(error: "Codex didn’t confirm the reply. Try again or open the terminal.")
+        let completesPrompt = action != .toggle
+        let attempt = completesPrompt ? startPromptReply(id: promptID) : nil
+        let sent = sendEncrypted(
+            type: .interactivePromptResponse, tabID: prompt.tabID, payload: data,
+            sendOutcomeCompletion: { [weak self] outcome in
+                guard let self else { return }
+                if let attempt, promptReplyAttempt != attempt {
+                    return
+                }
+                guard pendingInteractivePrompts.contains(where: { $0.id == promptID }) else { return }
+                switch outcome {
+                case .transportCompleted:
+                    promptResponseStates[promptID] = completesPrompt ? .confirming : nil
+                case .failed, .indeterminate:
+                    finishPromptReply(id: promptID, state: .unconfirmed("Connection lost. Check the terminal before sending again."))
+                }
+            }
+        )
+        if !sent {
+            finishPromptReply(id: promptID, state: .failed("Reply couldn’t be sent. Check the connection and try again."))
         }
+        return sent
     }
 
-    private func finishCodexReply(error: String? = nil) {
-        codexReplyTimeout?.cancel()
-        codexReplyTimeout = nil
-        pendingCodexReplyID = nil
-        codexReplyError = error
+    private func startPromptReply(id: String) -> UUID {
+        let attempt = UUID()
+        promptReplyAttempt = attempt
+        pendingPromptReplyID = id
+        promptResponseStates[id] = .sending
+        promptReplyTimeout = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(10))
+            guard !Task.isCancelled, let self, promptReplyAttempt == attempt else { return }
+            finishPromptReply(id: id, state: .unconfirmed("The Mac hasn’t confirmed this reply. Check the terminal before trying again."))
+        }
+        return attempt
+    }
+
+    private func finishPromptReply(id: String, state: PromptResponseState? = nil) {
+        if pendingPromptReplyID == id {
+            promptReplyTimeout?.cancel()
+            promptReplyTimeout = nil
+            pendingPromptReplyID = nil
+            promptReplyAttempt = nil
+        }
+        promptResponseStates[id] = state
+    }
+
+    private func interruptPromptReply() {
+        guard let id = pendingPromptReplyID else { return }
+        finishPromptReply(id: id, state: .unconfirmed("Connection lost. Check the terminal before sending again."))
     }
 
     private func inputPaneID(for tabID: UInt32) -> UUID? {
@@ -2438,6 +2543,7 @@ private func handlePairAccept(_ data: Data) {
             if let promptChanges = pendingReconciler.applySnapshotPrompts(payload.interactivePrompts, now: Date()) {
                 syncPrompts(with: promptChanges)
             }
+            pruneStaleDeliveredNotifications()
             emitTelemetry(type: .remoteStateFetched, status: reason)
         } catch {
             guard isCurrentPendingStateFetch(fence) else { return }
@@ -2497,9 +2603,12 @@ private func handlePairAccept(_ data: Data) {
     /// models (preserving in-flight response states) and apply the delta's
     /// notification side effects.
     private func syncApprovals(with changes: PendingStateReconciler.ApprovalChanges) {
-        let existingStates = Dictionary(uniqueKeysWithValues: pendingApprovals.map { ($0.requestID, $0.responseState) })
+        let existing = Dictionary(uniqueKeysWithValues: pendingApprovals.map { ($0.requestID, $0) })
         pendingApprovals = changes.approvals.map { payload in
-            approvalRequest(from: payload, responseState: existingStates[payload.requestID] ?? .idle)
+            var request = approvalRequest(from: payload, responseState: existing[payload.requestID]?.responseState ?? .idle)
+            // An older relay can omit the receipt capability from its snapshot.
+            request.expectsResult = request.expectsResult || existing[payload.requestID]?.expectsResult == true
+            return request
         }
         if !changes.removedIDs.isEmpty {
             RemoteNotificationScheduler.removeApprovalNotifications(requestIDs: changes.removedIDs)
@@ -2510,7 +2619,6 @@ private func handlePairAccept(_ data: Data) {
         // Decisions taken from a lock-screen action before we knew the request
         // are applied as soon as it appears in the authoritative list.
         drainPendingUserDecisions()
-        pruneStaleDeliveredNotifications()
     }
 
     /// Drops actionable notifications whose request is no longer pending, so a
@@ -2552,13 +2660,14 @@ private func handlePairAccept(_ data: Data) {
                     flaggedCommand: payload.flaggedCommand,
                     reason: payload.contextNote
                 ),
-            responseState: responseState
+            responseState: responseState,
+            expectsResult: payload.responseConfirmation == true
         )
     }
 
     /// Project the reconciler's authoritative prompt list into the UI,
     /// applying the answered-prompt suppression overlay on top.
-    private func syncPrompts(with changes: PendingStateReconciler.PromptChanges) {
+    private func syncPrompts(with changes: PendingStateReconciler.PromptChanges, fromMac: Bool = false) {
         let nextPromptIDs = Set(changes.prompts.map(\.id))
 
         // Drop suppression once the Mac stops listing the prompt: the terminal
@@ -2572,7 +2681,13 @@ private func handlePairAccept(_ data: Data) {
 
         // Hide prompts the user just answered/dismissed; the Mac re-pushes them
         // until its terminal catches up, which is what made them "come back".
-        let visiblePrompts = changes.prompts.filter { !suppressedPromptIDs.contains($0.id) }
+        var visiblePrompts = changes.prompts.filter { !suppressedPromptIDs.contains($0.id) }
+        if !fromMac {
+            let ids = Set(visiblePrompts.map(\.id))
+            visiblePrompts += pendingInteractivePrompts.filter {
+                !ids.contains($0.id) && promptResponseStates[$0.id]?.awaitsMacUpdate == true
+            }
+        }
 
         let previousPromptIDs = Set(pendingInteractivePrompts.map(\.id))
         let visiblePromptIDs = Set(visiblePrompts.map(\.id))
@@ -2580,10 +2695,12 @@ private func handlePairAccept(_ data: Data) {
         pendingInteractivePrompts = visiblePrompts
 
         let removedPromptIDs = previousPromptIDs.subtracting(visiblePromptIDs)
-        if let pendingCodexReplyID, !visiblePromptIDs.contains(pendingCodexReplyID) {
-            finishCodexReply()
-        } else if !removedPromptIDs.isEmpty, pendingCodexReplyID == nil {
-            codexReplyError = nil
+        for id in removedPromptIDs {
+            if fromMac, promptResponseStates[id]?.awaitsMacUpdate == true {
+                decisionNotice = DecisionNotice("Prompt cleared on Mac", kind: .information)
+            }
+            finishPromptReply(id: id)
+            clearPushDeliveredID(id)
         }
         RemoteNotificationScheduler.removeInteractivePromptNotifications(promptIDs: Array(removedPromptIDs))
 
@@ -2603,6 +2720,7 @@ private func handlePairAccept(_ data: Data) {
     /// means on the client, shared by the answer and dismiss paths.
     private func completeInteractivePrompt(at index: Int, id: String) {
         pendingInteractivePrompts.remove(at: index)
+        finishPromptReply(id: id)
         _ = pendingReconciler.applyLocalPromptCompletion(promptID: id)
         clearPushDeliveredID(id)
         suppressedPromptIDs.insert(id)

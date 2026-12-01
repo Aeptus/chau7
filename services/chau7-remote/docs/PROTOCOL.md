@@ -215,6 +215,14 @@ Type codes (`u8`). The Swift enum `RemoteFrameType`
 - `0x45 RELAY_CREDENTIAL` (encrypted, JSON, Mac to iOS — `{ "phone_id", "relay_secret", "relay_key_id" }`, the phone's own relay credential)
 - `0x50 APPROVAL_REQUEST` (encrypted, JSON)
 - `0x51 APPROVAL_RESPONSE` (encrypted, JSON)
+- `0x53 APPROVAL_RESULT` (encrypted, JSON, Mac to iOS). A Mac that supports
+  receipts sets `response_confirmation: true` on its approval requests.
+  The phone then sets `expects_result: true` on its response. The receipt
+  includes `request_id`, the first applied `approved` choice, `accepted`,
+  and an optional `message`. The agent clears the pending approval when it
+  receives the Mac's result. The host can replay its recent result by
+  request ID after a reconnect without applying the choice again.
+
 - `0x52 NOTIFICATION_EVENT` (encrypted, JSON)
 - `0x60` to `0x64` VIEWER_SHARE, VIEWER_JOIN, VIEWER_DECISION, VIEWER_LEAVE,
   VIEWER_OUTPUT (cleartext, read-only viewers of a terminal shared by Chau7

@@ -196,6 +196,26 @@ final class ApprovalCoordinatorTests: XCTestCase {
         XCTAssertFalse(coordinator.hasQueuedResponses)
     }
 
+    func testReceiptAwareDecisionSurvivesSocketCompletionAndCanBeCheckedAgain() {
+        let coordinator = ApprovalCoordinator()
+        coordinator.queue(requestID: "req", approved: true)
+        XCTAssertEqual(coordinator.takeSendable { _ in true }.count, 1)
+        XCTAssertEqual(
+            coordinator.resolveSend(requestID: "req", approved: true, success: true, expectsResult: true),
+            .awaitingConfirmation
+        )
+        XCTAssertTrue(coordinator.takeSendable { _ in true }.isEmpty)
+
+        coordinator.retry(requestID: "req")
+        XCTAssertEqual(coordinator.takeSendable { _ in true }.first?.approved, true)
+        coordinator.forget(requestID: "req")
+        XCTAssertFalse(coordinator.hasQueuedResponses)
+        XCTAssertEqual(
+            coordinator.resolveSend(requestID: "req", approved: true, success: true, expectsResult: true),
+            .superseded
+        )
+    }
+
     func testTakeSendableForgetsResolvedElsewhere() {
         let coordinator = ApprovalCoordinator()
         coordinator.queue(requestID: "gone", approved: true)

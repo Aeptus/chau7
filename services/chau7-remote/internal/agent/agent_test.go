@@ -998,6 +998,27 @@ func TestClearPendingApprovalRemovesItFromRelayState(t *testing.T) {
 	}
 }
 
+func TestApprovalResultClearsPendingApprovalFromMac(t *testing.T) {
+	a := &Agent{
+		state: &State{DeviceID: "device-1"},
+		pendingApprovals: map[string]ApprovalNotificationPayload{
+			"req":   {RequestID: "req"},
+			"other": {RequestID: "other"},
+		},
+	}
+	a.handleIPCFrame(context.Background(), &protocol.Frame{
+		Type:    protocol.TypeApprovalResult,
+		Payload: []byte(`{"request_id":"req","approved":true,"accepted":true}`),
+	})
+	a.waitForRelayWork()
+	if _, exists := a.pendingApprovals["req"]; exists {
+		t.Fatal("confirmed request still pending")
+	}
+	if _, exists := a.pendingApprovals["other"]; !exists {
+		t.Fatal("confirmation removed another request")
+	}
+}
+
 func TestConfirmPendingPairPreservesTrustWhenSaveFails(t *testing.T) {
 	a, iosPub := makePairTestAgent(t)
 	a.setPendingPair("Unsaved Phone", iosPub)

@@ -57,3 +57,15 @@ test('pending sanitizer keeps bounded known metadata and drops arbitrary fields'
     fixture.interactive_prompts[0].detected_at
   );
 });
+
+test('pending sanitizer preserves approval receipt support as a boolean flag', () => {
+  const request = fixture.approvals[0];
+  const result = sanitizePendingState({
+    approvals: [
+      { ...request, response_confirmation: true },
+      { ...request, response_confirmation: 'true' }
+    ]
+  });
+  assert.equal(result.approvals[0].response_confirmation, true);
+  assert.equal(result.approvals[1].response_confirmation, undefined);
+});
