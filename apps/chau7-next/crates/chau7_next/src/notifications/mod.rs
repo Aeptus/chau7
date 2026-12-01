@@ -146,6 +146,8 @@ fn tick(cx: &mut App) {
         nc.last_refresh = Some(now);
         banner::refresh(&mut nc.banner);
         prune_repo_mutes(cx);
+        let live_tabs = routing::all_routes(cx).into_iter().map(|tab| tab.id);
+        center(cx).reconciler.forget_closed_tabs(live_tabs);
     }
     let config = Settings::get(cx).notifications.rules.rate_limit_config;
     let nc = center(cx);
@@ -155,6 +157,11 @@ fn tick(cx: &mut App) {
     let permission = cx.global::<NotificationCenter>().banner.permission;
     banner::publish_status(permission, cx);
     app_events::sync_timers(cx);
+}
+
+pub(crate) fn has_pending_tab_wait(tab: uuid::Uuid, cx: &App) -> bool {
+    cx.try_global::<NotificationCenter>()
+        .is_some_and(|center| center.reconciler.has_pending_tab_wait(tab))
 }
 
 /// Notify for an event (see the module docs).

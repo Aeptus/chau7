@@ -12,7 +12,7 @@
 //! input, session end -> closed. An active or responding session silent for
 //! 60 s becomes idle (one idle callback).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
@@ -184,6 +184,7 @@ pub struct ClaudeSessionInfo {
 pub struct ClaudeSessionTracker {
     pub recent_events: Vec<ClaudeCodeEvent>,
     pub sessions: HashMap<String, ClaudeSessionInfo>,
+    pending_permissions: HashMap<String, HashSet<Option<String>>>,
 }
 
 impl ClaudeSessionTracker {
@@ -191,11 +192,17 @@ impl ClaudeSessionTracker {
         Self::default()
     }
 
-    /// Records an event (`handleEvent`, `updateSession`).
-    pub fn handle_event(&mut self, event: &ClaudeCodeEvent) {
+    /// Records an event and reports a tool result that closes the last
+    /// tracked permission request in the session.
+    pub fn handle_event(&mut self, event: &ClaudeCodeEvent) -> bool {
+        let permission_resolved = self.observe_permission(event);
         if !event.session_id.is_empty() {
             let tool = (!event.tool_name.is_empty()).then(|| event.tool_name.clone());
-            let state = SessionState::for_event(event.event_type);
+            let state = if self.pending_permissions.contains_key(&event.session_id) {
+                SessionState::WaitingPermission
+            } else {
+                SessionState::for_event(event.event_type)
+            };
             match self.sessions.get_mut(&event.session_id) {
                 Some(session) => {
                     session.last_activity = event.timestamp;
@@ -233,6 +240,79 @@ impl ClaudeSessionTracker {
         {
             session.state = SessionState::Closed;
         }
+        permission_resolved
+    }
+
+    fn observe_permission(&mut self, event: &ClaudeCodeEvent) -> bool {
+        if event.session_id.is_empty() {
+            return false;
+        }
+        let session = &event.session_id;
+        if matches!(
+            event.event_type,
+            EventType::UserPrompt | EventType::ResponseComplete | EventType::SessionEnd
+        ) || event.raw_type == "response_failed"
+        {
+            self.pending_permissions.remove(session);
+        } else if event.event_type == EventType::PermissionRequest {
+            let tool_id = if event.tool_use_id.is_empty() {
+                self.in_flight_tool_for_permission(event)
+            } else {
+                Some(event.tool_use_id.clone())
+            };
+            if tool_id.is_some() || event.hook == "PermissionRequest" {
+                self.pending_permissions
+                    .entry(session.clone())
+                    .or_default()
+                    .insert(tool_id);
+            }
+        } else if matches!(event.hook.as_str(), "PostToolUse" | "PostToolUseFailure")
+            && let Some(pending) = self.pending_permissions.get_mut(session)
+            && !event.tool_use_id.is_empty()
+            && pending.remove(&Some(event.tool_use_id.clone()))
+            && pending.is_empty()
+        {
+            self.pending_permissions.remove(session);
+            return true;
+        }
+        false
+    }
+
+    /// The PermissionRequest hook can omit the tool-use ID. In that case
+    /// infer it only when one matching PreToolUse is still in flight.
+    fn in_flight_tool_for_permission(&self, event: &ClaudeCodeEvent) -> Option<String> {
+        if event.tool_name.is_empty() {
+            return None;
+        }
+        let mut seen = HashSet::new();
+        let mut active = None;
+        for previous in self.recent_events.iter().rev().filter(|previous| {
+            previous.session_id == event.session_id && previous.timestamp <= event.timestamp
+        }) {
+            if matches!(
+                previous.event_type,
+                EventType::UserPrompt | EventType::ResponseComplete | EventType::SessionEnd
+            ) {
+                break;
+            }
+            if previous.tool_name != event.tool_name
+                || previous.tool_use_id.is_empty()
+                || !matches!(
+                    previous.hook.as_str(),
+                    "PreToolUse" | "PostToolUse" | "PostToolUseFailure"
+                )
+                || !seen.insert(previous.tool_use_id.as_str())
+            {
+                continue;
+            }
+            if previous.hook == "PreToolUse" {
+                if active.is_some() {
+                    return None;
+                }
+                active = Some(previous.tool_use_id.clone());
+            }
+        }
+        active
     }
 
     /// Drop the least recently active session, closed ones first.
@@ -248,6 +328,7 @@ impl ClaudeSessionTracker {
             .map(|s| s.id.clone());
         if let Some(id) = oldest {
             self.sessions.remove(&id);
+            self.pending_permissions.remove(&id);
         }
     }
 
@@ -509,6 +590,60 @@ pub fn latest_messages(path: &std::path::Path, count: usize, now: f64) -> Vec<Tr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn permission_requires_a_matching_tool_result_and_preserves_other_waits() {
+        let mut tracker = ClaudeSessionTracker::new();
+        let event = |kind, hook, id, timestamp| {
+            parse_event_line(
+                &serde_json::json!({
+                    "type": kind, "hook": hook, "toolUseID": id,
+                    "sessionId": "session", "toolName": "Bash"
+                })
+                .to_string(),
+                timestamp,
+            )
+            .unwrap()
+        };
+        tracker.handle_event(&event("tool_start", "PreToolUse", "first", 1.0));
+        tracker.handle_event(&event("permission_request", "PermissionRequest", "", 2.0));
+        tracker.handle_event(&event(
+            "permission_request",
+            "PermissionRequest",
+            "second",
+            3.0,
+        ));
+        assert!(!tracker.handle_event(&event("tool_complete", "PostToolUse", "unrelated", 4.0)));
+        assert!(!tracker.handle_event(&event("tool_complete", "SubagentStop", "first", 5.0)));
+        assert!(!tracker.handle_event(&event("tool_complete", "PostToolUse", "first", 6.0)));
+        assert_eq!(
+            tracker.sessions["session"].state,
+            SessionState::WaitingPermission
+        );
+        assert!(tracker.handle_event(&event("tool_failed", "PostToolUseFailure", "second", 7.0)));
+        assert!(!tracker.handle_event(&event("tool_failed", "PostToolUseFailure", "second", 8.0)));
+    }
+
+    #[test]
+    fn a_permission_without_an_id_does_not_guess_between_parallel_tools() {
+        let mut tracker = ClaudeSessionTracker::new();
+        let event = |kind, hook, id| {
+            parse_event_line(
+                &serde_json::json!({
+                    "type": kind, "hook": hook, "toolUseID": id,
+                    "sessionId": "session", "toolName": "Bash"
+                })
+                .to_string(),
+                1.0,
+            )
+            .unwrap()
+        };
+        tracker.handle_event(&event("tool_start", "PreToolUse", "one"));
+        tracker.handle_event(&event("tool_start", "PreToolUse", "two"));
+        tracker.handle_event(&event("permission_request", "PermissionRequest", ""));
+        assert!(!tracker.handle_event(&event("tool_complete", "PostToolUse", "one")));
+        assert!(!tracker.handle_event(&event("tool_complete", "PostToolUse", "two")));
+    }
 
     fn line(kind: &str, session: &str, cwd: &str, ts: &str) -> String {
         format!(

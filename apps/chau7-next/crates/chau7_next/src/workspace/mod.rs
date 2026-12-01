@@ -1543,6 +1543,9 @@ impl Workspace {
 
     /// `clearPersistentStyle(for:)`: the permission was answered.
     pub fn clear_persistent_style(&mut self, id: TabId, cx: &mut Context<Self>) -> bool {
+        if crate::notifications::has_pending_tab_wait(crate::ai::events_out::tab_uuid(id), cx) {
+            return false;
+        }
         let Some(entry) = self.entries.get_mut(&id) else {
             return false;
         };

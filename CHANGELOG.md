@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Keep AI notification messages out of the application log while retaining event type and tool for diagnostics.
 
-- Clear orange terminal tab highlights when the owning session resolves an approval or answers a question, including when alerts are muted or the response comes much later. Background notifications leave active prompts highlighted.
+- Clear orange terminal tab highlights when the owning session resolves an approval or answers a question, including when alerts are muted or the response comes much later. Correlate Claude tool results with approval requests, and keep a tab highlighted until its open prompts are answered.
 
 - Keep the tab bar steady when switching to a visible tab, and scroll only as far as needed to reveal an off-screen tab.
 

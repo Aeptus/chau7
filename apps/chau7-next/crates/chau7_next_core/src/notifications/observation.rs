@@ -204,6 +204,14 @@ pub fn source_class(event: &AiEvent) -> SourceClass {
         _ => S::Unknown,
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Lifecycle {
+    Activity,
+    TurnStarted,
+    SessionEnded,
+    Resolved(State),
+}
+
 #[derive(Debug, Clone)]
 pub struct Observation {
     pub state: State,
@@ -224,37 +232,38 @@ impl Observation {
             event_key: format!("{}|event:{}", provider(event), event.id),
         }
     }
-    pub fn lifecycle(event: &AiEvent, now: DateTime<Utc>) -> Option<Self> {
-        if Self::resolved_wait(event).is_some() {
-            let mut observation = Self::new(event, State::Running, now);
+    pub(super) fn lifecycle(event: &AiEvent, now: DateTime<Utc>) -> Option<(Self, Lifecycle)> {
+        let kind =
+            match canonical::normalize(event.raw_type.as_deref().unwrap_or(&event.event_type))
+                .as_str()
+            {
+                "user_input_resolved" | "userinputresolved" => {
+                    Lifecycle::Resolved(State::InputRequested)
+                }
+                "approval_resolved"
+                | "approvalresolved"
+                | "permission_resolved"
+                | "permissionresolved" => Lifecycle::Resolved(State::PermissionRequired),
+                "user_prompt" | "userprompt" | "turn_started" | "turnstarted" => {
+                    Lifecycle::TurnStarted
+                }
+                "session_end" | "sessionend" => Lifecycle::SessionEnded,
+                "session_start" | "sessionstart" | "tool_start" | "toolstart"
+                | "process_started" | "processstarted" | "command_started" | "commandstarted" => {
+                    Lifecycle::Activity
+                }
+                _ => return None,
+            };
+        let state = if kind == Lifecycle::SessionEnded {
+            State::Idle
+        } else {
+            State::Running
+        };
+        let mut observation = Self::new(event, state, now);
+        if matches!(kind, Lifecycle::Resolved(_) | Lifecycle::SessionEnded) {
             observation.aliases.retain(|alias| alias.scope < 2);
-            return (!observation.aliases.is_empty()).then_some(observation);
         }
-        match canonical::normalize(event.raw_type.as_deref().unwrap_or(&event.event_type)).as_str()
-        {
-            "session_start" | "sessionstart" | "user_prompt" | "userprompt" | "turn_started"
-            | "turnstarted" | "tool_start" | "toolstart" | "process_started" | "processstarted"
-            | "command_started" | "commandstarted" => Some(Self::new(event, State::Running, now)),
-            _ => None,
-        }
-    }
-    pub fn resolved_wait(event: &AiEvent) -> Option<State> {
-        match canonical::normalize(event.raw_type.as_deref().unwrap_or(&event.event_type)).as_str()
-        {
-            "user_input_resolved" | "userinputresolved" => Some(State::InputRequested),
-            "approval_resolved"
-            | "approvalresolved"
-            | "permission_resolved"
-            | "permissionresolved" => Some(State::PermissionRequired),
-            _ => None,
-        }
-    }
-    /// The event opens a turn: the user sent a message or the provider began one.
-    pub fn starts_turn(event: &AiEvent) -> bool {
-        matches!(
-            canonical::normalize(event.raw_type.as_deref().unwrap_or(&event.event_type)).as_str(),
-            "user_prompt" | "userprompt" | "turn_started" | "turnstarted"
-        )
+        (!observation.aliases.is_empty()).then_some((observation, kind))
     }
     pub fn notification(event: &AiEvent, kind: Kind, now: DateTime<Utc>) -> Option<Self> {
         let state = match kind {

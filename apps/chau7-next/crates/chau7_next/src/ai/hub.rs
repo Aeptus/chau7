@@ -467,7 +467,7 @@ fn handle_claude_event(
         event.short_session_id(),
         event.tool_name
     );
-    cx.global_mut::<AiHub>().claude.handle_event(&event);
+    let permission_resolved = cx.global_mut::<AiHub>().claude.handle_event(&event);
     let retry_target = next_tab_identifier.filter(|_| {
         transcript_owned
             && event.raw_type == "session_start"
@@ -547,7 +547,30 @@ fn handle_claude_event(
     crate::remote::ingest_claude_event(&event, ai.tab_id.and_then(events_out::tab_from_uuid), cx);
     ai.producer = Some("claude_code_monitor".into());
     ai.reliability = AiEventReliability::Authoritative;
+    let resolution = permission_resolved.then(|| {
+        let mut resolution = AiEvent::new(
+            AiEventSource::claude_code(),
+            "permission_resolved",
+            "Claude",
+            "",
+            &ai.ts,
+        );
+        resolution.tab_id = ai.tab_id;
+        resolution.session_id = ai.session_id.clone();
+        resolution.directory = ai.directory.clone();
+        resolution.producer = ai.producer.clone();
+        resolution.reliability = AiEventReliability::Authoritative;
+        resolution
+    });
     events_out::publish(ai, true, cx);
+    if let Some(resolution) = resolution {
+        if let Some(session) =
+            crate::runtime::manager().session_for_claude_session_id(&event.session_id)
+        {
+            session.reconcile_approval_resolution("claude_hook");
+        }
+        events_out::publish(resolution, false, cx);
+    }
     if event.event_type == EventType::ResponseComplete {
         log::info!("Claude Code response complete: {}", event.project_name());
     }

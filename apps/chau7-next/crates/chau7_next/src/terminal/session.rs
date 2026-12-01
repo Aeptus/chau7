@@ -3161,6 +3161,7 @@ fn feedback_kind(event: &AiEvent) -> Option<&str> {
         | "permission_resolved"
         | "user_input_resolved"
         | "turn_completed"
+        | "session_end"
         | "finished" => &event.event_type,
         _ => return None,
     })
@@ -3178,7 +3179,10 @@ fn feedback_resolves_wait(kind: &str) -> bool {
 fn feedback_owner_accepts_kind(kind: &str, is_live: bool) -> bool {
     is_live
         || feedback_resolves_wait(kind)
-        || matches!(kind, "turn_completed" | "finished" | "response_failed")
+        || matches!(
+            kind,
+            "turn_completed" | "finished" | "response_failed" | "session_end"
+        )
 }
 fn feedback_target_matches(
     target: Option<uuid::Uuid>,
@@ -3374,7 +3378,7 @@ pub(crate) fn reconcile_feedback_route(event: &mut AiEvent, cx: &mut gpui::App) 
         return true;
     };
     let Some(tab) = event.tab_id else {
-        if feedback_resolves_wait(kind)
+        if (feedback_resolves_wait(kind) || kind == "session_end")
             && let Some((owner, _)) = feedback_owner(event, None, true, cx)
         {
             event.tab_id = Some(owner);
