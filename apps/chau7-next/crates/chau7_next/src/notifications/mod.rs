@@ -197,27 +197,20 @@ fn record(event: AiEvent, notify: bool, log_it: bool, cx: &mut App) {
             log::info!("Recorded event: {}", event.log_summary());
         }
         let observed_at = Utc::now();
-        // The session works again: a persistent "waiting" style is stale.
-        if center(cx)
-            .reconciler
-            .raw_event_ends_wait(&event, observed_at)
-            && let Some(tab) = named_tab
-        {
-            routing::clear_stale_waiting_style(tab, cx);
+        // Reconcile lifecycle evidence using the original identity, before
+        // directory guesses can change another session's state.
+        let mut lifecycle = event.clone();
+        lifecycle.tab_id = named_tab;
+        let raw = center(cx).reconciler.observe_raw(&lifecycle, observed_at);
+        if let Some(raw) = raw {
+            if raw.ended_wait
+                && let Some(tab) = named_tab
+            {
+                routing::clear_stale_waiting_style(tab, &event.event_type, cx);
+            }
+            center(cx).suppression.reopen(&lifecycle);
         }
-        let raw_note = center(cx).reconciler.observe_raw(&event, observed_at);
-        if raw_note.is_some() {
-            center(cx).suppression.reopen(&event);
-        }
-        // Raw debug/spine evidence remains visible. This gate precedes every
-        // accepted notification surface and the recent notification feed.
-        if event_is_muted(&event, cx) {
-            log::trace!(
-                "Notification muted for repository: type={}",
-                event.event_type
-            );
-            return;
-        }
+        let muted = event_is_muted(&event, cx);
         match adapters::ingest(&event) {
             IngressDecision::Drop { reason } => log::trace!(
                 "Notification ingress dropped unified event: {reason} id={} type={} source={}",
@@ -226,14 +219,29 @@ fn record(event: AiEvent, notify: bool, log_it: bool, cx: &mut App) {
                 event.source.raw_value()
             ),
             IngressDecision::Accept(accepted) => {
+                let reconciliation = center(cx).reconciler.reconcile(&accepted, observed_at);
+                if reconciliation == Reconciliation::Emit
+                    && let Some(tab) = named_tab
+                    && delivery::should_clear_persistent_attention_style(
+                        &accepted.shared_event,
+                        accepted.canonical_event.kind,
+                    )
+                {
+                    routing::clear_stale_waiting_style(tab, &event.event_type, cx);
+                }
+                // Muting affects delivery and the feed, independent of session state.
+                if muted {
+                    log::trace!(
+                        "Notification muted for repository: type={}",
+                        event.event_type
+                    );
+                    return;
+                }
                 let nc = center(cx);
                 nc.recent.push_back(accepted.shared_event.clone());
                 while nc.recent.len() > 25 {
                     nc.recent.pop_front();
                 }
-                // Accepted events still join the recent feed when delivery is
-                // disabled or reconciled away, matching the canonical engine.
-                let reconciliation = center(cx).reconciler.reconcile(&accepted, observed_at);
                 if notify {
                     match reconciliation {
                         Reconciliation::Emit => {
@@ -250,8 +258,11 @@ fn record(event: AiEvent, notify: bool, log_it: bool, cx: &mut App) {
                             }
                             let id = accepted.shared_event.id;
                             deliver_accepted(accepted, cx);
-                            if let Some(note) = raw_note {
-                                center(cx).history.append_note(id, note);
+                            if raw.is_some() {
+                                center(cx).history.append_note(
+                                    id,
+                                    format!("Observed raw {} as running", event.normalized_type()),
+                                );
                             }
                         }
                         Reconciliation::Drop { reason } => {
@@ -571,12 +582,6 @@ fn process_event(event: AiEvent, cx: &mut App) {
     );
     center(cx).history.mark_prepared(&event, &method);
 
-    let semantic = delivery::semantic_kind(&event);
-    if delivery::should_clear_persistent_attention_style(&event, semantic)
-        && let Some(tab) = event.tab_id
-    {
-        routing::clear_persistent_style(tab, cx);
-    }
     center(cx).suppression.register_closed(&event, now);
     match center(cx).suppression.routing(&event, now) {
         SuppressionVerdict::Retry { delay, attempt } => {

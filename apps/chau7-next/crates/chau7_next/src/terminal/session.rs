@@ -3169,8 +3169,16 @@ fn feedback_provider(event: &AiEvent) -> Option<String> {
     chau7_next_core::ai::resume::normalize_provider_name(&event.tool)
         .or_else(|| chau7_next_core::ai::resume::normalize_provider_name(event.source.raw_value()))
 }
+fn feedback_resolves_wait(kind: &str) -> bool {
+    matches!(
+        kind,
+        "approval_resolved" | "permission_resolved" | "user_input_resolved"
+    )
+}
 fn feedback_owner_accepts_kind(kind: &str, is_live: bool) -> bool {
-    is_live || matches!(kind, "turn_completed" | "finished")
+    is_live
+        || feedback_resolves_wait(kind)
+        || matches!(kind, "turn_completed" | "finished" | "response_failed")
 }
 fn feedback_target_matches(
     target: Option<uuid::Uuid>,
@@ -3324,7 +3332,14 @@ mod feedback_owner_tests {
             feedback_kind(&alias).unwrap(),
             false
         ));
-        for kind in ["turn_completed", "finished"] {
+        for kind in [
+            "turn_completed",
+            "finished",
+            "response_failed",
+            "approval_resolved",
+            "permission_resolved",
+            "user_input_resolved",
+        ] {
             assert!(feedback_owner_accepts_kind(kind, false), "{kind}");
         }
         for kind in [
@@ -3337,9 +3352,6 @@ mod feedback_owner_tests {
             "permission",
             "user_input_requested",
             "waiting_input",
-            "approval_resolved",
-            "permission_resolved",
-            "user_input_resolved",
         ] {
             let event = AiEvent::new(
                 chau7_next_core::ai::event::AiEventSource("codex".into()),
@@ -3358,10 +3370,15 @@ mod feedback_owner_tests {
 /// Final projection authority: preserve the durable raw event, but never apply
 /// its status/notification to a different session. Reconcile exactly once.
 pub(crate) fn reconcile_feedback_route(event: &mut AiEvent, cx: &mut gpui::App) -> bool {
-    if feedback_kind(event).is_none() {
+    let Some(kind) = feedback_kind(event) else {
         return true;
-    }
+    };
     let Some(tab) = event.tab_id else {
+        if feedback_resolves_wait(kind)
+            && let Some((owner, _)) = feedback_owner(event, None, true, cx)
+        {
+            event.tab_id = Some(owner);
+        }
         return true;
     };
     let Some(provider) = feedback_provider(event) else {

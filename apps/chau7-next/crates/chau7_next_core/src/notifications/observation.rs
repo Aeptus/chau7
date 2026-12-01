@@ -225,22 +225,29 @@ impl Observation {
         }
     }
     pub fn lifecycle(event: &AiEvent, now: DateTime<Utc>) -> Option<Self> {
+        if Self::resolved_wait(event).is_some() {
+            let mut observation = Self::new(event, State::Running, now);
+            observation.aliases.retain(|alias| alias.scope < 2);
+            return (!observation.aliases.is_empty()).then_some(observation);
+        }
         match canonical::normalize(event.raw_type.as_deref().unwrap_or(&event.event_type)).as_str()
         {
-            "user_input_resolved" | "userinputresolved" => {
-                Some(Self::new(event, State::Running, now))
-            }
             "session_start" | "sessionstart" | "user_prompt" | "userprompt" | "turn_started"
             | "turnstarted" | "tool_start" | "toolstart" | "process_started" | "processstarted"
             | "command_started" | "commandstarted" => Some(Self::new(event, State::Running, now)),
             _ => None,
         }
     }
-    pub fn resolves_input(event: &AiEvent) -> bool {
-        matches!(
-            canonical::normalize(event.raw_type.as_deref().unwrap_or(&event.event_type)).as_str(),
-            "user_input_resolved" | "userinputresolved"
-        )
+    pub fn resolved_wait(event: &AiEvent) -> Option<State> {
+        match canonical::normalize(event.raw_type.as_deref().unwrap_or(&event.event_type)).as_str()
+        {
+            "user_input_resolved" | "userinputresolved" => Some(State::InputRequested),
+            "approval_resolved"
+            | "approvalresolved"
+            | "permission_resolved"
+            | "permissionresolved" => Some(State::PermissionRequired),
+            _ => None,
+        }
     }
     /// The event opens a turn: the user sent a message or the provider began one.
     pub fn starts_turn(event: &AiEvent) -> bool {
