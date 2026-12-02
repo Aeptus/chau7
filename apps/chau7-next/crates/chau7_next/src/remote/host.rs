@@ -523,6 +523,7 @@ impl RemoteHost {
         self.viewers_watching = watching;
         self.viewer_sharing = sharing;
         if sharing && self.release_terminal_viewport(env) {
+            self.send_tab_list(env, sink, false);
             self.send_selected_snapshot(env, sink);
         }
     }
@@ -544,7 +545,10 @@ impl RemoteHost {
         dimensions: (u16, u16),
         env: &mut dyn HostEnv,
     ) -> bool {
-        if self.viewer_sharing || !self.full() || self.app_state != RemoteClientAppState::Foreground
+        if self.viewer_sharing
+            || !self.full()
+            || self.app_state != RemoteClientAppState::Foreground
+            || self.presentation != Some(RemoteTerminalPresentation::Replay)
         {
             return false;
         }
@@ -2183,8 +2187,13 @@ impl RemoteHost {
         if lease_expired {
             self.release_terminal_viewport(env);
         }
-        let sent = self.send_tab_list(env, sink, false);
-        if self.full() && (sent || lease_expired || previous_stream != self.stream_tab_id()) {
+        let inventory_changed = self.send_tab_list(env, sink, false);
+        let stream_changed = previous_stream != self.stream_tab_id();
+        if self.full()
+            && (lease_expired
+                || stream_changed
+                || (inventory_changed && self.terminal_viewport.is_none()))
+        {
             self.pending_output = None;
             self.send_selected_snapshot(env, sink);
         } else if terminal_consumed && let Some(scope) = self.grid_capture_scope(env, 0) {
@@ -2618,6 +2627,13 @@ pub(crate) mod tests {
         );
         assert_eq!(host.grid_capture_scope(&mut env, 1).unwrap().session, 200);
 
+        // A Mac focus change only updates metadata while iPhone owns the stream.
+        out.clear();
+        env.selected = Some(20);
+        host.refresh(&mut env, &mut out, false);
+        assert!(types(&out).contains(&RemoteFrameType::TabList));
+        assert!(!types(&out).contains(&RemoteFrameType::Snapshot));
+
         out.clear();
         host.record_output(100, b"Mac tab");
         host.record_output(200, b"phone tab");
@@ -2649,6 +2665,7 @@ pub(crate) mod tests {
     #[test]
     fn viewport_expires_and_restores_the_original_session_if_a_pane_changes() {
         let (mut host, mut env, mut out) = connected();
+        host.handle_frame(client_state("replay"), &mut env, &mut out);
         host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
         host.terminal_viewport.as_mut().unwrap().expires_at = Instant::now();
         host.refresh(&mut env, &mut out, false);
@@ -2665,6 +2682,7 @@ pub(crate) mod tests {
     #[test]
     fn sharing_and_backgrounding_release_the_viewport_and_refuse_new_sizes() {
         let (mut host, mut env, mut out) = connected();
+        host.handle_frame(client_state("replay"), &mut env, &mut out);
         host.handle_frame(iphone_viewport(2, 1, 30), &mut env, &mut out);
         assert!(env.viewport_changes.is_empty());
         host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
