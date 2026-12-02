@@ -269,6 +269,7 @@ final class RemoteTerminalRendererStore {
 
     @ObservationIgnored private let engine: RemoteTerminalRenderEngine
     @ObservationIgnored private var gridSnapshotByTabID: [UInt32: RemoteTerminalRenderState] = [:]
+    @ObservationIgnored private var hostSizeByTabID: [UInt32: RemoteTerminalSizePayload] = [:]
     @ObservationIgnored private var alternateScreenByTabID: [UInt32: Bool] = [:]
     @ObservationIgnored private var mutationTail: Task<Void, Never>?
     @ObservationIgnored private var scrollRequests = RemoteTerminalScrollRequests()
@@ -324,6 +325,7 @@ final class RemoteTerminalRendererStore {
             self.markRenderDirty()
         }
         gridSnapshotByTabID.removeAll()
+        hostSizeByTabID.removeAll()
         alternateScreenByTabID.removeAll()
         renderState = nil
         displayState = nil
@@ -339,6 +341,7 @@ final class RemoteTerminalRendererStore {
 
     func retainVisibleTabs(_ visibleTabIDs: Set<UInt32>) {
         gridSnapshotByTabID = gridSnapshotByTabID.filter { visibleTabIDs.contains($0.key) }
+        hostSizeByTabID = hostSizeByTabID.filter { visibleTabIDs.contains($0.key) }
         alternateScreenByTabID = alternateScreenByTabID.filter { visibleTabIDs.contains($0.key) }
         enqueueMutation(publishFor: nil) { engine in
             await engine.retainVisibleTabs(visibleTabIDs)
@@ -373,6 +376,10 @@ final class RemoteTerminalRendererStore {
     /// Older hosts omit the mode; those sessions keep the existing reflow path.
     func setTerminalSize(cols: Int, rows: Int, alternateScreenActive: Bool?, for tabID: UInt32) {
         let isAlternate = alternateScreenActive ?? false
+        hostSizeByTabID[tabID] = RemoteTerminalSizePayload(cols: cols, rows: rows, alternateScreenActive: alternateScreenActive)
+        if let snapshot = gridSnapshotByTabID[tabID], snapshot.cols != cols || snapshot.rows != rows {
+            gridSnapshotByTabID[tabID] = nil
+        }
         if alternateScreenByTabID[tabID] != isAlternate {
             alternateScreenByTabID[tabID] = isAlternate
             // A grid from the previous mode must not be shown while waiting for
@@ -416,6 +423,11 @@ final class RemoteTerminalRendererStore {
     }
 
     func replaceGridSnapshot(_ state: RemoteTerminalRenderState, for tabID: UInt32) {
+        // A host capture can finish after a PTY resize. It belongs to the
+        // previous geometry and cannot replace the current frame.
+        if let hostSize = hostSizeByTabID[tabID], hostSize.cols != state.cols || hostSize.rows != state.rows {
+            return
+        }
         gridSnapshotByTabID[tabID] = state
         if tabID == activeTabID {
             markRenderDirty()

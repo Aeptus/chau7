@@ -312,6 +312,36 @@ impl HostEnv for GpuiEnv<'_> {
         )
     }
 
+    fn set_terminal_viewport(
+        &mut self,
+        key: TabKey,
+        session_id: u64,
+        dimensions: Option<(u16, u16)>,
+    ) -> bool {
+        let session = if dimensions.is_some() {
+            self.main_session(key)
+                .filter(|entity| entity.read(self.cx).id == session_id)
+        } else {
+            // A pane can move to another tab before the phone releases it.
+            self.build();
+            let cx: &App = self.cx;
+            self.cache.as_ref().and_then(|(_, tabs)| {
+                tabs.values()
+                    .flat_map(|tab| &tab.sessions)
+                    .find(|(_, entity)| entity.read(cx).id == session_id)
+                    .map(|(_, entity)| entity.clone())
+            })
+        };
+        let Some(session) = session else {
+            return false;
+        };
+        session.update(self.cx, |terminal, cx| {
+            terminal.set_remote_viewport(dimensions);
+            cx.notify();
+        });
+        true
+    }
+
     fn pane_text(&mut self, key: TabKey, pane_id: u64) -> Option<String> {
         let session = self
             .tab(key)?

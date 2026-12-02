@@ -1315,58 +1315,21 @@ final class RemoteTerminalViewportGeometryTests: XCTestCase {
         XCTAssertEqual(large?.rows, 11)
     }
 
-    func testWideAlternateScreenFitsPhoneWidthAndScrollsVerticallyWhenNeeded() throws {
-        let layout = try XCTUnwrap(RemoteTerminalViewportGeometry.alternateScreenLayout(
-            cols: 120,
-            rows: 80,
-            cell: cell,
-            viewport: CGSize(width: 390, height: 500)
-        ))
-        XCTAssertEqual(layout.scale, 390.0 / 960.0, accuracy: 0.0001)
-        XCTAssertEqual(layout.contentSize.width, 390)
-        XCTAssertEqual(layout.contentSize.height, 585, accuracy: 0.0001)
-    }
-
-    func testActualSizeUsesConfiguredCellsAndAllowsPanning() throws {
-        let layout = try XCTUnwrap(RemoteTerminalViewportGeometry.alternateScreenLayout(
-            cols: 120,
-            rows: 80,
-            cell: CGSize(width: 12, height: 24),
-            viewport: CGSize(width: 390, height: 500),
-            fitWidth: false
-        ))
-        XCTAssertEqual(layout.scale, 1)
-        XCTAssertEqual(layout.contentSize, CGSize(width: 1440, height: 1920))
-    }
-
-    func testNarrowAlternateScreenKeepsConfiguredFontSize() throws {
-        let layout = try XCTUnwrap(RemoteTerminalViewportGeometry.alternateScreenLayout(
-            cols: 40,
-            rows: 20,
-            cell: cell,
-            viewport: CGSize(width: 390, height: 500)
-        ))
-        XCTAssertEqual(layout.scale, 1)
-        XCTAssertEqual(layout.contentSize, CGSize(width: 390, height: 500))
-    }
-
-    func testAlternateScreenContentRejectsInvalidHostGrid() {
-        XCTAssertNil(
-            RemoteTerminalViewportGeometry.alternateScreenLayout(
-                cols: 0,
-                rows: 40,
-                cell: cell,
-                viewport: CGSize(width: 390, height: 500)
-            )
+    func testWideLegacyAlternateScreenPansAtConfiguredFontSize() {
+        let contentSize = RemoteTerminalViewportGeometry.alternateScreenContentSize(
+            cols: 120, rows: 80, cell: cell, viewport: CGSize(width: 390, height: 500)
         )
-        XCTAssertNil(
-            RemoteTerminalViewportGeometry.alternateScreenLayout(
-                cols: 120,
-                rows: 40,
-                cell: .zero,
-                viewport: CGSize(width: 390, height: 500)
-            )
-        )
+        XCTAssertEqual(contentSize, CGSize(width: 960, height: 1440))
+    }
+
+    func testPhoneSizedAlternateScreenFitsWithoutScalingOrPanning() throws {
+        let viewport = CGSize(width: 390, height: 500)
+        let grid = try XCTUnwrap(RemoteTerminalViewportGeometry.gridSize(available: viewport, cell: cell))
+        XCTAssertEqual(grid.cols, 48)
+        XCTAssertEqual(grid.rows, 27)
+        XCTAssertEqual(RemoteTerminalViewportGeometry.alternateScreenContentSize(
+            cols: grid.cols, rows: grid.rows, cell: cell, viewport: viewport
+        ), viewport)
     }
 }
 

@@ -259,6 +259,16 @@ public enum RemotePushEnvironment: String, Codable, Equatable, Sendable {
     case production
 }
 
+public struct RemoteTerminalViewport: Codable, Equatable, Sendable {
+    public let cols: Int
+    public let rows: Int
+
+    public init(cols: Int, rows: Int) {
+        self.cols = min(max(cols, 20), 240)
+        self.rows = min(max(rows, 4), 160)
+    }
+}
+
 public struct RemoteClientStatePayload: Codable, Equatable, Sendable {
     public let appState: RemoteClientAppState
     public let streamMode: RemoteClientStreamMode
@@ -407,6 +417,7 @@ public struct RemoteTabListPayload: Codable, Equatable, Sendable {
     public static let approvalResultCapability = "approval_result"
     public static let codexQuestionReplyCapability = "codex_question_reply"
     public static let paneInputCapability = "pane_input"
+    public static let terminalViewportCapability = "terminal_viewport"
 
     public let tabs: [RemoteTabDescriptor]
     /// Mac feature advertisement. Additive/optional: older Macs omit it and

@@ -252,6 +252,22 @@ pub struct RemoteTerminalSizePayload {
     pub alternate_screen_active: Option<bool>,
 }
 
+/// The visible iPhone terminal's grid in character cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteTerminalViewport {
+    pub cols: u16,
+    pub rows: u16,
+}
+
+impl RemoteTerminalViewport {
+    pub const CAPABILITY: &str = "terminal_viewport";
+
+    pub fn dimensions(self) -> Option<(u16, u16)> {
+        ((20..=240).contains(&self.cols) && (4..=160).contains(&self.rows))
+            .then_some((self.cols, self.rows))
+    }
+}
+
 /// `CLIENT_STATE` (0x43), from the phone.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RemoteClientStatePayload {

@@ -807,6 +807,7 @@ func (a *Agent) handleRelayFrame(ctx context.Context, frame *protocol.Frame) {
 		a.sendToIPC(frame)
 	case protocol.TypeTabSwitch, protocol.TypeInput, protocol.TypeKeyInput,
 		protocol.TypeCheckpointRequest, protocol.TypeInteractivePromptResponse, protocol.TypePaneInput,
+		protocol.TypeTerminalViewport,
 		protocol.TypeRemoteTelemetry, protocol.TypeApprovalResponse:
 		if requiresEncryptedRelayFrame(frame.Type) && !wasEncrypted {
 			return
@@ -842,6 +843,7 @@ func requiresEncryptedRelayFrame(frameType uint8) bool {
 		protocol.TypeKeyInput,
 		protocol.TypeInteractivePromptResponse,
 		protocol.TypePaneInput,
+		protocol.TypeTerminalViewport,
 		protocol.TypeCheckpointRequest,
 		protocol.TypeRemoteTelemetry,
 		protocol.TypeApprovalResponse:

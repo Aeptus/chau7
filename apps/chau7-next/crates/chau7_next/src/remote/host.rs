@@ -8,6 +8,7 @@
 //! protocol is tested with a fake app and a fake agent.
 
 use std::collections::{HashMap, VecDeque};
+use std::time::{Duration, Instant};
 
 use chau7_next_core::interactive_prompt_detector;
 use chau7_next_core::monitoring::claude_code::ClaudeCodeEvent;
@@ -24,7 +25,7 @@ use chau7_next_core::remote::models::{
     ApprovalRequestPayload, ApprovalResponsePayload, ApprovalResultPayload, RemoteClientAppState,
     RemoteClientStatePayload, RemoteClientStreamMode, RemoteErrorPayload, RemotePairingInfo,
     RemoteSessionStatus, RemoteTabDescriptor, RemoteTabListPayload, RemoteTabSwitchPayload,
-    RemoteTerminalPresentation, RemoteTerminalSizePayload,
+    RemoteTerminalPresentation, RemoteTerminalSizePayload, RemoteTerminalViewport,
 };
 use chau7_next_core::remote::output_buffering::RemoteOutputTuning;
 use chau7_next_core::remote::prompt_response::{Action, RemotePaneInput, RemotePromptResponse};
@@ -47,6 +48,7 @@ const PROTECTED_INPUT_TTL_SECS: i64 = 120;
 const MAX_PENDING_PROTECTED_INPUTS: usize = 20;
 /// A finished command shows as completed or failed for this long.
 const RECENT_COMPLETION_SECS: i64 = 20;
+const TERMINAL_VIEWPORT_TTL: Duration = Duration::from_secs(40);
 
 /// One terminal pane of a tab.
 #[derive(Debug, Clone, PartialEq)]
@@ -164,6 +166,14 @@ pub trait HostEnv {
             .find(|tab| tab.key == key)?
             .main()
             .map(|pane| pane.session_id)
+    }
+    fn set_terminal_viewport(
+        &mut self,
+        _key: TabKey,
+        _session: u64,
+        _dimensions: Option<(u16, u16)>,
+    ) -> bool {
+        false
     }
     /// The last lines of a pane, for prompt detection.
     fn pane_text(&mut self, key: TabKey, pane_id: u64) -> Option<String>;
@@ -423,6 +433,14 @@ pub fn pane_uuid(pane_id: u64) -> String {
     uuid::Uuid::from_u64_pair(0, pane_id).to_string()
 }
 
+struct TerminalViewportLease {
+    key: TabKey,
+    session: u64,
+    tab_id: u32,
+    dimensions: (u16, u16),
+    expires_at: Instant,
+}
+
 #[derive(Default)]
 pub struct RemoteHost {
     registry: RemoteTabRegistry<TabKey>,
@@ -442,6 +460,8 @@ pub struct RemoteHost {
     presentation: Option<RemoteTerminalPresentation>,
     /// Read-only viewers are watching; they are drawn from host grids.
     viewers_watching: bool,
+    viewer_sharing: bool,
+    terminal_viewport: Option<TerminalViewportLease>,
     /// The size last sent, with its tab.
     terminal_size_sent: Option<(u32, RemoteTerminalSizePayload)>,
     /// Tab and content hash of the grid last sent, to skip identical ones.
@@ -493,8 +513,84 @@ impl RemoteHost {
         self.stream_mode == RemoteClientStreamMode::Full
     }
 
-    pub(super) fn set_viewers_watching(&mut self, watching: bool) {
+    pub(super) fn set_viewer_state(
+        &mut self,
+        sharing: bool,
+        watching: bool,
+        env: &mut dyn HostEnv,
+        sink: &mut dyn FrameSink,
+    ) {
         self.viewers_watching = watching;
+        self.viewer_sharing = sharing;
+        if sharing && self.release_terminal_viewport(env) {
+            self.send_selected_snapshot(env, sink);
+        }
+    }
+
+    fn release_terminal_viewport(&mut self, env: &mut dyn HostEnv) -> bool {
+        let Some(lease) = self.terminal_viewport.take() else {
+            return false;
+        };
+        self.pending_output = None;
+        self.terminal_size_sent = None;
+        self.grid_sent = None;
+        env.set_terminal_viewport(lease.key, lease.session, None);
+        true
+    }
+
+    fn update_terminal_viewport(
+        &mut self,
+        tab_id: u32,
+        dimensions: (u16, u16),
+        env: &mut dyn HostEnv,
+    ) -> bool {
+        if self.viewer_sharing || !self.full() || self.app_state != RemoteClientAppState::Foreground
+        {
+            return false;
+        }
+        let target = self
+            .registry
+            .key(tab_id)
+            .and_then(|key| env.main_session_id(key).map(|id| (key, id)));
+        let Some((key, session)) = target else {
+            return self.release_terminal_viewport(env);
+        };
+
+        if let Some(lease) = self.terminal_viewport.as_mut()
+            && lease.key == key
+            && lease.session == session
+            && lease.tab_id == tab_id
+        {
+            if lease.dimensions != dimensions {
+                if !env.set_terminal_viewport(key, session, Some(dimensions)) {
+                    return self.release_terminal_viewport(env);
+                }
+                lease.dimensions = dimensions;
+            }
+            lease.expires_at = Instant::now() + TERMINAL_VIEWPORT_TTL;
+            return false;
+        }
+
+        let released = self.release_terminal_viewport(env);
+        if !env.set_terminal_viewport(key, session, Some(dimensions)) {
+            return released;
+        }
+        self.pending_output = None;
+        self.terminal_viewport = Some(TerminalViewportLease {
+            key,
+            session,
+            tab_id,
+            dimensions,
+            expires_at: Instant::now() + TERMINAL_VIEWPORT_TTL,
+        });
+        true
+    }
+
+    fn stream_tab_id(&self) -> Option<u32> {
+        self.terminal_viewport
+            .as_ref()
+            .map(|lease| lease.tab_id)
+            .or(self.selected_tab_id)
     }
 
     /// Whether anyone draws the selected tab from host grids right now.
@@ -610,12 +706,14 @@ impl RemoteHost {
 
     /// The agent connected to the socket.
     pub fn on_connected(&mut self, env: &mut dyn HostEnv, sink: &mut dyn FrameSink) {
+        self.release_terminal_viewport(env);
         self.ipc_connected = true;
         self.send_initial_state(env, sink);
     }
 
     /// The agent went away.
-    pub fn on_disconnected(&mut self) {
+    pub fn on_disconnected(&mut self, env: &mut dyn HostEnv) {
+        self.release_terminal_viewport(env);
         self.ipc_connected = false;
         self.session_status = None;
         self.connected_device_id = None;
@@ -682,6 +780,7 @@ impl RemoteHost {
                 }
             }
             RemoteFrameType::SessionReady => {
+                self.release_terminal_viewport(env);
                 self.ipc_connected = true;
                 self.send_initial_state(env, sink);
             }
@@ -690,6 +789,9 @@ impl RemoteHost {
                     return;
                 };
                 let ready = status.status == "ready";
+                if !ready {
+                    self.release_terminal_viewport(env);
+                }
                 self.session_status = Some(status.status);
                 self.connected_device_id = status.paired_device_id.filter(|s| !s.is_empty());
                 self.connected_device_name = status.paired_device_name.filter(|s| !s.is_empty());
@@ -703,7 +805,8 @@ impl RemoteHost {
                     return;
                 };
                 match self.registry.key(payload.tab_id) {
-                    Some(key) if env.select(key) => {
+                    Some(key) if !self.viewer_sharing && env.select(key) => {
+                        self.release_terminal_viewport(env);
                         self.selected_tab_id = Some(payload.tab_id);
                         self.send_snapshot(env, sink, payload.tab_id);
                     }
@@ -748,13 +851,34 @@ impl RemoteHost {
                 {
                     self.pending_output = None;
                 }
-                if payload.stream_mode == RemoteClientStreamMode::Full {
+                if self.app_state != RemoteClientAppState::Foreground
+                    || !self.full()
+                    || self.presentation != Some(RemoteTerminalPresentation::Replay)
+                {
+                    self.release_terminal_viewport(env);
+                }
+                if self.full() {
                     if !unchanged {
                         self.send_initial_state(env, sink);
                     }
                 } else {
                     self.send_pending_approvals(env, sink);
                     self.send_prompts(env, sink, true);
+                }
+            }
+            RemoteFrameType::TerminalViewport => {
+                let changed = if frame.tab_id == 0 && frame.payload.is_empty() {
+                    self.release_terminal_viewport(env)
+                } else if let Some(dimensions) =
+                    decode::<RemoteTerminalViewport>(&frame, "terminal viewport")
+                        .and_then(RemoteTerminalViewport::dimensions)
+                {
+                    self.update_terminal_viewport(frame.tab_id, dimensions, env)
+                } else {
+                    false
+                };
+                if changed {
+                    self.send_selected_snapshot(env, sink);
                 }
             }
             RemoteFrameType::ApprovalResponse => self.handle_approval_response(frame, env, sink),
@@ -780,7 +904,10 @@ impl RemoteHost {
             RemoteFrameType::CheckpointRequest => {
                 // The phone lost output (it fell behind or was suspended) and
                 // asks for the tab's current state again.
-                if self.full() && self.registry.key(frame.tab_id).is_some() {
+                if self.full()
+                    && let Some(key) = self.registry.key(frame.tab_id)
+                    && (!self.viewer_sharing || env.selected() == Some(key))
+                {
                     self.send_snapshot(env, sink, frame.tab_id);
                 }
             }
@@ -1615,6 +1742,8 @@ impl RemoteHost {
                 "pane_input",
                 "codex_question_reply",
                 "approval_result",
+                "checkpoint_request",
+                RemoteTerminalViewport::CAPABILITY,
             ]
             .map(str::to_string)
             .to_vec(),
@@ -1630,7 +1759,7 @@ impl RemoteHost {
         if !self.full() {
             return;
         }
-        if let Some(tab_id) = self.selected_tab_id {
+        if let Some(tab_id) = self.stream_tab_id() {
             self.send_snapshot(env, sink, tab_id);
         }
     }
@@ -1689,8 +1818,8 @@ impl RemoteHost {
         self.ipc_connected && self.session_status.as_deref() == Some("ready") && self.full()
     }
 
-    /// Resolve actual UI selection and focused session, including changes since
-    /// the last tab-list refresh. Neither this read nor enqueue copies grid data.
+    /// Resolve the leased phone session or the current Mac selection.
+    /// Neither this read nor enqueue copies grid data.
     pub(crate) fn grid_capture_scope(
         &self,
         env: &mut dyn HostEnv,
@@ -1699,11 +1828,23 @@ impl RemoteHost {
         if !self.ipc_connected || !self.full() {
             return None;
         }
-        let key = env.selected()?;
+        let key = if let Some(lease) = &self.terminal_viewport {
+            lease.key
+        } else {
+            env.selected()?
+        };
+        let session = env.main_session_id(key)?;
+        if self
+            .terminal_viewport
+            .as_ref()
+            .is_some_and(|lease| lease.session != session)
+        {
+            return None;
+        }
         Some(chau7_next_core::remote::grid_delivery::GridCaptureScope {
             epoch,
             tab: self.registry.tab_id(key)?,
-            session: env.main_session_id(key)?,
+            session,
         })
     }
     pub(crate) fn capture_selected_grid(&self, env: &mut dyn HostEnv, force: bool) {
@@ -1749,7 +1890,7 @@ impl RemoteHost {
         let Some(tab_id) = self.registry.tab_id_for_session(session) else {
             return false;
         };
-        if Some(tab_id) != self.selected_tab_id {
+        if Some(tab_id) != self.stream_tab_id() {
             return false;
         }
         match &mut self.pending_output {
@@ -1777,7 +1918,7 @@ impl RemoteHost {
         sink: &mut dyn FrameSink,
     ) -> Option<Vec<u8>> {
         let (tab_id, data) = self.pending_output.take()?;
-        if !self.full() || !self.ipc_connected || Some(tab_id) != self.selected_tab_id {
+        if !self.full() || !self.ipc_connected || Some(tab_id) != self.stream_tab_id() {
             return None;
         }
         self.send(sink, RemoteFrameType::Output, tab_id, data.clone());
@@ -2034,9 +2175,16 @@ impl RemoteHost {
         if !self.ipc_connected {
             return;
         }
-        let previous_selected = self.selected_tab_id;
+        let previous_stream = self.stream_tab_id();
+        let lease_expired = self.terminal_viewport.as_ref().is_some_and(|lease| {
+            Instant::now() >= lease.expires_at
+                || env.main_session_id(lease.key) != Some(lease.session)
+        });
+        if lease_expired {
+            self.release_terminal_viewport(env);
+        }
         let sent = self.send_tab_list(env, sink, false);
-        if self.full() && (sent || previous_selected != self.selected_tab_id) {
+        if self.full() && (sent || lease_expired || previous_stream != self.stream_tab_id()) {
             self.pending_output = None;
             self.send_selected_snapshot(env, sink);
         } else if terminal_consumed && let Some(scope) = self.grid_capture_scope(env, 0) {
@@ -2077,6 +2225,7 @@ pub(crate) mod tests {
         pub pane_typed: Vec<(TabKey, u64, String)>,
         pub async_grid: bool,
         pub terminal_size: Option<RemoteTerminalSizePayload>,
+        pub viewport_changes: Vec<(u64, Option<(u16, u16)>)>,
         /// Bumped by a test to say the screen changed.
         pub grid_revision: u32,
         pub grid_requests: Vec<(TabKey, u32, bool)>,
@@ -2146,6 +2295,7 @@ pub(crate) mod tests {
                 pane_typed: Vec::new(),
                 async_grid: false,
                 terminal_size: None,
+                viewport_changes: Vec::new(),
                 grid_revision: 0,
                 grid_requests: Vec::new(),
                 resolved: Vec::new(),
@@ -2235,6 +2385,15 @@ pub(crate) mod tests {
         }
         fn grid_snapshot(&mut self, key: TabKey) -> Option<Vec<u8>> {
             Some(format!("GRID{key}.{}", self.grid_revision).into_bytes())
+        }
+        fn set_terminal_viewport(
+            &mut self,
+            _key: TabKey,
+            session: u64,
+            dimensions: Option<(u16, u16)>,
+        ) -> bool {
+            self.viewport_changes.push((session, dimensions));
+            true
         }
         fn pane_text(&mut self, key: TabKey, pane_id: u64) -> Option<String> {
             self.pane_texts.get(&(key, pane_id)).cloned()
@@ -2385,7 +2544,7 @@ pub(crate) mod tests {
         host.send_snapshot(&mut env, &mut out, 1);
         host.refresh(&mut env, &mut out, true);
         assert!(env.grid_requests.is_empty());
-        host.on_disconnected();
+        host.on_disconnected(&mut env);
         host.send_snapshot(&mut env, &mut out, 1);
         assert!(env.grid_requests.is_empty());
     }
@@ -2422,7 +2581,7 @@ pub(crate) mod tests {
         host.stream_mode = RemoteClientStreamMode::ApprovalsOnly;
         assert!(!host.deliver_grid_result(&mut env, &mut out, 7, frame(scope)));
         host.stream_mode = RemoteClientStreamMode::Full;
-        host.on_disconnected();
+        host.on_disconnected(&mut env);
         assert!(!host.deliver_grid_result(&mut env, &mut out, 7, frame(scope)));
         assert!(out.is_empty());
     }
@@ -2435,6 +2594,109 @@ pub(crate) mod tests {
                 r#"{{"app_state":"foreground","stream_mode":"full","terminal_presentation":"{presentation}"}}"#
             ),
         )
+    }
+
+    fn iphone_viewport(tab: u32, cols: u16, rows: u16) -> RemoteFrame {
+        frame(
+            RemoteFrameType::TerminalViewport,
+            tab,
+            &format!(r#"{{"cols":{cols},"rows":{rows}}}"#),
+        )
+    }
+
+    #[test]
+    fn viewport_routes_live_output_without_switching_the_mac_tab() {
+        let (mut host, mut env, mut out) = connected();
+        host.handle_frame(client_state("replay"), &mut env, &mut out);
+        out.clear();
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        assert_eq!(env.viewport_changes, [(200, Some((42, 30)))]);
+        assert_eq!(env.selected, Some(10));
+        assert!(
+            out.iter()
+                .any(|f| f.frame_type() == Some(RemoteFrameType::Snapshot) && f.tab_id == 2)
+        );
+        assert_eq!(host.grid_capture_scope(&mut env, 1).unwrap().session, 200);
+
+        out.clear();
+        host.record_output(100, b"Mac tab");
+        host.record_output(200, b"phone tab");
+        host.flush_output(&mut env, &mut out);
+        assert_eq!(
+            (out[0].tab_id, out[0].payload.as_slice()),
+            (2, &b"phone tab"[..])
+        );
+
+        // Renewing is idempotent and a keyboard resize affects only this PTY.
+        out.clear();
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        host.handle_frame(iphone_viewport(2, 42, 22), &mut env, &mut out);
+        assert_eq!(
+            env.viewport_changes,
+            [(200, Some((42, 30))), (200, Some((42, 22)))]
+        );
+        assert!(out.is_empty());
+
+        host.handle_frame(iphone_viewport(1, 42, 22), &mut env, &mut out);
+        assert_eq!(
+            env.viewport_changes[2..],
+            [(200, None), (100, Some((42, 22)))]
+        );
+        host.on_disconnected(&mut env);
+        assert_eq!(env.viewport_changes.last(), Some(&(100, None)));
+    }
+
+    #[test]
+    fn viewport_expires_and_restores_the_original_session_if_a_pane_changes() {
+        let (mut host, mut env, mut out) = connected();
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        host.terminal_viewport.as_mut().unwrap().expires_at = Instant::now();
+        host.refresh(&mut env, &mut out, false);
+        assert_eq!(env.viewport_changes, [(200, Some((42, 30))), (200, None)]);
+        assert_eq!(host.stream_tab_id(), Some(1));
+
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        env.tabs[1].panes[0].session_id = 201;
+        host.refresh(&mut env, &mut out, false);
+        assert_eq!(env.viewport_changes.last(), Some(&(200, None)));
+        assert_eq!(host.stream_tab_id(), Some(1));
+    }
+
+    #[test]
+    fn sharing_and_backgrounding_release_the_viewport_and_refuse_new_sizes() {
+        let (mut host, mut env, mut out) = connected();
+        host.handle_frame(iphone_viewport(2, 1, 30), &mut env, &mut out);
+        assert!(env.viewport_changes.is_empty());
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        host.set_viewer_state(true, true, &mut env, &mut out);
+        assert_eq!(env.viewport_changes, [(200, Some((42, 30))), (200, None)]);
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        assert_eq!(host.stream_tab_id(), Some(1));
+        out.clear();
+        host.handle_frame(
+            frame(RemoteFrameType::CheckpointRequest, 2, ""),
+            &mut env,
+            &mut out,
+        );
+        assert!(out.is_empty());
+
+        host.set_viewer_state(false, false, &mut env, &mut out);
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        host.handle_frame(
+            frame(
+                RemoteFrameType::ClientState,
+                0,
+                r#"{"app_state":"background","stream_mode":"approvals_only"}"#,
+            ),
+            &mut env,
+            &mut out,
+        );
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        assert_eq!(
+            env.viewport_changes[2..],
+            [(200, Some((42, 30))), (200, None)]
+        );
+        assert_eq!(host.stream_tab_id(), Some(1));
     }
 
     #[test]
@@ -2980,7 +3242,7 @@ pub(crate) mod tests {
         assert_eq!(approval_ids, expected_ids);
 
         // A reconnect must not resurrect cards whose input was evicted.
-        host.on_disconnected();
+        host.on_disconnected(&mut env);
         out.clear();
         host.on_connected(&mut env, &mut out);
         let replayed_ids: std::collections::HashSet<_> = out
@@ -3024,7 +3286,7 @@ pub(crate) mod tests {
         assert_eq!(initial["spine_seq"], 42);
 
         // Reconnect: pending approvals are sent first.
-        host.on_disconnected();
+        host.on_disconnected(&mut env);
         out.clear();
         host.on_connected(&mut env, &mut out);
         assert_eq!(out[0].frame_type(), Some(RemoteFrameType::ApprovalRequest));
@@ -3056,7 +3318,7 @@ pub(crate) mod tests {
         assert!(types(&out).contains(&RemoteFrameType::ActivityCleared));
 
         // Not registered while the agent is away.
-        host.on_disconnected();
+        host.on_disconnected(&mut env);
         host.send_approval_request(&request, None, &mut env, &mut out);
         assert!(host.pending_approval_ids().is_empty());
     }
@@ -3083,7 +3345,7 @@ pub(crate) mod tests {
         assert_eq!(initial.current_directory.as_deref(), Some("/work/build"));
         assert_eq!(initial.branch_name.as_deref(), Some("feature/build"));
 
-        host.on_disconnected();
+        host.on_disconnected(&mut env);
         out.clear();
         host.on_connected(&mut env, &mut out);
         let resent: ApprovalRequestPayload = out
@@ -3205,7 +3467,7 @@ pub(crate) mod tests {
         assert!(host.live_terminal());
         host.refresh(&mut env, &mut out, true);
         assert_eq!(env.grid_requests, [(10, 1, false)]);
-        host.on_disconnected();
+        host.on_disconnected(&mut env);
         assert!(!host.live_terminal());
     }
 
@@ -3325,7 +3587,7 @@ pub(crate) mod tests {
         assert_eq!(host.last_error.as_deref(), Some("relay down"));
         host.on_device_revoked("fp");
         assert_eq!(host.session_status.as_deref(), Some("disconnected"));
-        host.on_disconnected();
+        host.on_disconnected(&mut env);
         assert_eq!(host.session_status, None);
     }
 

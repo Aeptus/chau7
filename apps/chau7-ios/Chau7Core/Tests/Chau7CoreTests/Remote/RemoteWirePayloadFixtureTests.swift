@@ -63,6 +63,15 @@ final class RemoteWirePayloadFixtureTests: XCTestCase {
         try assertRoundTrip(RemoteClientStatePayload.self, fixture: "client_state.json")
     }
 
+    func testTerminalViewportUsesBoundedCellDimensions() throws {
+        let viewport = RemoteTerminalViewport(cols: 42, rows: 26)
+        let encoded = try JSONEncoder().encode(viewport)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Int])
+        XCTAssertEqual(fields, ["cols": 42, "rows": 26])
+        XCTAssertEqual(RemoteTerminalViewport(cols: 1, rows: 900), .init(cols: 20, rows: 160))
+        XCTAssertEqual(RemoteFrameType.terminalViewport.rawValue, 0x29)
+    }
+
     func testTabListFixture() throws {
         try assertRoundTrip(RemoteTabListPayload.self, fixture: "tab_list.json")
     }

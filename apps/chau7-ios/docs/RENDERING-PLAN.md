@@ -28,12 +28,11 @@ That fixed the corruption. It is **readable, not correct**:
 - A paragraph the TUI soft-wrapped at column 100 is treated as two independent
   lines, so it is chopped mid-sentence at each fold.
 
-Replay clients use a host-grid checkpoint while the Mac reports a full-screen
-alternate screen. iOS fits the grid to the phone width by default. The Actual
-Size control uses the configured terminal text size and allows panning when the
-grid extends beyond the view. Ordinary terminal output reflows to the phone
-width. This preserves cursor-positioned layouts without changing the Mac PTY
-dimensions.
+Replay clients use a host-grid checkpoint while the terminal is on the
+alternate screen. Supporting Macs temporarily size the live PTY to the
+foreground phone viewport so the program redraws itself. The iPhone paints the
+returned grid at its selected text size. Larger grids remain pannable at that
+size. Ordinary terminal output reflows to the phone width.
 
 The root cause of both: **the fold lives in Swift, one layer above the layer that
 knows the answer.** `RustGridSnapshot` exposes bold/italic/underline/strike/

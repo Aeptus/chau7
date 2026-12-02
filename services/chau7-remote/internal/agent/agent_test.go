@@ -664,6 +664,7 @@ func TestRequiresEncryptedRelayFrame(t *testing.T) {
 		protocol.TypeKeyInput,
 		protocol.TypeInteractivePromptResponse,
 		protocol.TypePaneInput,
+		protocol.TypeTerminalViewport,
 		protocol.TypeCheckpointRequest,
 		protocol.TypeRemoteTelemetry,
 		protocol.TypeApprovalResponse,
