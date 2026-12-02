@@ -45,7 +45,7 @@ final class RemoteClient {
             guard oldValue.map(\.tabID) != tabs.map(\.tabID) else { return }
             DiagnosticsLog.shared.info(.tab, "Tab list updated", [
                 "count": String(tabs.count),
-                "active_tab": String(activeTabID),
+                "active_tab": String(activeTabID)
             ])
         }
     }
@@ -55,7 +55,7 @@ final class RemoteClient {
         didSet {
             guard oldValue != isConnected else { return }
             DiagnosticsLog.shared.info(.connection, "Connection state changed", [
-                "connected": isConnected ? "true" : "false",
+                "connected": isConnected ? "true" : "false"
             ])
         }
     }
@@ -132,8 +132,7 @@ final class RemoteClient {
     private func handleRelayCredential(_ data: Data) {
         guard let pairing = pairingInfo,
               let payload = try? RemoteJSON.decoder.decode(RemoteRelayCredentialPayload.self, from: data),
-              payload.isWellFormed
-        else {
+              payload.isWellFormed else {
             log.warning("Ignoring a malformed relay credential from the Mac")
             return
         }
@@ -304,11 +303,11 @@ final class RemoteClient {
 
     init() {
         if let iosKey = RemotePairingStore.loadOrCreateIOSKey() {
-            session = RemoteSessionController(iosKey: iosKey)
-            pairingInfo = RemotePairingStore.loadPairing()
+            self.session = RemoteSessionController(iosKey: iosKey)
+            self.pairingInfo = RemotePairingStore.loadPairing()
         } else {
-            session = RemoteSessionController(iosKey: Curve25519.KeyAgreement.PrivateKey())
-            keychainReloadPending = true
+            self.session = RemoteSessionController(iosKey: Curve25519.KeyAgreement.PrivateKey())
+            self.keychainReloadPending = true
         }
 
         backgroundKeepalive.onExpire = { [weak self] in
@@ -332,7 +331,7 @@ final class RemoteClient {
             guard let self else { return }
             streamingPerformance.recordOutputRecovery()
             DiagnosticsLog.shared.info(.performance, "Remote output fast-forwarded to checkpoint", [
-                "tab_id": String(activeTabID),
+                "tab_id": String(activeTabID)
             ])
             requestOutputCheckpointIfPossible()
         }
@@ -450,7 +449,7 @@ final class RemoteClient {
         }
 
         DiagnosticsLog.shared.info(.render, "Terminal presentation changed", [
-            "presentation": presentation.rawValue,
+            "presentation": presentation.rawValue
         ])
         sendClientStateIfPossible()
     }
@@ -466,7 +465,7 @@ final class RemoteClient {
             userDisconnected: userDisconnected, isManual: trigger == .manual
         ) else {
             DiagnosticsLog.shared.info(.connection, "Connection request ignored after user disconnect", [
-                "trigger": trigger.rawValue,
+                "trigger": trigger.rawValue
             ])
             return
         }
@@ -477,7 +476,7 @@ final class RemoteClient {
             DiagnosticsLog.shared.info(.connection, "Connection request coalesced", [
                 "trigger": trigger.rawValue,
                 "transport_generation": String(transport.generation),
-                "status": status.displayText,
+                "status": status.displayText
             ])
             return
         }
@@ -496,7 +495,7 @@ final class RemoteClient {
         DiagnosticsLog.shared.info(.connection, "Connection requested", [
             "trigger": trigger.rawValue,
             "force_restart": forceRestart ? "true" : "false",
-            "transport_generation": String(transport.generation),
+            "transport_generation": String(transport.generation)
         ])
         disconnect(
             autoReconnect: false,
@@ -538,7 +537,7 @@ final class RemoteClient {
             status: "connecting",
             metadata: [
                 "relay_host": pairing.relayURL,
-                "trigger": trigger.rawValue,
+                "trigger": trigger.rawValue
             ]
         )
         scheduleHandshake(for: transport.generation)
@@ -657,7 +656,7 @@ final class RemoteClient {
             // carry command or notification text.
             metadata: [
                 RemoteNotificationID.UserInfoKey.requestID,
-                RemoteNotificationID.UserInfoKey.promptID,
+                RemoteNotificationID.UserInfoKey.promptID
             ].reduce(into: [String: String]()) { partial, key in
                 if let value = userInfo[key] as? String {
                     partial[key] = value
@@ -691,7 +690,7 @@ final class RemoteClient {
             "discard_user_intent": discardUserIntent ? "true" : "false",
             "was_connected": isConnected ? "true" : "false",
             "transport_open": transport.isOpen ? "true" : "false",
-            "transport_generation": String(transport.generation),
+            "transport_generation": String(transport.generation)
         ])
         shouldReconnect = false
         reconnectTask?.cancel()
@@ -1148,7 +1147,7 @@ final class RemoteClient {
                 "trigger": trigger.rawValue,
                 "failure_class": failureClass,
                 "attempt": String(reconnectBackoff.attempt),
-                "transport_generation": String(transport.generation),
+                "transport_generation": String(transport.generation)
             ])
             return
         }
@@ -1171,7 +1170,7 @@ final class RemoteClient {
             "trigger": trigger.rawValue,
             "failure_class": failureClass,
             "was_connected": wasConnected ? "true" : "false",
-            "transport_generation": String(transport.generation),
+            "transport_generation": String(transport.generation)
         ])
 
         if wasConnected || reason != nil {
@@ -1207,7 +1206,7 @@ final class RemoteClient {
             "failure_class": failureClass,
             "attempt": String(reconnectBackoff.attempt),
             "delay_seconds": String(format: "%.0f", delay),
-            "transport_generation": String(transport.generation),
+            "transport_generation": String(transport.generation)
         ])
         emitTelemetry(
             type: .reconnectScheduled,
@@ -1215,7 +1214,7 @@ final class RemoteClient {
             message: reason,
             metadata: [
                 "attempt": String(reconnectBackoff.attempt),
-                "delay_seconds": String(format: "%.0f", delay),
+                "delay_seconds": String(format: "%.0f", delay)
             ]
         )
 
@@ -1252,8 +1251,7 @@ final class RemoteClient {
 
                 sendHello()
                 if let pairing = pairingInfo,
-                   shouldSendPairRequest(for: pairing, attempt: attempt)
-                {
+                   shouldSendPairRequest(for: pairing, attempt: attempt) {
                     sendPairRequest(recordTelemetry: attempt == 0)
                 }
 
@@ -1444,7 +1442,7 @@ final class RemoteClient {
             cancelHandshakeTasks()
             if !wasConnected {
                 DiagnosticsLog.shared.info(.connection, "Secure session confirmed by Mac", [
-                    "transport_generation": String(transport.generation),
+                    "transport_generation": String(transport.generation)
                 ])
                 emitTelemetry(type: .sessionEncrypted, status: "confirmed")
                 flushBufferedTelemetryEvents()
@@ -1480,7 +1478,7 @@ final class RemoteClient {
             // absolute-positioned screen to phone-width rows scrambles it.
             // Ignore out-of-mode frames before decoding their full cell array.
             guard desiredTerminalPresentation == .grid
-                || terminalRenderer.isAlternateScreenActive(for: frame.tabID) else { return }
+                    || terminalRenderer.isAlternateScreenActive(for: frame.tabID) else { return }
             storeGridSnapshot(payload, tabID: frame.tabID)
         case .approvalRequest: handleApprovalRequest(payload)
         case .approvalResult: handleApprovalResult(payload)
@@ -1500,17 +1498,15 @@ final class RemoteClient {
         // before letting it drive the session epoch: previously only `nonce`
         // was read, so any injected HELLO was enough to force a re-key.
         if let expectedDeviceID = pairingInfo?.deviceID,
-           msg.deviceID != expectedDeviceID
-        {
+           msg.deviceID != expectedDeviceID {
             log.warning("Dropping HELLO for a different device")
             DiagnosticsLog.shared.warn(.connection, "Dropping HELLO with a mismatched device id", [
-                "expected_device_id": String(expectedDeviceID.prefix(12)),
+                "expected_device_id": String(expectedDeviceID.prefix(12))
             ])
             return
         }
         if let expectedFingerprint = macKeyFingerprint,
-           msg.pubKeyFP != expectedFingerprint
-        {
+           msg.pubKeyFP != expectedFingerprint {
             log.warning("Dropping HELLO for a different Mac key")
             DiagnosticsLog.shared.warn(.connection, "Dropping HELLO with a mismatched Mac key fingerprint")
             return
@@ -1540,29 +1536,30 @@ final class RemoteClient {
         establishSessionIfPossible()
     }
 
-    /// Records the live PTY dimensions and alternate-screen state.
-    private func handleTerminalSize(_ data: Data, tabID: UInt32) {
-        guard tabID != RemoteTerminalSizePayload.unscopedTabID,
-              let payload: RemoteTerminalSizePayload = decodePayload(data, as: RemoteTerminalSizePayload.self, context: "handleTerminalSize"),
-              payload.cols > 0,
-              payload.rows > 0 else { return }
-        terminalRenderer.setTerminalSize(
-            cols: payload.cols,
-            rows: payload.rows,
-            alternateScreenActive: payload.alternateScreenActive,
-            for: tabID
-        )
-    }
+/// Records the Mac's live PTY grid and alternate-screen state for a tab. The
+/// renderer uses the host grid directly for full-screen TUIs and keeps its
+/// existing phone-width reflow for ordinary terminal output.
+private func handleTerminalSize(_ data: Data, tabID: UInt32) {
+    guard tabID != RemoteTerminalSizePayload.unscopedTabID,
+          let payload: RemoteTerminalSizePayload = decodePayload(data, as: RemoteTerminalSizePayload.self, context: "handleTerminalSize"),
+          payload.cols > 0,
+          payload.rows > 0 else { return }
+    terminalRenderer.setTerminalSize(
+        cols: payload.cols,
+        rows: payload.rows,
+        alternateScreenActive: payload.alternateScreenActive,
+        for: tabID
+    )
+}
 
-    private func handlePairAccept(_ data: Data) {
+private func handlePairAccept(_ data: Data) {
         guard let msg: PairAcceptPayload = decodePayload(data, as: PairAcceptPayload.self, context: "handlePairAccept") else { return }
         guard let keyData = Data(base64Encoded: msg.macPub) else {
             log.error("handlePairAccept: invalid macPub base64")
             return
         }
         guard let expectedMacKey = pairingInfo.flatMap({ Data(base64Encoded: $0.macPub) }),
-              expectedMacKey == keyData
-        else {
+              expectedMacKey == keyData else {
             log.error("handlePairAccept: Mac public key does not match pairing identity")
             DiagnosticsLog.shared.error(.connection, "Pair accept identity mismatch")
             endHandshakeForBrokenPairing()
@@ -1587,7 +1584,7 @@ final class RemoteClient {
         // one authoritative re-key. This also makes PAIR_ACCEPT/HELLO robust
         // if transport scheduling delivers them at either side of SESSION_READY.
         DiagnosticsLog.shared.info(.connection, "Pairing identity accepted", [
-            "session_established": session.isEstablished ? "true" : "false",
+            "session_established": session.isEstablished ? "true" : "false"
         ])
         establishSessionIfPossible()
         ensureHandshakeRecoveryRunning()
@@ -1712,7 +1709,7 @@ final class RemoteClient {
             "count": String(msg.tabs.count),
             "changed": inventoryChanged ? "true" : "false",
             "membership_changed": membershipChanged ? "true" : "false",
-            "active_changed": activeTabChanged ? "true" : "false",
+            "active_changed": activeTabChanged ? "true" : "false"
         ]
         if wasAwaitingInventory || membershipChanged {
             DiagnosticsLog.shared.info(.tab, "Remote tab inventory synchronized", inventoryMetadata)
@@ -1786,8 +1783,7 @@ final class RemoteClient {
         let macCapturedAtMicroseconds: UInt64?
         let macSentAtMicroseconds: UInt64?
         if flags & RemoteFrame.flagOutputTiming != 0,
-           let timedChunk = RemoteTimedOutputChunk.decode(from: payload)
-        {
+           let timedChunk = RemoteTimedOutputChunk.decode(from: payload) {
             data = timedChunk.bytes
             macCapturedAtMicroseconds = timedChunk.firstCapturedAtMicroseconds
             macSentAtMicroseconds = timedChunk.sentAtMicroseconds
@@ -1916,7 +1912,7 @@ final class RemoteClient {
         sendJSON(SessionReadyPayload(sessionID: sessionID), type: .sessionReady, encrypt: true)
         status = .encrypted
         DiagnosticsLog.shared.info(.connection, "Local crypto established; awaiting Mac confirmation", [
-            "transport_generation": String(transport.generation),
+            "transport_generation": String(transport.generation)
         ])
         ensureHandshakeRecoveryRunning()
     }
@@ -1934,7 +1930,7 @@ final class RemoteClient {
         status = .waitingForMac
         DiagnosticsLog.shared.warn(.connection, "Secure session recovery started", [
             "reason": reason,
-            "transport_generation": String(transport.generation),
+            "transport_generation": String(transport.generation)
         ])
         sendHello()
         ensureHandshakeRecoveryRunning()
@@ -2399,7 +2395,7 @@ final class RemoteClient {
         DiagnosticsLog.shared.debug(.input, "Input forwarded to relay", [
             "tab_id": String(tabID),
             "bytes": String(data.count),
-            "newline": appendNewline ? "true" : "false",
+            "newline": appendNewline ? "true" : "false"
         ])
         return true
     }
@@ -2477,9 +2473,7 @@ final class RemoteClient {
         guard plainTextIsVisible else { return }
         let visibleOutput = outputStore.visibleOutput(for: activeTabID)
         let outputChanged = visibleOutput != outputText
-        if outputChanged {
-            outputText = visibleOutput
-        }
+        if outputChanged { outputText = visibleOutput }
         if prioritizeStrippedOutput || outputChanged {
             scheduleStrippedOutputRefresh(immediate: prioritizeStrippedOutput)
         }
@@ -2491,7 +2485,7 @@ final class RemoteClient {
             "reason": reason,
             "tab_id": String(tabID ?? activeTabID),
             "is_connected": isConnected ? "true" : "false",
-            "status": status.displayText,
+            "status": status.displayText
         ])
         emitTelemetry(
             type: .sendFailed,
@@ -2513,8 +2507,7 @@ final class RemoteClient {
                 return
             }
             if let lastPendingStateFetchAt,
-               Date().timeIntervalSince(lastPendingStateFetchAt) < Self.pendingStateFetchMinimumInterval
-            {
+               Date().timeIntervalSince(lastPendingStateFetchAt) < Self.pendingStateFetchMinimumInterval {
                 return
             }
         }
@@ -2798,9 +2791,9 @@ final class RemoteClient {
 
     private func currentPushEnvironment() -> RemotePushEnvironment? {
         #if DEBUG
-            .development
+        .development
         #else
-            .production
+        .production
         #endif
     }
 
@@ -2900,7 +2893,7 @@ final class RemoteClient {
             "subscribed_tab_id": remoteSubscribedTabID.map(String.init) ?? "none",
             "last_output_tab_id": lastReceivedOutputTabID.map(String.init) ?? "none",
             "last_output_matches_active": lastReceivedOutputTabID == activeTabID ? "true" : "false",
-            "presentation": desiredTerminalPresentation.rawValue,
+            "presentation": desiredTerminalPresentation.rawValue
         ])
     }
 
@@ -3024,7 +3017,7 @@ final class RemoteClient {
         remoteSubscribedTabID = activeTabID
         DiagnosticsLog.shared.debug(.tab, "Remote tab stream requested", [
             "tab_id": String(activeTabID),
-            "transport_generation": String(transport.generation),
+            "transport_generation": String(transport.generation)
         ])
         return true
     }
