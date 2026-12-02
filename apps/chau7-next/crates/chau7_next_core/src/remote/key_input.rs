@@ -170,6 +170,35 @@ mod tests {
         assert_eq!(text_steps("hello\n", false, true)[2].delay_ms, 60);
     }
     #[test]
+    fn interactive_text_keeps_slash_completion_open_until_a_key_is_sent() {
+        assert_eq!(
+            text_steps("/sta", true, true),
+            vec![InputStep {
+                bytes: b"/sta".to_vec(),
+                delay_ms: 0,
+            }]
+        );
+        let keys = |key: &str| {
+            key_steps(
+                &[RemoteKey {
+                    key: key.into(),
+                    modifiers: None,
+                }],
+                true,
+            )
+        };
+        assert_eq!(keys("down")[0].bytes, b"\x1bOB");
+        assert_eq!(keys("escape")[0].bytes, b"\x1b");
+        assert_eq!(
+            keys("enter"),
+            vec![InputStep {
+                bytes: b"\r".to_vec(),
+                delay_ms: 0,
+            }]
+        );
+    }
+
+    #[test]
     fn codex_answer_waits_to_validate_after_paste() {
         let steps = codex_answer_steps("Leave it");
         assert_eq!(steps.len(), 3);

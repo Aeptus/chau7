@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Open slash-command suggestions on iPhone with Type Text, then use terminal shortcuts to navigate, confirm, or cancel.
+
 - Keep iPhone decision cards visible while replies are pending. Show when the Mac confirms an approval and offer Check Again when confirmation is missing.
 
 - Submit Codex replies made on iPhone after the selected answer reaches its editor.
