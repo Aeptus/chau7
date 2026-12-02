@@ -866,8 +866,20 @@ impl Render for TerminalView {
         };
         let mut inputs = inputs;
         inputs.local_echo = self.local_echo_cells();
+        let remote_grid_size = session.read(cx).remote_grid_size();
+        let cell_width = metrics.cell_width;
+        let line_height = metrics.line_height;
+        let surface_dimensions = move |width: Pixels, height: Pixels| {
+            chau7_next_core::session_restore::lifecycle::surface_dimensions(
+                f32::from(width - gutter),
+                f32::from(height),
+                f32::from(cell_width),
+                f32::from(line_height),
+            )
+        };
+        let desktop_session = session.clone();
 
-        div()
+        let terminal = div()
             .id("terminal")
             .relative()
             .key_context("Terminal")
@@ -893,14 +905,11 @@ impl Render for TerminalView {
                         move |bounds, _window, cx| {
                             // Resize the PTY to fit, then snapshot.
                             let dimensions =
-                                chau7_next_core::session_restore::lifecycle::surface_dimensions(
-                                    f32::from(bounds.size.width - gutter),
-                                    f32::from(bounds.size.height),
-                                    f32::from(metrics.cell_width),
-                                    f32::from(metrics.line_height),
-                                );
+                                surface_dimensions(bounds.size.width, bounds.size.height);
                             session.update(cx, |s, _| {
-                                if let Some((cols, rows)) = dimensions {
+                                if let Some((cols, rows)) = dimensions
+                                    && remote_grid_size.is_none()
+                                {
                                     s.resize(cols, rows);
                                 }
                                 // A tab that was hidden kept only its grid shape.
@@ -975,7 +984,58 @@ impl Render for TerminalView {
                 .size_full(),
             )
             .children(restore_notice)
-            .children(guard_overlay)
+            .children(guard_overlay);
+
+        let Some((cols, rows)) = remote_grid_size else {
+            return terminal.into_any_element();
+        };
+
+        let padding_x = px(insets.left + insets.right);
+        let padding_y = px(insets.top + insets.bottom);
+        let chrome = crate::theme::Chrome::get(cx);
+        div()
+            .relative()
+            .size_full()
+            .flex()
+            .overflow_hidden()
+            .bg(chrome.panel_bg)
+            // Measure the full desktop pane separately from its temporary grid.
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        if let Some((cols, rows)) = surface_dimensions(
+                            bounds.size.width - padding_x,
+                            bounds.size.height - padding_y,
+                        ) {
+                            desktop_session.update(cx, |session, _| session.resize(cols, rows));
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .child(
+                terminal
+                    .flex_none()
+                    .w(cell_width * f32::from(cols) + padding_x + gutter)
+                    .h(line_height * f32::from(rows) + padding_y)
+                    .max_w_full()
+                    .max_h_full()
+                    .overflow_hidden(),
+            )
+            .child(
+                div().flex_1().min_w_0().overflow_hidden().child(
+                    div()
+                        .px_3()
+                        .py_2()
+                        .text_xs()
+                        .text_color(chrome.text_muted)
+                        .truncate()
+                        .child(format!("Viewing on iPhone · {cols} × {rows}")),
+                ),
+            )
+            .into_any_element()
     }
 }
 
