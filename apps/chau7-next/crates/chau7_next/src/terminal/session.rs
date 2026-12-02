@@ -382,6 +382,8 @@ pub struct TerminalSession {
     /// history, AI shell events or last command).
     restore_line_pending: bool,
     shell_name: Option<String>,
+    desktop_grid_size: (u16, u16),
+    remote_grid_size: Option<(u16, u16)>,
     pending_resize: Option<(u16, u16)>,
     /// Shell events, dev server and AI log (Monitoring).
     monitor: SessionMonitor,
@@ -889,6 +891,8 @@ impl TerminalSession {
             prefill_retries: 0,
             prefill_scheduled: false,
             echo_fd,
+            desktop_grid_size: (grid.cols, grid.rows),
+            remote_grid_size: None,
             grid,
             grid_stale: false,
             pacing_hold: Duration::ZERO,
@@ -2453,9 +2457,25 @@ impl TerminalSession {
     }
 
     pub fn resize(&mut self, cols: u16, rows: u16) {
-        let cols = cols.max(2);
-        let rows = rows.max(1);
-        if self.grid.cols == cols && self.grid.rows == rows && self.pending_resize.is_none() {
+        // Keep tracking the Mac's layout while the phone owns PTY geometry.
+        self.desktop_grid_size = (cols.max(2), rows.max(1));
+        if self.remote_grid_size.is_none() {
+            self.resize_pty(self.desktop_grid_size);
+        }
+    }
+
+    pub(crate) fn set_remote_viewport(&mut self, dimensions: Option<(u16, u16)>) {
+        if self.remote_grid_size == dimensions {
+            return;
+        }
+        self.remote_grid_size = dimensions;
+        self.resize_pty(dimensions.unwrap_or(self.desktop_grid_size));
+    }
+
+    fn resize_pty(&mut self, (cols, rows): (u16, u16)) {
+        if (self.grid.cols == cols && self.grid.rows == rows && self.pending_resize.is_none())
+            || self.pending_resize == Some((cols, rows))
+        {
             return;
         }
         self.pending_resize = Some((cols, rows));

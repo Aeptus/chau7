@@ -147,6 +147,7 @@ public enum RemoteFrameType: UInt8, CaseIterable, Sendable {
     /// emulator to the width the terminal actually draws at. A rendering
     /// concern, deliberately not carried on the tab inventory.
     case terminalSize = 0x28
+    case terminalViewport = 0x29
     case approvalRequest = 0x50
     case approvalResponse = 0x51
     case notificationEvent = 0x52

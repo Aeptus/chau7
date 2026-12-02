@@ -85,24 +85,12 @@ enum RemoteTerminalViewportGeometry {
         )
     }
 
-    /// Fit a cursor-positioned host grid to the phone without breaking rows.
-    static func alternateScreenLayout(
-        cols: Int,
-        rows: Int,
-        cell: CGSize,
-        viewport: CGSize,
-        fitWidth: Bool = true
-    ) -> (scale: CGFloat, contentSize: CGSize)? {
-        guard cols > 0, rows > 0, cell.width >= 1, cell.height >= 1 else { return nil }
-        guard viewport.width > 0, viewport.height > 0 else { return nil }
-        let gridWidth = CGFloat(cols) * cell.width
-        let scale = fitWidth ? min(1, viewport.width / gridWidth) : 1
-        return (
-            scale,
-            CGSize(
-                width: fitWidth ? viewport.width : max(viewport.width, gridWidth),
-                height: max(viewport.height, CGFloat(rows) * cell.height * scale)
-            )
+    /// The live grid uses the configured cell size. A larger legacy grid
+    /// keeps its coordinates and can be panned at the same readable size.
+    static func alternateScreenContentSize(cols: Int, rows: Int, cell: CGSize, viewport: CGSize) -> CGSize {
+        CGSize(
+            width: max(viewport.width, CGFloat(cols) * cell.width),
+            height: max(viewport.height, CGFloat(rows) * cell.height)
         )
     }
 }

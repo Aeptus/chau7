@@ -67,4 +67,6 @@ Use **Send** to submit a local draft normally. The software keyboard’s Return 
 
 - Normal output reaches the complete source scrollback even when each Mac row wraps into several phone-width rows.
 - Dragging, bounce, and deceleration remain controlled by UIKit while renderer frames arrive. Scroll destinations coalesce to the latest request per display refresh and are discarded on tab switch or reset.
-- Rich rendering draws only rows intersecting the visible dirty region. Alternate-screen applications keep their source layout and pan horizontally/vertically on a viewport-sized canvas.
+- With current Mac and iPhone builds, the terminal program receives the iPhone's available columns and rows while the terminal is visible. Rotation, the keyboard, and Text Size change the measured viewport. Opening another tab leaves Mac focus where it was and restores the previous terminal's Mac dimensions.
+- The program has one live terminal size, which the Mac also displays while the phone is viewing it. Backgrounding or leaving the phone terminal restores the Mac size. A lost connection also releases the size after a short timeout. Viewer sharing keeps the Mac layout and selection.
+- Alternate-screen grids always use the selected text size. If a Mac is too old to accept the phone viewport or a grid is larger than the view, pan to reach the remaining cells. Normal terminal output wraps to the phone width.

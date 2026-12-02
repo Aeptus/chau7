@@ -204,7 +204,8 @@ Type codes (`u8`). The Swift enum `RemoteFrameType`
 - `0x25 CHECKPOINT_REQUEST` (encrypted, empty payload — asks macOS for a fresh active-tab snapshot)
 - `0x26 INTERACTIVE_PROMPT_RESPONSE` (encrypted, JSON — validated prompt/pane action)
 - `0x27 PANE_INPUT` (encrypted, JSON — direct text or semantic keys for an explicit pane)
-- `0x28 TERMINAL_SIZE` (encrypted, JSON — a tab's live PTY dimensions `{cols, rows}` plus optional `alternate_screen_active`; sent when either changes and on snapshot/reconnect. Replay clients use the host grid for alternate-screen TUIs and keep their existing reflow for ordinary output. The Mac's view is unaffected.)
+- `0x28 TERMINAL_SIZE` (encrypted, Mac to phone, JSON) — actual PTY dimensions `{cols, rows}` and optional `alternate_screen_active`, on change and on snapshot/reconnect.
+- `0x29 TERMINAL_VIEWPORT` (encrypted, phone to Mac, JSON) — a visible foreground terminal's requested `{cols, rows}`, scoped to a nonzero tab in the frame header. The `terminal_viewport` capability advertises support. Bounds are 20–240 columns and 4–160 rows. Renewals update a 40-second lease without reapplying unchanged dimensions. The lease changes the program's live PTY size and selects its stream without focusing the Mac tab. Send an empty payload with tab zero to release. Backgrounding, expiry, a session change, disconnect or viewer sharing also release it.
 - `0x30 PING` (encrypted, JSON)
 - `0x31 PONG` (encrypted, JSON)
 - `0x40 PAIRING_INFO` (local IPC, JSON)

@@ -91,7 +91,7 @@ fn pump(
             match &event {
                 IpcEvent::Connected => host.on_connected(env, &mut sink),
                 IpcEvent::Frame(frame) => host.handle_frame(frame.clone(), env, &mut sink),
-                IpcEvent::Disconnected => host.on_disconnected(),
+                IpcEvent::Disconnected => host.on_disconnected(env),
             }
             seen.push(event);
         }

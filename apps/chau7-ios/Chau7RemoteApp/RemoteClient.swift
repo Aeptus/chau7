@@ -88,6 +88,7 @@ final class RemoteClient {
     /// Features the connected Mac advertised in its tab list. Empty against
     /// older Macs — senders must fall back (e.g. escape text over .input).
     private(set) var macCapabilities: Set<String> = []
+    @ObservationIgnored private var hasLiveMacInventory = false
 
     // MARK: - Pairing (persisted in Keychain)
 
@@ -212,6 +213,8 @@ final class RemoteClient {
     /// The tab for which this transport session has explicitly requested a
     /// live stream. Reset on disconnect so every new session re-subscribes.
     private var remoteSubscribedTabID: UInt32?
+    private var terminalViewport: RemoteTerminalViewport?
+    private var terminalViewportTask: Task<Void, Never>?
     /// Diagnostic correlation for proving that admitted OUTPUT frames target
     /// the same tab the phone is actually presenting.
     private var lastReceivedOutputTabID: UInt32?
@@ -725,6 +728,7 @@ final class RemoteClient {
         // The next session may be a different (older) Mac: never carry a
         // capability advertisement across connections.
         macCapabilities = []
+        hasLiveMacInventory = false
         interruptPromptReply()
         outputText = ""
         strippedOutputText = ""
@@ -853,8 +857,52 @@ final class RemoteClient {
         }
         DiagnosticsLog.shared.debug(.input, "Key input forwarded to relay", [
             "tab_id": String(tabID),
-            "keys": String(keys.count)
+            "keys": String(keys.count),
         ])
+        return true
+    }
+
+    func setTerminalViewport(cols: Int, rows: Int) {
+        terminalRenderer.setViewport(cols: cols, rows: rows)
+        let viewport = RemoteTerminalViewport(cols: cols, rows: rows)
+        guard terminalViewport != viewport else { return }
+        terminalViewport = viewport
+        terminalViewportTask?.cancel()
+        terminalViewportTask = Task { [weak self] in
+            // Rotation and keyboard animations report several sizes. Let the
+            // layout settle before asking the terminal program to redraw.
+            try? await Task.sleep(for: .milliseconds(200))
+            while !Task.isCancelled {
+                guard let self else { return }
+                self.sendTerminalViewportIfPossible()
+                try? await Task.sleep(for: .seconds(12))
+            }
+        }
+    }
+
+    func clearTerminalViewport() {
+        terminalViewportTask?.cancel()
+        terminalViewportTask = nil
+        terminalViewport = nil
+        if usesTerminalViewport {
+            remoteSubscribedTabID = nil
+            sendEncrypted(type: .terminalViewport, tabID: 0, payload: Data())
+        }
+    }
+
+    private var usesTerminalViewport: Bool {
+        desiredTerminalPresentation == .replay
+            && macCapabilities.contains(RemoteTabListPayload.terminalViewportCapability)
+    }
+
+    @discardableResult
+    private func sendTerminalViewportIfPossible() -> Bool {
+        guard hasLiveMacInventory, usesTerminalViewport, isConnected, currentAppState == .foreground,
+              desiredStreamMode == .full, activeTabID != 0, let terminalViewport,
+              let data = try? RemoteJSON.encoder.encode(terminalViewport),
+              sendEncrypted(type: .terminalViewport, tabID: activeTabID, payload: data)
+        else { return false }
+        remoteSubscribedTabID = activeTabID
         return true
     }
 
@@ -1608,12 +1656,15 @@ private func handlePairAccept(_ data: Data) {
 
     private func handleTabList(_ data: Data) {
         guard let msg: TabListPayload = decodePayload(data, as: TabListPayload.self, context: "handleTabList") else { return }
+        hasLiveMacInventory = true
         applyTabListPayload(msg, source: "live")
         flushPendingURLActions()
     }
 
     private func handleCachedTabList(_ data: Data) {
-        guard let msg: TabListPayload = decodePayload(data, as: TabListPayload.self, context: "handleCachedTabList") else { return }
+        guard !hasLiveMacInventory,
+              let msg: TabListPayload = decodePayload(data, as: TabListPayload.self, context: "handleCachedTabList")
+        else { return }
         applyTabListPayload(msg, source: "cached")
     }
 
@@ -1644,6 +1695,7 @@ private func handlePairAccept(_ data: Data) {
         let nextCapabilities = Set(msg.capabilities ?? [])
         if macCapabilities != nextCapabilities {
             macCapabilities = nextCapabilities
+            remoteSubscribedTabID = nil
         }
         if activeTabChanged {
             activeTabID = nextActiveTabID
@@ -2950,7 +3002,12 @@ private func handlePairAccept(_ data: Data) {
 
     @discardableResult
     private func requestActiveTabRefreshIfPossible() -> Bool {
-        guard crypto != nil, isConnected, activeTabID != 0 else { return false }
+        // Cached capabilities may predate a Mac upgrade. Wait for live
+        // inventory before falling back to the legacy focus-changing request.
+        guard hasLiveMacInventory, crypto != nil, isConnected, activeTabID != 0 else { return false }
+        if usesTerminalViewport {
+            return sendTerminalViewportIfPossible()
+        }
         guard let payload = try? RemoteJSON.encoder.encode(TabSwitchPayload(tabID: activeTabID)) else {
             return false
         }

@@ -246,7 +246,7 @@ pub fn init(cx: &mut App) {
     .detach();
     // The agent stops with the app (`applicationWillTerminate`).
     cx.on_app_quit(move |cx| {
-        entity.update(cx, |rc, _| rc.shutdown());
+        entity.update(cx, |rc, cx| rc.shutdown(cx));
         async {}
     })
     .detach();
@@ -412,6 +412,8 @@ pub fn update_viewer(cx: &mut App, change: impl FnOnce(&mut RemoteViewerMode)) {
         // Tell the agent: share code, decisions, ended viewings (RMT-027).
         let frames = viewer_protocol::sync_frames(&before, &rc.viewer);
         if !frames.is_empty() {
+            // Reset the stream to the Mac before the agent approves any viewers.
+            rc.with_host(cx, |_, _, _| ());
             rc.send_viewer_frames(frames);
         }
         cx.refresh_windows();
@@ -522,8 +524,12 @@ impl RemoteControl {
                 self.approval_resolver.as_ref(),
             );
             let mut sink = IpcSink(self.ipc.as_ref());
-            self.host
-                .set_viewers_watching(self.viewer.should_broadcast());
+            self.host.set_viewer_state(
+                self.viewer.is_sharing,
+                self.viewer.should_broadcast(),
+                &mut env,
+                &mut sink,
+            );
             let result = f(&mut self.host, &mut env, &mut sink);
             let scope = self.host.grid_capture_scope(&mut env, 0);
             let context = GridContext {
@@ -594,8 +600,10 @@ impl RemoteControl {
                     self.with_host(cx, |host, env, sink| host.handle_frame(frame, env, sink));
                 }
                 IpcEvent::Disconnected => {
+                    self.with_host(cx, |host, env, _| {
+                        host.on_disconnected(env);
+                    });
                     self.invalidate_grid();
-                    self.host.on_disconnected();
                 }
             }
         }
@@ -754,7 +762,7 @@ impl RemoteControl {
         self.applied = Some(wanted.clone());
         match (applied.0, wanted.0) {
             (false, true) => self.start_agent(cx),
-            (true, false) => self.stop_agent(),
+            (true, false) => self.stop_agent(cx),
             // The relay URL changed: a running agent restarts.
             (true, true) => self.restart_agent_if_running(cx),
             (false, false) => {}
@@ -862,7 +870,10 @@ impl RemoteControl {
         self.grid_worker.invalidate();
     }
 
-    fn stop_agent(&mut self) {
+    fn stop_agent(&mut self, cx: &mut Context<Self>) {
+        self.with_host(cx, |host, env, _| {
+            host.on_disconnected(env);
+        });
         self.invalidate_grid();
         self.grid_worker.stop();
         self.start_generation = self.start_generation.wrapping_add(1);
@@ -880,22 +891,19 @@ impl RemoteControl {
         if let Some(mut ipc) = self.ipc.take() {
             ipc.stop();
         }
-        if self.host.ipc_connected {
-            self.host.on_disconnected();
-        }
     }
 
     fn restart_agent_if_running(&mut self, cx: &mut Context<Self>) {
         if !self.applied.as_ref().is_some_and(|(enabled, _)| *enabled) {
             return;
         }
-        self.stop_agent();
+        self.stop_agent(cx);
         self.start_agent(cx);
     }
 
-    fn shutdown(&mut self) {
+    fn shutdown(&mut self, cx: &mut Context<Self>) {
         self.shutting_down = true;
-        self.stop_agent();
+        self.stop_agent(cx);
     }
 
     fn refresh_devices(&mut self, cx: &mut Context<Self>) {
@@ -1153,7 +1161,7 @@ mod startup_tests {
             let entity = handle(cx).unwrap();
             // No process is started here: the supervision state is driven as
             // the timer drives it when the agent's exit is observed.
-            entity.update(cx, |rc, _| {
+            entity.update(cx, |rc, cx| {
                 rc.applied = Some((true, "wss://relay.test/connect".into()));
                 let start = Instant::now();
                 assert!(!rc.take_due_restart(start + Duration::from_secs(3600)));
@@ -1194,7 +1202,7 @@ mod startup_tests {
                 );
 
                 // Turned off by the user: stopped, and nothing restarts it.
-                rc.stop_agent();
+                rc.stop_agent(cx);
                 assert!(rc.restart_at.is_none() && rc.restart_failures == 0);
                 assert_eq!(rc.status().agent, AgentState::Stopped);
                 assert_eq!(rc.status().last_exit, None);
@@ -1208,7 +1216,7 @@ mod startup_tests {
 
                 // Quitting: no restart either.
                 rc.applied = Some((true, "wss://relay.test/connect".into()));
-                rc.shutdown();
+                rc.shutdown(cx);
                 rc.agent_exited(AgentExit::Code(1));
                 assert!(rc.restart_at.is_none());
             });

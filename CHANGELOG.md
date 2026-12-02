@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Size live terminal programs to the iPhone's viewport so they redraw at a readable text size. Keep iPhone tab selection and live output independent of Mac focus. Restore the Mac's terminal size when the phone leaves. Older Mac hosts support panning at the configured text size.
+
 - Open slash-command suggestions on iPhone with Type Text, then use terminal shortcuts to navigate, confirm, or cancel.
 
 - Keep iPhone decision cards visible while replies are pending. Show when the Mac confirms an approval and offer Check Again when confirmation is missing.

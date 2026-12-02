@@ -149,6 +149,7 @@ pub enum RemoteFrameType {
     InteractivePromptResponse = 0x26,
     PaneInput = 0x27,
     TerminalSize = 0x28,
+    TerminalViewport = 0x29,
     ApprovalRequest = 0x50,
     ApprovalResponse = 0x51,
     ApprovalResult = 0x53,
@@ -166,7 +167,7 @@ pub enum RemoteFrameType {
 
 impl RemoteFrameType {
     /// Every case, in Swift declaration order.
-    pub const ALL: [RemoteFrameType; 36] = [
+    pub const ALL: [RemoteFrameType; 37] = [
         Self::Hello,
         Self::PairRequest,
         Self::PairAccept,
@@ -192,6 +193,7 @@ impl RemoteFrameType {
         Self::InteractivePromptResponse,
         Self::PaneInput,
         Self::TerminalSize,
+        Self::TerminalViewport,
         Self::ApprovalRequest,
         Self::ApprovalResponse,
         Self::ApprovalResult,
@@ -369,6 +371,7 @@ mod tests {
             (RemoteFrameType::Input, 0x21),
             (RemoteFrameType::Snapshot, 0x22),
             (RemoteFrameType::TerminalGridSnapshot, 0x23),
+            (RemoteFrameType::TerminalViewport, 0x29),
             (RemoteFrameType::Ping, 0x30),
             (RemoteFrameType::Pong, 0x31),
             (RemoteFrameType::PairingInfo, 0x40),
