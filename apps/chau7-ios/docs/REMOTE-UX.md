@@ -10,14 +10,14 @@ The transport and payload contract live in
 - Live terminal output streaming
 - Simple input with a Send button
 - Tap-to-send by default, with a setting to require hold-to-send
-- Send appends newline by default
+- Send presses Return by default
+- Terminal shortcuts for typing text and operating TUI menus
 - Accountless pairing by scanning the Mac's QR code
 - Live Activity / Dynamic Island status for the most relevant remote AI task
 - Support for multiple Macs in the iOS app
 
 ## Non-Goals (v1)
 
-- Full TUI control with arrow / ctrl / esc toolbars
 - File transfer
 - Clipboard sync
 - Multi-user collaboration
@@ -53,6 +53,15 @@ The transport and payload contract live in
 - Refreshes update changed row metadata without returning to the top or re-centering a user who is browsing. Mac focus and input-pane metadata do not invalidate the picker presentation.
 - Tapping the already-open session closes the picker without resubscribing to its terminal stream.
 - Automatic reconnects keep the last inventory visible, with switching disabled until synchronization completes. An authoritative empty inventory, explicit disconnect, or pairing change clears stale sessions.
+
+## Slash commands and terminal menus
+
+1. Open a terminal running an interactive app such as Codex. Tap the Command (⌘) button to show the terminal shortcuts.
+2. Enter `/sta` in the composer, then tap **Type Text**. This sends a single line of text without pressing Return. Hold the button if Hold to Send is enabled.
+3. In Codex, the completions include `/status` and `/statusline`. Use the shortcut arrows to highlight `/status`, then use the shortcut **Return** to open it. Use **Esc** when the terminal app offers cancellation. **Tab** and **Backspace** go directly to the running terminal app.
+4. To check a follow-up menu, type `/model` the same way, then press the shortcut **Return** to open the picker. Move the highlight and press **Esc** to close the picker.
+
+Use **Send** to submit a local draft normally. The software keyboard’s Return also submits when Hold to Send is off.
 
 ## Terminal scrolling
 

@@ -105,7 +105,7 @@ struct TerminalView: View {
                 )
                 _ = startInputSubmission(
                     pendingProtectedSend.text,
-                    appendNewline: true,
+                    appendNewline: pendingProtectedSend.appendNewline,
                     to: stillValidTab.tabID,
                     trigger: "protected_approval"
                 )
@@ -506,30 +506,25 @@ struct TerminalView: View {
         showKeyboardBar || (client.activeTabNeedsMenuKeys && !autoKeysDismissed)
     }
 
-    /// Horizontally scrolling row of terminal control keys, shown as one
-    /// in-flow row above the input bar. The `maxWidth: .infinity` lets the
-    /// ScrollView span the
-    /// full width when hosted inside `ToolbarItemGroup(placement: .keyboard)`,
-    /// which otherwise collapses it to its intrinsic (content) width.
+    /// Terminal keys stay above the composer while the iOS keyboard is open.
     private var controlKeyRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 0) {
-                TermKey("esc", labelText: "Escape", send: "\u{1B}", semantic: .init(key: "escape"), client: client)
-                // Bare CR with no body takes the Mac's `.enterKey` submit path
-                // with zero delay — it behaves like a real Enter keypress, which
-                // is what TUI selection menus need to confirm a highlighted row.
+                typeTextButton
+                Divider().frame(height: 24).padding(.horizontal, 4)
+                TermKey("\u{2191}", labelText: "Up arrow", send: "\u{1B}[A", semantic: .init(key: "up"), client: client)
+                TermKey("\u{2193}", labelText: "Down arrow", send: "\u{1B}[B", semantic: .init(key: "down"), client: client)
                 TermKey("\u{23CE}", labelText: "Return", send: "\r", semantic: .init(key: "enter"), client: client)
+                TermKey("esc", labelText: "Escape", send: "\u{1B}", semantic: .init(key: "escape"), client: client)
                 TermKey("tab", labelText: "Tab", send: "\t", semantic: .init(key: "tab"), client: client)
+                TermKey("\u{232B}", labelText: "Backspace", send: "\u{7F}", semantic: .init(key: "backspace"), client: client)
+                TermKey("\u{2190}", labelText: "Left arrow", send: "\u{1B}[D", semantic: .init(key: "left"), client: client)
+                TermKey("\u{2192}", labelText: "Right arrow", send: "\u{1B}[C", semantic: .init(key: "right"), client: client)
                 TermKey("\u{21E7}\u{21E5}", labelText: "Shift Tab", send: "\u{1B}[Z", semantic: .init(key: "tab", modifiers: ["shift"]), client: client)
                 TermKey("^C", labelText: "Control C", send: "\u{03}", semantic: .init(key: "c", modifiers: ["control"]), client: client)
                 TermKey("^D", labelText: "Control D", send: "\u{04}", semantic: .init(key: "d", modifiers: ["control"]), client: client)
                 TermKey("^Z", labelText: "Control Z", send: "\u{1A}", semantic: .init(key: "z", modifiers: ["control"]), client: client)
                 TermKey("^L", labelText: "Control L", send: "\u{0C}", semantic: .init(key: "l", modifiers: ["control"]), client: client)
-                Divider().frame(height: 24).padding(.horizontal, 4)
-                TermKey("\u{2191}", labelText: "Up arrow", send: "\u{1B}[A", semantic: .init(key: "up"), client: client)
-                TermKey("\u{2193}", labelText: "Down arrow", send: "\u{1B}[B", semantic: .init(key: "down"), client: client)
-                TermKey("\u{2190}", labelText: "Left arrow", send: "\u{1B}[D", semantic: .init(key: "left"), client: client)
-                TermKey("\u{2192}", labelText: "Right arrow", send: "\u{1B}[C", semantic: .init(key: "right"), client: client)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
@@ -628,11 +623,39 @@ struct TerminalView: View {
         }
     }
 
+    private var canSendDraft: Bool {
+        !inputText.isEmpty && client.canSendInput && !inputSubmission.isPending
+            && !inputSubmission.requiresRetryAcknowledgement
+    }
+
+    @ViewBuilder
+    private var typeTextButton: some View {
+        let isEnabled = canSendDraft && RemoteComposerInputPolicy.canTypeWithoutReturn(inputText)
+        if holdToSend {
+            HoldToSendButton(isEnabled: isEnabled, title: "Type Text") {
+                submitInput(trigger: "type_text_button", appendReturn: false)
+            }
+            .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.5), trigger: sendCount)
+        } else {
+            Button {
+                submitInput(trigger: "type_text_button", appendReturn: false)
+            } label: {
+                Text("Type Text")
+                    .font(.subheadline)
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.bordered)
+            .disabled(!isEnabled)
+            .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.5), trigger: sendCount)
+            .accessibilityHint("Type the draft in the terminal without pressing Return.")
+        }
+    }
+
     @ViewBuilder
     private var sendButton: some View {
         if holdToSend {
-            HoldToSendButton(isEnabled: !inputText.isEmpty && client.canSendInput
-                             && !inputSubmission.isPending && !inputSubmission.requiresRetryAcknowledgement) {
+            HoldToSendButton(isEnabled: canSendDraft) {
                 submitInput()
             }
             .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.5), trigger: sendCount)
@@ -643,8 +666,7 @@ struct TerminalView: View {
                     .frame(width: 44, height: 44)
             }
             .sensoryFeedback(.impact(flexibility: .solid, intensity: 0.5), trigger: sendCount)
-            .disabled(inputText.isEmpty || !client.canSendInput || inputSubmission.isPending
-                      || inputSubmission.requiresRetryAcknowledgement)
+            .disabled(!canSendDraft)
             .accessibilityLabel("Send")
         }
     }
@@ -666,10 +688,9 @@ struct TerminalView: View {
         }
     }
 
-    private func submitInput(trigger: String = "send_button") {
+    private func submitInput(trigger: String = "send_button", appendReturn: Bool = true) {
         let text = inputText
-        guard !text.isEmpty, !inputSubmission.isPending,
-              !inputSubmission.requiresRetryAcknowledgement else { return }
+        guard canSendDraft, appendReturn || RemoteComposerInputPolicy.canTypeWithoutReturn(text) else { return }
 
         DiagnosticsLog.shared.info(.input, "Submit requested", [
             "trigger": trigger,
@@ -685,7 +706,8 @@ struct TerminalView: View {
                 text: text,
                 flaggedAction: flaggedAction,
                 message: "\(flaggedAction) requires a second approval before it is forwarded to your Mac.",
-                tabID: client.activeTabID
+                tabID: client.activeTabID,
+                appendNewline: appendReturn
             )
             return
         }
@@ -693,7 +715,7 @@ struct TerminalView: View {
         // A digit answering an on-screen selection menu acts on the keypress
         // itself; the terminator would arrive as a separate delayed Enter and
         // land on whatever the TUI renders next. Drop it for those sends.
-        let suppressTerminator = RemoteMenuKeyHeuristics.shouldSuppressSubmitTerminator(
+        let suppressTerminator = appendReturn && RemoteMenuKeyHeuristics.shouldSuppressSubmitTerminator(
             text: text,
             hasPendingPromptForActiveTab: client.pendingInteractivePrompts
                 .contains { $0.tabID == client.activeTabID }
@@ -705,13 +727,9 @@ struct TerminalView: View {
             ])
         }
 
-        // Send always submits. The old "Append Newline" toggle could silently
-        // turn every send into an inert text drop (body lands in the
-        // composer, nothing executes) — a footgun, not a feature. The only
-        // terminator suppression left is the deliberate menu-digit case.
         guard startInputSubmission(
             text,
-            appendNewline: !suppressTerminator,
+            appendNewline: appendReturn && !suppressTerminator,
             trigger: trigger
         ) else {
             DiagnosticsLog.shared.error(.input, "Submit blocked", [
@@ -908,25 +926,32 @@ private struct UnpairedTerminalView: View {
 /// users understand they must keep holding, and fires once the threshold is met.
 struct HoldToSendButton: View {
     let isEnabled: Bool
+    var title: String?
     let onFire: () -> Void
 
     @State private var progress: CGFloat = 0
     private let duration = 0.4
 
     var body: some View {
-        ZStack {
-            Circle()
-                .stroke(Color.secondary.opacity(0.25), lineWidth: 3)
-            Circle()
-                .trim(from: 0, to: progress)
-                .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-            Image(systemName: "hand.tap.fill")
-                .font(.title3)
-                .foregroundStyle(isEnabled ? Color.accentColor : Color.secondary)
+        HStack(spacing: 6) {
+            ZStack {
+                Circle()
+                    .stroke(Color.secondary.opacity(0.25), lineWidth: 3)
+                Circle()
+                    .trim(from: 0, to: progress)
+                    .stroke(Color.accentColor, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Image(systemName: "hand.tap.fill")
+                    .font(.title3)
+                    .foregroundStyle(isEnabled ? Color.accentColor : Color.secondary)
+            }
+            .frame(width: 44, height: 44)
+            if let title {
+                Text(title)
+                    .font(.subheadline)
+            }
         }
-        .frame(width: 44, height: 44)
-        .contentShape(Circle())
+        .contentShape(Rectangle())
         .opacity(isEnabled ? 1 : 0.5)
         .onLongPressGesture(minimumDuration: duration) {
             guard isEnabled else { return }
@@ -945,8 +970,11 @@ struct HoldToSendButton: View {
         .onChange(of: isEnabled) { _, newValue in
             if !newValue { progress = 0 }
         }
-        .accessibilityLabel("Hold to send")
-        .accessibilityHint("Touch and hold to send. With VoiceOver, double-tap to send.")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title ?? "Hold to send")
+        .accessibilityHint(title == nil
+            ? "Touch and hold to send. With VoiceOver, double-tap to send."
+            : "Touch and hold to type without pressing Return. With VoiceOver, double-tap to type.")
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(isEnabled ? "" : "Unavailable")
         .accessibilityAction { if isEnabled { onFire() } }
@@ -1027,6 +1055,7 @@ private struct ProtectedRemoteSend: Identifiable {
     /// `killall …` to a shell the user never looked at, so the tab is pinned
     /// when the prompt is raised and re-validated before sending.
     let tabID: UInt32
+    let appendNewline: Bool
 }
 
 // MARK: - Connection Status Symbol

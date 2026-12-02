@@ -19,6 +19,21 @@ final class RemoteComposerInputPolicyTests: XCTestCase {
         }
     }
 
+    func testTypeWithoutReturnAcceptsSlashCommandPrefixesAndUnicode() {
+        for text in ["/", "/sta", "/review changes", " 世界 👩‍💻 "] {
+            XCTAssertTrue(RemoteComposerInputPolicy.canTypeWithoutReturn(text))
+        }
+    }
+
+    func testTypeWithoutReturnRejectsControlsAndTextBeyondHostLimit() {
+        for text in ["", "/status\r", "first\nsecond", "first\u{2028}second", "a\tb", "\u{1B}[A", "\u{7F}"] {
+            XCTAssertFalse(RemoteComposerInputPolicy.canTypeWithoutReturn(text))
+        }
+        let maxLength = String(repeating: "é", count: 8192)
+        XCTAssertTrue(RemoteComposerInputPolicy.canTypeWithoutReturn(maxLength))
+        XCTAssertFalse(RemoteComposerInputPolicy.canTypeWithoutReturn(maxLength + "a"))
+    }
+
     func testFocusChangeMakesTheTextViewMatchTheRequest() {
         XCTAssertEqual(RemoteComposerInputPolicy.focusChange(requested: true, isFirstResponder: false), .takeKeyboard)
         XCTAssertEqual(RemoteComposerInputPolicy.focusChange(requested: false, isFirstResponder: true), .releaseKeyboard)
