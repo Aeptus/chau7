@@ -287,6 +287,75 @@ fn terminal_bounds(harness: &mut TestAppContext, fixture: &Fixture) -> gpui::Bou
         .unwrap()
 }
 
+#[gpui::test]
+fn iphone_viewport_constrains_the_rendered_pane_and_restores_its_latest_size(
+    harness: &mut TestAppContext,
+) {
+    let fixture = fixture(harness);
+    harness.update(|cx| {
+        let session = fixture.session.read(cx);
+        session.set_restore_selected(true);
+        session.mark_restore_surface(true);
+    });
+    let desktop = terminal_bounds(harness, &fixture);
+    let (cell_width, line_height, padding) = harness.update(|cx| {
+        let metrics = fixture.terminal.read(cx).metrics.as_ref().unwrap();
+        (
+            metrics.cell_width,
+            metrics.line_height,
+            Settings::get(cx).appearance.padding,
+        )
+    });
+    let set_viewport = |harness: &mut TestAppContext, dimensions| {
+        harness.update(|cx| {
+            fixture.session.update(cx, |session, cx| {
+                session.set_remote_viewport(dimensions);
+                cx.notify();
+            });
+        });
+    };
+    let grid_size = |harness: &TestAppContext| {
+        harness.update(|cx| {
+            let grid = &fixture.session.read(cx).grid;
+            (grid.cols, grid.rows)
+        })
+    };
+
+    set_viewport(harness, Some((32, 12)));
+    let phone = terminal_bounds(harness, &fixture);
+    assert_eq!(grid_size(harness), (32, 12));
+    assert_eq!(phone.origin, desktop.origin);
+    assert!(phone.size.width < desktop.size.width);
+    assert!(phone.size.height < desktop.size.height);
+    assert!((f32::from(phone.size.width - cell_width * 32.0)).abs() < 1.0);
+    assert!((f32::from(phone.size.height - line_height * 12.0)).abs() < 1.0);
+
+    // Opening another side panel changes the pane available to the desktop.
+    harness.update(|cx| {
+        fixture.root.update(cx, |root, cx| {
+            root.show_side_panel = true;
+            cx.notify();
+        });
+    });
+    assert_eq!(terminal_bounds(harness, &fixture), phone);
+    assert_eq!(grid_size(harness), (32, 12));
+
+    set_viewport(harness, None);
+    let expected = chau7_next_core::session_restore::lifecycle::surface_dimensions(
+        560.0 - 2.0 * padding,
+        f32::from(desktop.size.height),
+        f32::from(cell_width),
+        f32::from(line_height),
+    )
+    .unwrap();
+    // The full desktop geometry must already be known before the next paint.
+    assert_eq!(grid_size(harness), expected);
+    let restored = terminal_bounds(harness, &fixture);
+    assert!(restored.size.width > phone.size.width);
+    assert_eq!(restored.size.height, desktop.size.height);
+    close_fixture(harness, fixture);
+}
+
 fn visible_row(harness: &TestAppContext, fixture: &Fixture, label: &str) -> usize {
     harness.update(|cx| {
         let session = fixture.session.read(cx);

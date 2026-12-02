@@ -2464,6 +2464,10 @@ impl TerminalSession {
         }
     }
 
+    pub(super) fn remote_grid_size(&self) -> Option<(u16, u16)> {
+        self.remote_grid_size
+    }
+
     pub(crate) fn set_remote_viewport(&mut self, dimensions: Option<(u16, u16)>) {
         if self.remote_grid_size == dimensions {
             return;
