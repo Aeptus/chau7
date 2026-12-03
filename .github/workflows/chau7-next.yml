@@ -35,6 +35,10 @@ on:
         description: SemVer for the optional local production candidate.
         type: string
         default: '0.6.0'
+      ios_device_revision:
+        description: Full source commit to build as an unsigned iPhone app for local development signing.
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -54,6 +58,7 @@ env:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.ios_device_revision == ''
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -261,3 +266,55 @@ jobs:
           msg = msg.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print(f"::error title=${{ matrix.name }} failure::{msg}")
           PY
+
+  ios-device-candidate:
+    name: Unsigned iPhone device build
+    if: github.event_name == 'workflow_dispatch' && inputs.ios_device_revision != ''
+    runs-on: macos-26
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ios_device_revision }}
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
+
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
+        with:
+          toolchain: 1.99.0
+          targets: aarch64-apple-ios
+
+      - name: Build unsigned iPhone app and record its source
+        env:
+          SOURCE_REVISION: ${{ inputs.ios_device_revision }}
+          CARGO_BUILD_JOBS: '2'
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_REVISION" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$SOURCE_REVISION" ]]
+          build_number="$(date -u +%Y%m%d%H%M)"
+          xcodebuild \
+            -project apps/chau7-ios/Chau7RemoteApp/Chau7RemoteApp.xcodeproj \
+            -scheme Chau7RemoteApp -configuration Debug -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/derived-device" -jobs 2 \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            "CURRENT_PROJECT_VERSION=$build_number" build
+          products="$RUNNER_TEMP/derived-device/Build/Products/Debug-iphoneos"
+          app="$products/Chau7RemoteApp.app"
+          for bundle in "$app" "$app/PlugIns/Chau7RemoteWidget.appex"; do
+            test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleVersion' "$bundle/Info.plist")" = "$build_number"
+          done
+          test -z "$(git status --porcelain)"
+          printf '%s\n%s\n' "$SOURCE_REVISION" "$build_number" > "$products/build-receipt.txt"
+          tar -C "$products" -czf "$RUNNER_TEMP/Chau7-iPhone-unsigned.tgz" Chau7RemoteApp.app build-receipt.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Chau7-iPhone-unsigned
+          path: ${{ runner.temp }}/Chau7-iPhone-unsigned.tgz
+          if-no-files-found: error
+          retention-days: 7
