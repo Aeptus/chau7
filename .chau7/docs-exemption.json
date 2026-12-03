@@ -1,6 +1,6 @@
 {
-  "reason": "The Codex reply regression test now compares borrowed slices to satisfy Clippy. The assertion and product behavior stay the same.",
+  "reason": "Match the private terminal paint cache ownership to its existing UI thread lifetime. Terminal rendering and cache eviction behavior stay the same.",
   "paths": [
-    "apps/chau7-next/crates/chau7_next/src/remote/host.rs"
+    "apps/chau7-next/crates/chau7_next/src/terminal/paint.rs"
   ]
 }
