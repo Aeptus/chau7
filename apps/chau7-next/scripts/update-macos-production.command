@@ -946,12 +946,30 @@ def _fsync_directory(directory, label):
         raise UpdateError(f"cannot sync {label} directory: {error}") from error
 
 
-def audit_codex_resume_histories(state, home):
+def codex_archive_directory(home, approved_archive=None):
+    configured = home / ".codex/archived_sessions"
+    if approved_archive is None:
+        return plain_path(configured, "Codex archive", must_exist=False)
+    plain_path(configured.parent, "Codex data directory")
+    archive = plain_path(approved_archive, "approved Codex archive")
+    info = archive.stat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022,
+            "approved Codex archive must be a user-owned directory with no group or public write access")
+    try:
+        target = configured.resolve(strict=True)
+    except (OSError, RuntimeError) as error:
+        raise UpdateError(f"cannot resolve the configured Codex archive: {error}") from error
+    require(target == archive, "approved Codex archive does not match the configured archive target")
+    return archive
+
+
+def audit_codex_resume_histories(state, home, *, approved_archive=None):
     """Verify exact native IDs, using the same store as Rust restore preparation.
 
     No directory/time fallback, provider mutation or transcript body read.
     Only first-line session metadata is read, capped at 64 KiB per candidate.
     """
+    archive = codex_archive_directory(home, approved_archive) if approved_archive else None
     entries = []
     for pane_id, pane in state["identity"]["panes"].items():
         active = bool(pane.get("ai_session_id") or pane.get("ai_resume_command"))
@@ -1020,7 +1038,7 @@ def audit_codex_resume_histories(state, home):
         # often compressed. That history is not lost: `codex unarchive` puts
         # it back and Chau7 resumes the pane on a later restore. Only file
         # names are read here.
-        archive = plain_path(home / ".codex/archived_sessions", "Codex archive", must_exist=False)
+        archive = archive or codex_archive_directory(home)
         if archive.is_dir():
             suffixes = tuple(f"-{sid}{ext}" for sid in pending
                              for ext in (".jsonl", ".jsonl.zst", ".jsonl.gz"))
@@ -1037,8 +1055,8 @@ def audit_codex_resume_histories(state, home):
     return entries
 
 
-def require_codex_resume_histories(state, home, report_path=None):
-    entries = audit_codex_resume_histories(state, home)
+def require_codex_resume_histories(state, home, report_path=None, *, approved_archive=None):
+    entries = audit_codex_resume_histories(state, home, approved_archive=approved_archive)
     if report_path is not None:
         _write_snapshot_file(
             json.dumps({"schema_version": 1, "codex_resume_histories": entries},
@@ -1778,7 +1796,7 @@ def require_terminal():
         terminal.close()
 
 
-def apply_update(candidate, receipt_path, expected_sha, wait_seconds, info, home):
+def apply_update(candidate, receipt_path, expected_sha, wait_seconds, info, home, *, approved_archive=None):
     require_terminal()
     roots = state_roots(home)
     run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + str(os.getpid()) + "-" + uuid.uuid4().hex[:8]
@@ -1797,7 +1815,8 @@ def apply_update(candidate, receipt_path, expected_sha, wait_seconds, info, home
         ) from error
     try:
         require_prior_restore_losses_resolved(home, prequit, backup)
-        require_codex_resume_histories(prequit, home, backup / "native-resume-audit.json")
+        require_codex_resume_histories(prequit, home, backup / "native-resume-audit.json",
+                                       approved_archive=approved_archive)
     except UpdateError as error:
         try:
             _record_blocked_before_quit(backup, run_id, prequit)
@@ -1983,6 +2002,8 @@ def make_parser():
     parser.add_argument("--app", required=True, help="prepared production Chau7.app")
     parser.add_argument("--receipt", required=True, help="build receipt produced with the bundle")
     parser.add_argument("--expected-sha", required=True, help="full clean source commit SHA")
+    parser.add_argument("--codex-archive", type=Path,
+                        help="explicit absolute target of the configured Codex archive for read-only history verification")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="validate and report without writing")
     mode.add_argument("--apply", action="store_true", help="snapshot restore state, wait for normal quit, verify and install")
@@ -2029,7 +2050,7 @@ def main(argv=None):
             )
             current_state = read_restore_state(state_root, "live Rust restore state")
             current_state["snapshot_root"] = state_root
-            require_codex_resume_histories(current_state, home)
+            require_codex_resume_histories(current_state, home, approved_archive=args.codex_archive)
             try:
                 recovered_count = inspect_prior_restore_losses(home, current_state)
             except UpdateError:
@@ -2048,7 +2069,7 @@ def main(argv=None):
             print("For installation, run this command in Terminal with --apply.")
             return 0
         apply_update(candidate, receipt_path, args.expected_sha, args.wait_seconds,
-                     candidate_info, home)
+                     candidate_info, home, approved_archive=args.codex_archive)
         return 0
     except UpdateError as error:
         print(f"error: {error}", file=sys.stderr)
