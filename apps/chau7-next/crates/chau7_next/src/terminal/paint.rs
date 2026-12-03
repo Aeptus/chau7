@@ -24,8 +24,10 @@ use parking_lot::Mutex;
 use row_cache::{PreparedRow, RecordedText, RowCache, RowStyle};
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -156,7 +158,8 @@ pub struct Overlays {
     pub last_paint: Instant,
     last_history: u32,
     cpu_frame: Arc<Mutex<FrameCache>>,
-    rows: Arc<Mutex<RowCache>>,
+    // Prepared GPUI primitives stay on the UI thread, alongside prepaint and paint.
+    rows: Rc<RefCell<RowCache>>,
 }
 
 impl Default for Overlays {
@@ -169,7 +172,7 @@ impl Default for Overlays {
             last_paint: now,
             last_history: 0,
             cpu_frame: Arc::new(Mutex::new(FrameCache::default())),
-            rows: Arc::new(Mutex::new(RowCache::default())),
+            rows: Rc::default(),
         }
     }
 }
@@ -178,11 +181,11 @@ impl Overlays {
     pub fn renderer_diagnostics(&self) -> serde_json::Value {
         let mut value = self.cpu_frame.lock().diagnostics();
         value["inline_images"] = self.images.allocation_snapshot();
-        value["row_cache"] = self.rows.lock().diagnostics();
+        value["row_cache"] = self.rows.borrow().diagnostics();
         value
     }
     pub fn cache_bytes(&self) -> u64 {
-        self.cpu_frame.lock().bytes() + self.rows.lock().bytes()
+        self.cpu_frame.lock().bytes() + self.rows.borrow().bytes()
     }
     pub fn reclaim_cache(&mut self, cx: &mut App) -> u64 {
         let mut work =
@@ -194,8 +197,10 @@ impl Overlays {
                 chau7_next_core::work_profiler::Queue::Main,
             ));
         let (bytes, items) = self.cpu_frame.lock().reclaim_footprint();
-        let bytes = bytes + self.rows.lock().bytes();
-        self.rows.lock().clear();
+        let mut rows = self.rows.borrow_mut();
+        let bytes = bytes + rows.bytes();
+        rows.clear();
+        drop(rows);
         work.bytes(usize::try_from(bytes).unwrap_or(usize::MAX));
         work.items(items);
         self.release_cpu_frame(cx);
@@ -356,7 +361,7 @@ pub struct PaintState {
     visibility: &'static str,
     cpu_frame: Arc<Mutex<FrameCache>>,
     /// The view's prepared rows; a private one for offscreen snapshots.
-    rows_cache: Arc<Mutex<RowCache>>,
+    rows_cache: Rc<RefCell<RowCache>>,
     inputs: FrameInputs,
     cols: u16,
     rows: u16,
@@ -493,7 +498,7 @@ fn prepaint_inner(
         rows_cache: if commit_view_state {
             overlays.rows.clone()
         } else {
-            Arc::default()
+            Rc::default()
         },
         clusters,
         cols: grid.cols,
@@ -787,8 +792,7 @@ fn paint_grid_content(
         link_color: inputs.link_color,
         default_bg,
     };
-    let rows_cache = state.rows_cache.clone();
-    let mut rows_cache = rows_cache.lock();
+    let mut rows_cache = state.rows_cache.borrow_mut();
     rows_cache.begin_frame(&style, state.rows as usize);
     let clusters_by_row = row_cache::clusters_by_row(&state.clusters, cols, state.rows as usize);
     // Fixed for the whole row pass: nothing below pushes a mask or opacity.
