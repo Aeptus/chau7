@@ -110,6 +110,29 @@ class ProductionUpdaterTests(unittest.TestCase):
         with self.assertRaisesRegex(CORE.UpdateError, "1 active saved Codex"):
             CORE.require_codex_resume_histories(state, self.root)
 
+    def test_native_resume_audit_accepts_only_the_explicit_configured_archive_target(self):
+        session_id = str(uuid.uuid4())
+        configured = self.root / ".codex/archived_sessions"
+        configured.parent.mkdir()
+        archive = self.root / "offloaded-archive"
+        archive.mkdir(mode=0o700)
+        (archive / f"rollout-2026-11-08T13-20-22-{session_id}.jsonl.zst").write_bytes(b"compressed")
+        configured.symlink_to(archive, target_is_directory=True)
+        state = self.native_resume_state(session_id)
+
+        with self.assertRaisesRegex(CORE.UpdateError, "Codex archive uses a symlink"):
+            CORE.require_codex_resume_histories(state, self.root)
+        entries = CORE.require_codex_resume_histories(state, self.root, approved_archive=archive)
+        self.assertEqual(entries[0]["status"], "provider_archived")
+
+        other = self.root / "other-archive"
+        other.mkdir(mode=0o700)
+        with self.assertRaisesRegex(CORE.UpdateError, "does not match"):
+            CORE.require_codex_resume_histories(state, self.root, approved_archive=other)
+        archive.chmod(0o777)
+        with self.assertRaisesRegex(CORE.UpdateError, "no group or public write access"):
+            CORE.require_codex_resume_histories(state, self.root, approved_archive=archive)
+
     def test_update_native_history_failure_never_requests_quit_and_marks_safe_retry(self):
         session_id = str(uuid.uuid4())
         tab = self.saved_tab("00000000-0000-0000-0000-000000000199", 199, session_id)
@@ -157,6 +180,27 @@ class ProductionUpdaterTests(unittest.TestCase):
         with self.assertRaises(CORE.UpdateError):
             CORE.require_codex_resume_histories(state, self.root)
         self.assertEqual(CORE.audit_codex_resume_histories(state, self.root)[0]["status"], "missing_identity")
+
+    def test_native_resume_audit_acknowledges_only_the_specified_missing_pane(self):
+        tab_uuid = str(uuid.uuid4())
+        pane = {"ai_provider": "codex"}
+        identity = {"tabs": {tab_uuid: {"panes": {1: pane}}}, "panes": {1: pane}}
+        state = {"identity": identity}
+        selector = CORE.parse_saved_pane(f"{tab_uuid}:1")
+        entries = CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=selector)
+        self.assertEqual(entries[0]["status"], "acknowledged_missing_identity")
+
+        identity["panes"][2] = {"ai_provider": "codex"}
+        with self.assertRaisesRegex(CORE.UpdateError, "1 active saved Codex"):
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=selector)
+        with self.assertRaisesRegex(CORE.UpdateError, "absent from the specified saved tab"):
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=(tab_uuid, 2))
+        with self.assertRaisesRegex(CORE.UpdateError, "absent from the specified saved tab"):
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=(str(uuid.uuid4()), 1))
+
+        pane["ai_session_id"] = str(uuid.uuid4())
+        with self.assertRaisesRegex(CORE.UpdateError, "no longer has a missing native identity"):
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=selector)
 
     def test_native_resume_audit_reports_archived_recovery_without_reactivating_it(self):
         result = CORE.require_codex_resume_histories(
