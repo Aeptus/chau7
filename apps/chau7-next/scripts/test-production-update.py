@@ -181,6 +181,27 @@ class ProductionUpdaterTests(unittest.TestCase):
             CORE.require_codex_resume_histories(state, self.root)
         self.assertEqual(CORE.audit_codex_resume_histories(state, self.root)[0]["status"], "missing_identity")
 
+    def test_native_resume_audit_acknowledges_only_the_specified_missing_pane(self):
+        tab_uuid = str(uuid.uuid4())
+        pane = {"ai_provider": "codex"}
+        identity = {"tabs": {tab_uuid: {"panes": {1: pane}}}, "panes": {1: pane}}
+        state = {"identity": identity}
+        selector = CORE.parse_saved_pane(f"{tab_uuid}:1")
+        entries = CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=selector)
+        self.assertEqual(entries[0]["status"], "acknowledged_missing_identity")
+
+        identity["panes"][2] = {"ai_provider": "codex"}
+        with self.assertRaisesRegex(CORE.UpdateError, "1 active saved Codex"):
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=selector)
+        with self.assertRaisesRegex(CORE.UpdateError, "absent from the specified saved tab"):
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=(tab_uuid, 2))
+        with self.assertRaisesRegex(CORE.UpdateError, "absent from the specified saved tab"):
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=(str(uuid.uuid4()), 1))
+
+        pane["ai_session_id"] = str(uuid.uuid4())
+        with self.assertRaisesRegex(CORE.UpdateError, "no longer has a missing native identity"):
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=selector)
+
     def test_native_resume_audit_reports_archived_recovery_without_reactivating_it(self):
         result = CORE.require_codex_resume_histories(
             self.native_resume_state(str(uuid.uuid4()), archived=True), self.root
