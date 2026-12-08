@@ -1819,10 +1819,18 @@ fn resume_failure_notice_does_not_bind_identity_and_yields_to_new_input(
     let fixture = fixture(harness);
     harness.update(|cx| {
         fixture.session.update(cx, |session, cx| {
-            session.set_restore_resume_issue(Some(ResumeIssue::UnavailableHistory), cx);
+            session.set_restore_resume_notice(
+                Some(ResumeIssue::UnavailableHistory),
+                Some("its history was in ~/.codex/sessions/2026/11/22".into()),
+                cx,
+            );
             assert_eq!(
                 session.restore_resume_issue(),
                 Some(ResumeIssue::UnavailableHistory)
+            );
+            assert_eq!(
+                session.restore_resume_detail(),
+                Some("its history was in ~/.codex/sessions/2026/11/22")
             );
             assert!(session.shell().ai_session_id().is_none());
             assert!(!session.has_pending_restore_resume());
@@ -1835,6 +1843,7 @@ fn resume_failure_notice_does_not_bind_identity_and_yields_to_new_input(
         fixture.session.update(cx, |session, _| {
             session.write_input(b"echo new work");
             assert!(session.restore_resume_issue().is_none());
+            assert!(session.restore_resume_detail().is_none());
             assert!(session.shell().ai_session_id().is_none());
             assert!(!session.has_pending_restore_resume());
         });
