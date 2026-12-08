@@ -135,8 +135,8 @@ pub fn init(cx: &mut App) {
 fn tick(cx: &mut App) {
     let now = Instant::now();
     let resend = banner::handle_platform_events(&mut center(cx).banner);
-    for (title, body) in resend {
-        banner::fallback(&title, &body, cx);
+    for text in resend {
+        banner::fallback(&text, cx);
     }
     let due = center(cx)
         .last_refresh
@@ -775,16 +775,32 @@ fn schedule_retry(event: AiEvent, delay: Duration, cx: &mut App) {
     .detach();
 }
 
-/// `showDefaultNotification`: title from the tab title and repo name.
+/// `showDefaultNotification`: the event with its tab's name and repository.
 fn show_default_notification(event: &AiEvent, cx: &mut App) -> bool {
+    let (text, thread) = notification_text(event, cx);
+    cx.update_global(|nc: &mut NotificationCenter, cx| {
+        banner::dispatch(&mut nc.banner, &text, thread, cx)
+    })
+}
+
+/// What a banner for `event` says, and the thread grouping its tab's
+/// banners. Both the default banner and trigger actions use it, so every
+/// banner names its tab and repository when the tab is known.
+pub(crate) fn notification_text(
+    event: &AiEvent,
+    cx: &App,
+) -> (
+    chau7_next_core::notifications::compose::NotificationText,
+    Option<String>,
+) {
     let target = event.tab_target();
     let tab_title = routing::tab_title(&target, cx);
     let repo = routing::repo_name(&target, cx);
-    let title = event.notification_title_with(tab_title.as_deref(), repo.as_deref());
-    let body = event.notification_body();
-    cx.update_global(|nc: &mut NotificationCenter, cx| {
-        banner::dispatch(&mut nc.banner, &title, &body, cx)
-    })
+    let thread = routing::resolve(&target, cx).map(|tab| format!("tab-{tab}"));
+    (
+        event.notification_text(tab_title.as_deref(), repo.as_deref()),
+        thread,
+    )
 }
 
 /// `applyDefaultTabStyle`: the default style (cleared after 30 s).
