@@ -43,6 +43,9 @@ pub struct PreparedPane {
     /// True only when directory history supplied the missing persisted ID.
     pub discovered_identity: bool,
     pub resume_issue: Option<ResumeIssue>,
+    /// What the user can check when the issue is unavailable history, such as
+    /// the Codex folder that no longer exists. Shown, never logged.
+    pub resume_detail: Option<String>,
 }
 pub struct PreparedTab {
     pub saved: SavedTab,
@@ -273,6 +276,34 @@ fn read_context(root: &DataRoot, pane: &SavedPane) -> Option<String> {
     }
     String::from_utf8(bytes).ok()
 }
+/// The notice for a conversation whose provider history is gone. Only Codex
+/// files its history where the id alone locates it.
+fn unavailable_detail(home: &Path, identity: &ResumeIdentity) -> Option<String> {
+    use crate::monitoring::codex_sessions::{MissingRollout, missing_rollout};
+    if identity.provider != "codex" {
+        return None;
+    }
+    let shown = |path: &Path| {
+        let path = path.to_string_lossy();
+        crate::app_shell::abbreviate_home(&path, &home.to_string_lossy())
+    };
+    let kept = "Recovery details have been kept.";
+    Some(match missing_rollout(home, &identity.session_id) {
+        MissingRollout::Folder { missing, day } => format!(
+            "Saved Codex conversation unavailable: its history was in {}, but {} no longer exists. {kept}",
+            shown(&day),
+            shown(&missing),
+        ),
+        MissingRollout::File { day } => format!(
+            "Saved Codex conversation unavailable: its history file is no longer in {}. {kept}",
+            shown(&day),
+        ),
+        MissingRollout::Unknown { sessions } => format!(
+            "Saved Codex conversation unavailable: Codex has no history file for it in {}. {kept}",
+            shown(&sessions),
+        ),
+    })
+}
 fn archive_resume_metadata(pane: &mut SavedPane) {
     // The pane's own identity is the conversation it last ran, newer than any
     // copy archived on an earlier restore, so it replaces that copy. Keeping
@@ -473,6 +504,7 @@ fn prepare_profile(
         // identity and its resume command, but nothing runs until Codex has
         // the live history again.
         let mut held = false;
+        let mut unavailable = None;
         let identity = resume_candidates.into_iter().find_map(|m| {
             let valid = match validate(
                 root.home(),
@@ -489,6 +521,7 @@ fn prepare_profile(
                 }
                 None => {
                     resume_issue = Some(ResumeIssue::UnavailableHistory);
+                    unavailable = Some(m.clone());
                     return None;
                 }
             };
@@ -508,7 +541,15 @@ fn prepare_profile(
         if identity.is_none() && resume_issue.is_none() {
             resume_issue = if pane.ai_session_id.is_some() || pane.ai_resume_command.is_some() {
                 Some(ResumeIssue::InvalidMetadata)
-            } else if pane.archived_ai_resume.is_some() {
+            } else if let Some(archived) = &pane.archived_ai_resume {
+                unavailable = archived
+                    .provider
+                    .clone()
+                    .zip(archived.session_id.clone())
+                    .map(|(provider, session_id)| ResumeIdentity {
+                        provider,
+                        session_id,
+                    });
                 Some(ResumeIssue::UnavailableHistory)
             } else if provider_only.is_some() {
                 Some(ResumeIssue::MissingIdentity)
@@ -584,6 +625,9 @@ fn prepare_profile(
                 identity,
                 command: command.filter(|_| !held),
                 discovered_identity: false,
+                resume_detail: unavailable
+                    .filter(|_| resume_issue == Some(ResumeIssue::UnavailableHistory))
+                    .and_then(|m| unavailable_detail(root.home(), &m)),
                 resume_issue,
             },
         );
@@ -865,6 +909,38 @@ mod tests {
                 .as_deref(),
             Some(missing.as_str())
         );
+    }
+
+    #[test]
+    fn unavailable_codex_history_names_the_folder_that_is_gone() {
+        let f = Fixture::new();
+        // UUIDv7 created 2026-11-15 12:00 UTC: November in every time zone.
+        let created_ms: u64 = 1_794_744_000_000;
+        let mut bytes = *uuid::Uuid::new_v4().as_bytes();
+        bytes[..6].copy_from_slice(&created_ms.to_be_bytes()[2..]);
+        bytes[6] = 0x70 | (bytes[6] & 0x0f);
+        let id = uuid::Uuid::from_bytes(bytes).to_string();
+        std::fs::create_dir_all(f.root.home().join(".codex/sessions/2026/12")).unwrap();
+
+        let first = prepare(&f.root, f.tab(vec![f.pane(1, "codex", &id)]), None);
+        let detail = first.panes[&1].resume_detail.clone().unwrap();
+        assert!(
+            detail.contains("but ~/.codex/sessions/2026/11 no longer exists"),
+            "{detail}"
+        );
+        // The next restore reads the identity from the recovery copy.
+        let again = prepare(&f.root, first.saved, None);
+        assert_eq!(
+            again.panes[&1].resume_detail.as_deref(),
+            Some(detail.as_str())
+        );
+
+        let claude = prepare(&f.root, f.tab(vec![f.pane(2, "claude", &id)]), None);
+        assert_eq!(
+            claude.panes[&2].resume_issue,
+            Some(ResumeIssue::UnavailableHistory)
+        );
+        assert_eq!(claude.panes[&2].resume_detail, None);
     }
 
     #[test]

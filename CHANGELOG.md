@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- When a restored Codex conversation can no longer be resumed because its history file is gone, name the folder that held it and the folder that no longer exists, such as a deleted month under ~/.codex/sessions.
+
 - Keep the conversation a restored tab just failed to resume in its recovery details, instead of an older one saved on an earlier restore.
 
 - Show the iPhone's live terminal grid at the Mac's font size, with a temporary side panel in the extra space. The pane fills its usual space again when the iPhone leaves.

@@ -817,14 +817,22 @@ impl Render for TerminalView {
             ));
         let metrics = self.metrics(window, cx);
         let guard_overlay = self.render_guard(cx);
+        let restore_detail = self
+            .session
+            .read(cx)
+            .restore_resume_detail()
+            .map(str::to_owned);
         let restore_notice = self.session.read(cx).restore_resume_issue().map(|issue| {
             use chau7_next_core::session_restore::preparation::ResumeIssue;
-            let message = match issue {
+            let message: gpui::SharedString = match (issue, restore_detail) {
+                (_, Some(detail)) => detail.into(),
+                (issue, None) => match issue {
                 ResumeIssue::UnavailableHistory => "Saved conversation unavailable: its local history could not be verified. Recovery details have been kept.",
                 ResumeIssue::ArchivedHistory => "Codex archived this conversation, so it was not resumed. The tab keeps its resume command: unarchive it in Codex (codex unarchive) and it resumes the next time this tab is restored.",
                 ResumeIssue::IdentityInUse => "Saved conversation is already open in another pane. Recovery details have been kept.",
                 ResumeIssue::InvalidMetadata => "Saved conversation details could not be verified. Recovery details have been kept.",
                 ResumeIssue::MissingIdentity => "No confirmed conversation ID was saved. Use the agent’s session picker to choose the conversation to resume.",
+                }.into(),
             };
             let chrome = crate::theme::Chrome::get(cx);
             div().absolute().top_2().left_2().right_2()
