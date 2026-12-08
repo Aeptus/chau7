@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Keep the conversation a restored tab just failed to resume in its recovery details, instead of an older one saved on an earlier restore.
+
 - Show the iPhone's live terminal grid at the Mac's font size, with a temporary side panel in the extra space. The pane fills its usual space again when the iPhone leaves.
 
 - Size live terminal programs to the iPhone's viewport so they redraw at a readable text size. Keep iPhone tab selection and live output independent of Mac focus. Restore the Mac's terminal size when the phone leaves. Older Mac hosts support panning at the configured text size.
