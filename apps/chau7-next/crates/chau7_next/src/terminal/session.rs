@@ -308,6 +308,8 @@ pub struct TerminalSession {
     restore_token: u64,
     restore_input_generation: Cell<u64>,
     restore_resume_issue: Option<chau7_next_core::session_restore::preparation::ResumeIssue>,
+    /// Shown with the issue: what is missing, such as a Codex history folder.
+    restore_resume_detail: Option<String>,
     restore_presented: Cell<bool>,
     restore_selected: Cell<bool>,
     restore_window_visible: Cell<bool>,
@@ -882,6 +884,7 @@ impl TerminalSession {
             restore_token: 0,
             restore_input_generation: Cell::new(0),
             restore_resume_issue: None,
+            restore_resume_detail: None,
             restore_presented: Cell::new(false),
             restore_selected: Cell::new(false),
             restore_window_visible: Cell::new(false),
@@ -1945,7 +1948,18 @@ impl TerminalSession {
         issue: Option<chau7_next_core::session_restore::preparation::ResumeIssue>,
         cx: &mut Context<Self>,
     ) {
+        self.set_restore_resume_notice(issue, None, cx);
+    }
+    /// The issue with the detail preparation found. The detail may name paths,
+    /// so only the issue code is logged.
+    pub(crate) fn set_restore_resume_notice(
+        &mut self,
+        issue: Option<chau7_next_core::session_restore::preparation::ResumeIssue>,
+        detail: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         self.restore_resume_issue = issue;
+        self.restore_resume_detail = issue.and(detail);
         if let Some(issue) = issue {
             // No command, path or native identity is written to the log.
             log::warn!("restore resume unavailable: {}", issue.code());
@@ -1959,6 +1973,10 @@ impl TerminalSession {
         // remains preserved by the pane tree, without covering the new work.
         self.restore_resume_issue
             .filter(|_| self.restore_input_generation.get() == 0)
+    }
+    pub(crate) fn restore_resume_detail(&self) -> Option<&str> {
+        self.restore_resume_issue()
+            .and(self.restore_resume_detail.as_deref())
     }
 
     pub(crate) fn queue_restored_resume(

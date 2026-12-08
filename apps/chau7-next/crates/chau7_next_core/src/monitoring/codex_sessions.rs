@@ -100,6 +100,58 @@ fn rollout_files(dir: &Path) -> Vec<String> {
     files
 }
 
+/// Where a missing rollout should have been, for telling the user what is gone.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MissingRollout {
+    /// A folder on the way to the session's day folder no longer exists, as
+    /// when a whole month was moved or deleted. `day` is where the file was.
+    Folder { missing: PathBuf, day: PathBuf },
+    /// The day folder exists but holds no rollout for the session.
+    File { day: PathBuf },
+    /// The id carries no creation time, so only the sessions folder is known.
+    Unknown { sessions: PathBuf },
+}
+
+/// Creation time of a UUIDv7 id in Unix milliseconds: its first 48 bits.
+fn uuid_v7_unix_ms(session_id: &str) -> Option<i64> {
+    let id = uuid::Uuid::parse_str(session_id.trim()).ok()?;
+    (id.get_version_num() == 7).then(|| {
+        id.as_bytes()[..6]
+            .iter()
+            .fold(0i64, |ms, byte| (ms << 8) | i64::from(*byte))
+    })
+}
+
+/// Explain an absent rollout of `session_id`. Codex files a rollout under the
+/// local date it was created, which a UUIDv7 id records, so the expected day
+/// folder is known without the file. Read only; call off the UI thread.
+pub fn missing_rollout(home: &Path, session_id: &str) -> MissingRollout {
+    let sessions = sessions_dir(home);
+    let date = uuid_v7_unix_ms(session_id)
+        .and_then(DateTime::from_timestamp_millis)
+        .map(|created| created.with_timezone(&chrono::Local).date_naive());
+    match date {
+        Some(date) => missing_rollout_on(&sessions, date),
+        None => MissingRollout::Unknown { sessions },
+    }
+}
+
+fn missing_rollout_on(sessions: &Path, date: chrono::NaiveDate) -> MissingRollout {
+    let year = sessions.join(format!("{:04}", date.year()));
+    let month = year.join(format!("{:02}", date.month()));
+    let day = month.join(format!("{:02}", date.day()));
+    // `exists` follows symlinks: an offloaded month whose target is gone
+    // counts as missing, as it does for Codex.
+    let missing = [&year, &month, &day]
+        .into_iter()
+        .find(|dir| !dir.exists())
+        .cloned();
+    match missing {
+        Some(missing) => MissingRollout::Folder { missing, day },
+        None => MissingRollout::File { day },
+    }
+}
+
 /// Session id to directory lookups, cached (`metadataCache`).
 #[derive(Debug, Default, Clone)]
 pub struct CodexSessionResolver {
@@ -417,6 +469,62 @@ mod tests {
         assert_eq!(
             session_candidates_with_limit(&home, "/repo", None, 14)[0].0,
             "old-session"
+        );
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn uuid_v7_ids_give_their_creation_time() {
+        // `codex resume` failed for this id; its rollout was named
+        // rollout-2026-10-08T06-57-39 in Europe/Paris (04:57:39 UTC).
+        let ms = uuid_v7_unix_ms("01a119df-cad7-7741-9356-75e02145061c").unwrap();
+        assert_eq!(
+            DateTime::from_timestamp_millis(ms).unwrap().to_rfc3339(),
+            "2026-10-08T04:57:39.287+00:00"
+        );
+        assert_eq!(uuid_v7_unix_ms(&uuid::Uuid::new_v4().to_string()), None);
+        assert_eq!(uuid_v7_unix_ms("not an id"), None);
+    }
+
+    #[test]
+    fn missing_rollout_names_the_outermost_missing_folder() {
+        let home =
+            std::env::temp_dir().join(format!("chau7-next-codex-gone-{}", uuid::Uuid::new_v4()));
+        let sessions = sessions_dir(&home);
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 11, 22).unwrap();
+        let day = sessions.join("2026/11/22");
+        std::fs::create_dir_all(sessions.join("2026/12")).unwrap();
+        assert_eq!(
+            missing_rollout_on(&sessions, date),
+            MissingRollout::Folder {
+                missing: sessions.join("2026/11"),
+                day: day.clone()
+            }
+        );
+        // A month offloaded behind a symlink whose target is gone is missing too.
+        #[cfg(unix)]
+        {
+            let target = home.join("offload-11");
+            std::fs::create_dir_all(&target).unwrap();
+            std::os::unix::fs::symlink(&target, sessions.join("2026/11")).unwrap();
+            std::fs::remove_dir_all(&target).unwrap();
+            assert_eq!(
+                missing_rollout_on(&sessions, date),
+                MissingRollout::Folder {
+                    missing: sessions.join("2026/11"),
+                    day: day.clone()
+                }
+            );
+            std::fs::remove_file(sessions.join("2026/11")).unwrap();
+        }
+        std::fs::create_dir_all(&day).unwrap();
+        assert_eq!(
+            missing_rollout_on(&sessions, date),
+            MissingRollout::File { day }
+        );
+        assert_eq!(
+            missing_rollout(&home, &uuid::Uuid::new_v4().to_string()),
+            MissingRollout::Unknown { sessions }
         );
         std::fs::remove_dir_all(home).unwrap();
     }
