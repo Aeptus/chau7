@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Notifications name the tab and repository they come from: the tab and status are the bold title, the repository and agent the subtitle, and the agent's message the body, tidied and shortened. A tab's notifications group together in Notification Center. New installs keep notifications on screen until dismissed, and Settings explains how to do that when macOS hides them after a few seconds.
+
 - When a restored Codex conversation can no longer be resumed because its history file is gone, name the folder that held it and the folder that no longer exists, such as a deleted month under ~/.codex/sessions.
 
 - Keep the conversation a restored tab just failed to resume in its recovery details, instead of an older one saved on an earlier restore.

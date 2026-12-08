@@ -110,18 +110,17 @@ fn show_notification(
 ) -> ExecutionReport {
     let custom_title = support::interpolate(value(action, "customTitle"), event);
     let custom_body = support::interpolate(value(action, "customBody"), event);
-    let title = if custom_title.is_empty() {
-        event.notification_title()
-    } else {
-        custom_title
-    };
-    let body = if custom_body.is_empty() {
-        event.notification_body()
-    } else {
-        custom_body
-    };
+    // A custom title or body replaces only its own line; the tab and
+    // repository context stays.
+    let (mut text, thread) = super::notification_text(event, cx);
+    if !custom_title.is_empty() {
+        text.title = custom_title;
+    }
+    if !custom_body.is_empty() {
+        text.body = custom_body;
+    }
     let dispatched = cx.update_global(|nc: &mut NotificationCenter, cx| {
-        banner::dispatch(&mut nc.banner, &title, &body, cx)
+        banner::dispatch(&mut nc.banner, &text, thread, cx)
     });
     if dispatched {
         ExecutionReport::success(NotificationActionType::ShowNotification)

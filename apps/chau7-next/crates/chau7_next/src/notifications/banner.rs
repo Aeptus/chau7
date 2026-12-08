@@ -7,6 +7,7 @@
 use std::time::{Duration, Instant};
 
 use chau7_next_core::data_root::PRODUCTION_CHANNEL;
+use chau7_next_core::notifications::compose::NotificationText;
 use gpui::App;
 use uuid::Uuid;
 
@@ -60,6 +61,8 @@ pub struct BannerState {
     pub focus_mode_active: bool,
     /// Banners and alerts allowed in System Settings.
     pub alerts_enabled: bool,
+    /// Banners use the Temporary style and hide after a few seconds.
+    pub temporary_banners: bool,
     use_native: bool,
     failures: u32,
     cooldown_until: Option<Instant>,
@@ -71,6 +74,7 @@ impl Default for BannerState {
             permission: PermissionState::Unknown,
             focus_mode_active: false,
             alerts_enabled: true,
+            temporary_banners: false,
             use_native: true,
             failures: 0,
             cooldown_until: None,
@@ -105,6 +109,10 @@ impl BannerState {
                     "Alerts are disabled for Chau7. Enable banners or alerts in System Settings.",
                 ))
             }
+            PermissionState::Authorized if self.temporary_banners => Some(channel_warning(
+                "Notifications disappear after a few seconds. To keep them until you dismiss them, choose Persistent for Chau7 Next in System Settings > Notifications.",
+                "Notifications disappear after a few seconds. To keep them until you dismiss them, choose Persistent for Chau7 in System Settings > Notifications.",
+            )),
             _ => None,
         }
     }
@@ -151,7 +159,7 @@ impl BannerState {
 
 /// Apply what the OS reported (permission answers, delivery settings,
 /// refused banners). Called from the notification timer.
-pub fn handle_platform_events(state: &mut BannerState) -> Vec<(String, String)> {
+pub fn handle_platform_events(state: &mut BannerState) -> Vec<NotificationText> {
     let mut resend = Vec::new();
     for event in native::current().drain_events() {
         match event {
@@ -159,12 +167,15 @@ pub fn handle_platform_events(state: &mut BannerState) -> Vec<(String, String)> 
             NotificationEvent::Delivery {
                 notification_center,
                 alerts,
+                temporary,
             } => {
                 state.focus_mode_active = !notification_center || system::screen_locked();
                 state.alerts_enabled = alerts;
+                state.temporary_banners = temporary;
             }
             NotificationEvent::PostFailed {
                 title,
+                subtitle,
                 body,
                 message,
                 ..
@@ -177,7 +188,11 @@ pub fn handle_platform_events(state: &mut BannerState) -> Vec<(String, String)> 
                     state.failures,
                     cooldown.as_secs()
                 );
-                resend.push((title, body));
+                resend.push(NotificationText {
+                    title,
+                    subtitle,
+                    body,
+                });
             }
             // Swift does not handle clicks: a click only brings the app forward.
             NotificationEvent::Clicked { .. } | NotificationEvent::Dismissed { .. } => {}
@@ -214,9 +229,14 @@ pub fn refresh(state: &mut BannerState) {
     }
 }
 
-/// Show a banner (`dispatchNotification`). Returns whether it was handed to
-/// a delivery path.
-pub fn dispatch(state: &mut BannerState, title: &str, body: &str, cx: &mut App) -> bool {
+/// Show a banner (`dispatchNotification`). `thread` groups a tab's banners
+/// in Notification Center. Returns whether it was handed to a delivery path.
+pub fn dispatch(
+    state: &mut BannerState,
+    text: &NotificationText,
+    thread: Option<String>,
+    cx: &mut App,
+) -> bool {
     let now = Instant::now();
     let native_allowed = state.should_use_native(now)
         && matches!(
@@ -226,11 +246,11 @@ pub fn dispatch(state: &mut BannerState, title: &str, body: &str, cx: &mut App) 
     if native_allowed {
         let notification = native::Notification {
             id: Uuid::new_v4().to_string().to_uppercase(),
-            title: title.to_string(),
-            subtitle: None,
-            body: body.to_string(),
+            title: text.title.clone(),
+            subtitle: text.subtitle.clone(),
+            body: text.body.clone(),
             sound: true,
-            thread_id: None,
+            thread_id: thread,
         };
         match native::current().post(&notification) {
             Ok(()) => {
@@ -243,18 +263,23 @@ pub fn dispatch(state: &mut BannerState, title: &str, body: &str, cx: &mut App) 
             Err(err) => log::debug!("native notification: {err}"),
         }
     }
-    fallback(title, body, cx)
+    fallback(text, cx)
 }
 
 /// AppleScript on macOS; the toolkit's notification elsewhere.
-pub fn fallback(title: &str, body: &str, cx: &mut App) -> bool {
-    match native::post_applescript(title, body) {
+pub fn fallback(text: &NotificationText, cx: &mut App) -> bool {
+    match native::post_applescript(&text.title, text.subtitle.as_deref(), &text.body) {
         Ok(()) => true,
         Err(PlatformError::Unsupported(_)) => {
+            // The toolkit has no subtitle line: it leads the body instead.
+            let body = match &text.subtitle {
+                Some(subtitle) => format!("{subtitle}\n{}", text.body),
+                None => text.body.clone(),
+            };
             cx.show_system_notification(gpui::SystemNotification {
                 tag: format!("chau7-next-{}", Uuid::new_v4()).into(),
-                title: title.to_string().into(),
-                body: body.to_string().into(),
+                title: text.title.clone().into(),
+                body: body.into(),
                 actions: Vec::new(),
             });
             true
@@ -327,6 +352,8 @@ mod tests {
         s.set_status(AuthorizationStatus::Authorized);
         assert!(s.should_use_native(now));
         assert_eq!(s.warning(), None);
+        s.temporary_banners = true;
+        assert!(s.warning().unwrap().contains("choose Persistent"));
         s.alerts_enabled = false;
         assert!(s.warning().unwrap().contains("Alerts are disabled"));
         assert_eq!(PermissionState::Provisional.label(), "Provisional");

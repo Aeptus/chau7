@@ -12,6 +12,7 @@
 //! | [`delivery`] | `NotificationDeliverySemantics.swift`, `NotificationEventPreparation.swift`, `NotificationStylePlanner.swift` |
 //! | [`pipeline`] | `Notifications/NotificationPipeline.swift`, `NotificationRateLimiter.swift` (app target in Swift) |
 //! | [`history`] | `Notifications/NotificationHistory.swift` |
+//! | [`compose`] | title, subtitle and body of a system notification (Rust only) |
 //! | [`tab_resolver`] | `Notifications/TabResolver.swift` |
 //! | [`action_support`] | pure parts of `Notifications/NotificationActionExecutor.swift` |
 //! | [`settings`] | `NotificationSettings`, `ShellEventConfig`, `AppEventConfig` in `FeatureSettings.swift` |
@@ -26,6 +27,7 @@ pub mod actions;
 pub mod adapters;
 pub mod app_events;
 pub mod canonical;
+pub mod compose;
 pub mod delivery;
 pub mod history;
 pub mod hooks;

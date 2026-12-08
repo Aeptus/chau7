@@ -55,12 +55,16 @@ pub enum NotificationEvent {
     Delivery {
         notification_center: bool,
         alerts: bool,
+        /// Banners hide after a few seconds (the Temporary style). Only the
+        /// user can choose Persistent, in System Settings.
+        temporary: bool,
     },
     /// The system refused a banner [`Notifier::post`] queued; the caller
     /// shows it another way (Swift falls back to AppleScript).
     PostFailed {
         id: String,
         title: String,
+        subtitle: Option<String>,
         body: String,
         message: String,
     },
@@ -69,15 +73,18 @@ pub enum NotificationEvent {
 /// The `display notification` AppleScript for a banner (Swift
 /// `sendAppleScriptNotification`): quotes and backslashes escaped, line
 /// breaks flattened.
-pub fn applescript_source(title: &str, body: &str) -> String {
+pub fn applescript_source(title: &str, subtitle: Option<&str>, body: &str) -> String {
     let escape = |s: &str| {
         s.replace('\\', "\\\\")
             .replace('"', "\\\"")
             .replace('\n', " ")
             .replace('\r', "")
     };
+    let subtitle = subtitle
+        .map(|subtitle| format!(" subtitle \"{}\"", escape(subtitle)))
+        .unwrap_or_default();
     format!(
-        "display notification \"{}\" with title \"{}\" sound name \"default\"",
+        "display notification \"{}\" with title \"{}\"{subtitle} sound name \"default\"",
         escape(body),
         escape(title)
     )
@@ -86,8 +93,8 @@ pub fn applescript_source(title: &str, body: &str) -> String {
 /// Show a banner with AppleScript (`osascript`), the fallback when the app
 /// may not post native notifications (no permission, not bundled, or after
 /// an error). Runs in the background.
-pub fn post_applescript(title: &str, body: &str) -> Result<()> {
-    imp::post_applescript(applescript_source(title, body), title.to_string())
+pub fn post_applescript(title: &str, subtitle: Option<&str>, body: &str) -> Result<()> {
+    imp::post_applescript(applescript_source(title, subtitle, body), title.to_string())
 }
 
 /// System Settings > Notifications, for "System Settings" buttons.
@@ -247,6 +254,7 @@ mod imp {
                     != UNNotificationSetting::Disabled,
                 alerts: settings.alertSetting() != UNNotificationSetting::Disabled
                     && settings.alertStyle() != UNAlertStyle::None,
+                temporary: settings.alertStyle() == UNAlertStyle::Banner,
             });
         });
         center.getNotificationSettingsWithCompletionHandler(&block);
@@ -325,7 +333,11 @@ mod imp {
                 None,
             );
             let id = notification.id.clone();
-            let (title, body) = (notification.title.clone(), notification.body.clone());
+            let (title, subtitle, body) = (
+                notification.title.clone(),
+                notification.subtitle.clone(),
+                notification.body.clone(),
+            );
             let done = RcBlock::new(move |error: *mut NSError| {
                 if !error.is_null() {
                     // SAFETY: non-null, valid for the duration of the call.
@@ -334,6 +346,7 @@ mod imp {
                     EVENTS.push(NotificationEvent::PostFailed {
                         id: id.clone(),
                         title: title.clone(),
+                        subtitle: subtitle.clone(),
                         body: body.clone(),
                         message,
                     });
@@ -426,8 +439,12 @@ mod tests {
     #[test]
     fn applescript_escapes_quotes_and_lines() {
         assert_eq!(
-            applescript_source("A \"b\"", "x\\y\nz\r"),
+            applescript_source("A \"b\"", None, "x\\y\nz\r"),
             "display notification \"x\\\\y z\" with title \"A \\\"b\\\"\" sound name \"default\""
+        );
+        assert_eq!(
+            applescript_source("Finished", Some("Mockup \u{b7} \"Codex\""), "Done"),
+            "display notification \"Done\" with title \"Finished\" subtitle \"Mockup \u{b7} \\\"Codex\\\"\" sound name \"default\""
         );
     }
 

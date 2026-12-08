@@ -268,6 +268,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     </dict>
   </array>
   <key>NSUserNotificationUsageDescription</key><string>${APP_NAME} notifies you when a command finishes or an AI agent needs your attention.</string>
+  <key>NSUserNotificationAlertStyle</key><string>alert</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 </dict>
