@@ -305,9 +305,10 @@ fn unavailable_detail(home: &Path, identity: &ResumeIdentity) -> Option<String> 
     })
 }
 fn archive_resume_metadata(pane: &mut SavedPane) {
-    if pane.archived_ai_resume.is_none()
-        && (pane.ai_session_id.is_some() || pane.ai_resume_command.is_some())
-    {
+    // The pane's own identity is the conversation it last ran, newer than any
+    // copy archived on an earlier restore, so it replaces that copy. Keeping
+    // the older one dropped the only record of the conversation just lost.
+    if pane.ai_session_id.is_some() || pane.ai_resume_command.is_some() {
         // Failed validation/admission removes execution authority, not recovery data.
         // This archive is inert: candidates() only reads it back when the
         // provider itself archived the conversation.
@@ -1106,6 +1107,32 @@ mod tests {
             prepared.panes[&2].identity.as_ref().unwrap().session_id,
             "current-thread"
         );
+    }
+
+    #[test]
+    fn failing_identity_replaces_an_older_recovery_copy() {
+        // A pane that once lost a conversation, then ran a newer one whose
+        // history is gone too: recovery must name the newer conversation.
+        let f = Fixture::new();
+        let newer = uuid::Uuid::new_v4().to_string();
+        let mut pane = f.pane(1, "codex", &newer);
+        pane.ai_resume_command = build_ai_resume_command(Some("codex"), Some(&newer));
+        pane.archived_ai_resume = Some(crate::session_restore::models::ArchivedAIResumeMetadata {
+            provider_archived: false,
+            provider: Some("codex".into()),
+            session_id: Some("older-thread".into()),
+            resume_command: Some("codex resume older-thread".into()),
+            ..Default::default()
+        });
+        let prepared = prepare(&f.root, f.tab(vec![pane]), None);
+        assert_eq!(
+            prepared.panes[&1].resume_issue,
+            Some(ResumeIssue::UnavailableHistory)
+        );
+        let archived = prepared.saved.panes[0].archived_ai_resume.as_ref().unwrap();
+        assert_eq!(archived.session_id.as_deref(), Some(newer.as_str()));
+        assert!(archived.resume_command.as_deref().unwrap().contains(&newer));
+        assert!(!archived.provider_archived);
     }
 
     struct Fixture {
