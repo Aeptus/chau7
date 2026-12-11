@@ -130,6 +130,8 @@ impl Workspace {
         let Some(search) = self.search.as_mut() else {
             return;
         };
+        // An immediate refresh supersedes a pending output debounce.
+        search.refresh_task = None;
         // Follow the searched session's output (debounced by buffer size).
         if search.session_subscription.as_ref().map(|(id, _)| *id) != Some(session.entity_id()) {
             let subscription = cx.subscribe(&session, |this, session, event, cx| {
@@ -282,18 +284,16 @@ impl Workspace {
             let s = session.read(cx);
             let rows = s.grid.rows as i32;
             let offset = s.grid.display_offset as i32;
-            let viewport_row = line + offset;
-            if viewport_row < 0 || viewport_row >= rows {
-                let wanted = (-line + rows / 2).max(0);
-                s.scroll_lines(wanted - offset);
+            if let Some(delta) = scrollback_search::scroll_delta(*line, rows, offset) {
+                s.scroll_lines(delta);
+                session.update(cx, |s, cx| s.refresh(cx));
             }
-            session.update(cx, |s, cx| s.refresh(cx));
         }
         // Matches are kept as absolute lines (scrollback size + grid line),
         // so the view keeps them on their text while it scrolls and while
         // new output arrives (`TerminalHighlightView`).
         let history = session.read(cx).grid.scrollback_rows as i64;
-        let matches: Vec<(i64, std::ops::Range<usize>)> = search
+        let matches: crate::terminal::paint::SearchMatches = search
             .matches
             .iter()
             .map(|(line, range)| (history + *line as i64, range.clone()))
@@ -309,8 +309,11 @@ impl Workspace {
     pub(super) fn clear_highlights(&mut self, cx: &mut Context<Self>) {
         for entry in self.entries.values() {
             for view in entry.panes.read(cx).views() {
+                if view.read(cx).search_matches.is_empty() {
+                    continue;
+                }
                 view.update(cx, |v, cx| {
-                    v.search_matches.clear();
+                    v.search_matches = Default::default();
                     v.active_match = None;
                     cx.notify();
                 });

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Find stops refreshing idle terminals when the selected match is visible. Screen and print frames share highlight positions.
+
 - The recent command picker keeps the newest run by execution time, even after importing older history. Filtering by folder finds commands that also ran elsewhere or fell outside the global list.
 
 - Settings search counts matching sections in one pass. Editor auto-indent avoids copying the document prefix and handles cursor offsets inside Unicode characters.

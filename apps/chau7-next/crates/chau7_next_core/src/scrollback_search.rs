@@ -120,6 +120,16 @@ pub fn search_lines<T: AsRef<str>>(
     summary
 }
 
+/// Scroll only when the match is outside the viewport. A session refresh
+/// emits output, which would otherwise schedule another search indefinitely.
+pub fn scroll_delta(line: i32, rows: i32, offset: i32) -> Option<i32> {
+    if rows <= 0 || (0..rows).contains(&(line + offset)) {
+        return None;
+    }
+    let delta = (rows / 2 - line).max(0) - offset;
+    (delta != 0).then_some(delta)
+}
+
 /// Delay before refreshing matches after new output, by buffer size in
 /// lines (`scheduleSearchRefresh`: 50, 100 or 150 ms).
 pub fn refresh_debounce_ms(buffer_lines: usize) -> u64 {
@@ -228,6 +238,17 @@ mod tests {
         let rows = std::iter::once((0, "x".repeat(MAX_MATCHES))).chain(unread());
         let s = search_lines(rows, "x", options);
         assert_eq!(s.preview[0].highlights.len(), MAX_MATCHES);
+    }
+
+    #[test]
+    fn visible_matches_need_no_refresh_after_scrolling() {
+        assert_eq!(scroll_delta(-10, 5, 10), None);
+        assert_eq!(scroll_delta(-6, 5, 10), None);
+        assert_eq!(scroll_delta(-11, 5, 10), Some(3));
+        assert_eq!(scroll_delta(-5, 5, 10), Some(-3));
+        assert_eq!(scroll_delta(4, 5, 10), Some(-10));
+        assert_eq!(scroll_delta(4, 5, 0), None);
+        assert_eq!(scroll_delta(-1, 0, 0), None);
     }
 
     #[test]

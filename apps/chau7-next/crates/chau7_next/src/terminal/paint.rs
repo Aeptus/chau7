@@ -258,6 +258,9 @@ impl Overlays {
     }
 }
 
+/// Immutable between search updates and shared by screen and print frames.
+pub type SearchMatches = Arc<[(i64, Range<usize>)]>;
+
 /// What `render` knows before layout.
 pub struct FrameInputs {
     pub gpu_renderer: bool,
@@ -271,7 +274,7 @@ pub struct FrameInputs {
     pub match_color: Hsla,
     pub active_match_color: Hsla,
     /// Search matches as (absolute line, columns) and the current one.
-    pub matches: Vec<(i64, Range<usize>)>,
+    pub matches: SearchMatches,
     pub active_match: Option<usize>,
     pub marked_text: Option<String>,
     /// Viewport rows tinted as dangerous (typed command lines and output
@@ -291,7 +294,7 @@ impl FrameInputs {
         metrics: CellMetrics,
         focused: bool,
         cursor_on: bool,
-        matches: Vec<(i64, Range<usize>)>,
+        matches: SearchMatches,
         active_match: Option<usize>,
         marked_text: Option<String>,
     ) -> Self {
