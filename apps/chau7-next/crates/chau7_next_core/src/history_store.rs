@@ -369,17 +369,49 @@ impl HistoryStore {
     /// The newest record of each distinct command containing `query` (all
     /// when empty): the command picker's list.
     pub fn recent_unique(&self, query: &str, limit: usize) -> Vec<HistoryRecord> {
-        self.query(
-            &format!(
-                "SELECT {COLUMNS} FROM history
-                 WHERE id IN (SELECT MAX(id) FROM history WHERE command LIKE ?1 ESCAPE '\\' GROUP BY command)
-                 ORDER BY timestamp DESC, id DESC LIMIT ?2"
-            ),
-            &[
-                Value::Text(format!("%{}%", like_escape(query))),
-                Value::Integer(limit as i64),
-            ],
-        )
+        self.recent_unique_in(query, None, limit)
+    }
+
+    /// Apply folder scope before deduplicating commands and limiting results.
+    pub fn recent_unique_in(
+        &self,
+        query: &str,
+        directory: Option<&str>,
+        limit: usize,
+    ) -> Vec<HistoryRecord> {
+        // Imports can arrive out of order. Walk the timestamp index newest
+        // first and stop as soon as the picker has enough distinct commands.
+        let run = || -> rusqlite::Result<Vec<HistoryRecord>> {
+            let scope = if directory.is_some() {
+                " AND directory = ?2"
+            } else {
+                ""
+            };
+            let mut stmt = self.conn.prepare_cached(&format!(
+                "SELECT {COLUMNS} FROM history WHERE command LIKE ?1 ESCAPE '\\'{scope}
+                 ORDER BY timestamp DESC, id DESC"
+            ))?;
+            let pattern = format!("%{}%", like_escape(query));
+            let mut rows = match directory {
+                Some(dir) => stmt.query([pattern.as_str(), dir])?,
+                None => stmt.query([pattern])?,
+            };
+            let mut seen = std::collections::HashSet::new();
+            let mut records = Vec::new();
+            while records.len() < limit {
+                let Some(row) = rows.next()? else { break };
+                let command = row.get_ref(1)?.as_str()?;
+                if !seen.contains(command) {
+                    seen.insert(command.to_owned());
+                    records.push(read_record(row)?);
+                }
+            }
+            Ok(records)
+        };
+        run().unwrap_or_else(|err| {
+            log::warn!("history store unique query failed: {err}");
+            Vec::new()
+        })
     }
 
     /// The newest records that ran in exactly `directory`.
@@ -851,6 +883,46 @@ mod tests {
         let names: Vec<_> = list.iter().map(|r| r.command.as_str()).collect();
         assert_eq!(names, ["ls", "pwd"]);
         assert_eq!(s.recent_unique("pw", 10).len(), 1);
+    }
+
+    #[test]
+    fn recent_unique_uses_command_time_then_insertion_order() {
+        let s = store();
+        let mut latest = at("cargo test", 0.0);
+        latest.exit_code = Some(1);
+        s.insert(&latest).unwrap();
+        s.insert(&at("cargo build", -1.0)).unwrap();
+        // An older record imported later must not displace the newest run.
+        s.insert(&at("cargo test", -60.0)).unwrap();
+        let hits = s.recent_unique("cargo", 1);
+        assert_eq!(hits[0].command, "cargo test");
+        assert_eq!(hits[0].exit_code, Some(1));
+        latest.exit_code = Some(0);
+        s.insert(&latest).unwrap();
+        assert_eq!(s.recent_unique("", 1)[0].exit_code, Some(0));
+        assert!(s.recent_unique("cargo", 0).is_empty());
+    }
+
+    #[test]
+    fn folder_scope_precedes_deduplication_and_limit() {
+        let s = store();
+        for (command, dir, offset) in [
+            ("echo 10%", "/here", -30.0),
+            ("echo 10%", "/elsewhere", -20.0),
+            ("pwd", "/elsewhere", -10.0),
+        ] {
+            let mut record = at(command, offset);
+            record.directory = Some(dir.into());
+            s.insert(&record).unwrap();
+        }
+        let hits = s.recent_unique_in("", Some("/here"), 1);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].command, "echo 10%");
+        assert_eq!(hits[0].directory.as_deref(), Some("/here"));
+        assert_eq!(
+            s.recent_unique_in("%", Some("/elsewhere"), 1)[0].command,
+            "echo 10%"
+        );
     }
 
     #[test]

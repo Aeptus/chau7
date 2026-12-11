@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The recent command picker keeps the newest run by execution time, even after importing older history. Filtering by folder finds commands that also ran elsewhere or fell outside the global list.
+
+- Settings search counts matching sections in one pass. Editor auto-indent avoids copying the document prefix and handles cursor offsets inside Unicode characters.
+
 - Terminal Find highlights regular expressions and whole words in previews and stops reading scrollback once it finds 400 matches.
 
 - History and live log readers keep records written during startup and handle a gap during log rotation. Blank lines and CRLF endings no longer crowd records out of the initial history.
