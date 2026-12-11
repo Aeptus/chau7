@@ -175,14 +175,12 @@ impl<T> FileTailer<T> {
             if let Some(dir) = self.config.path.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            let _ = File::create(&self.config.path);
+            let _ = File::create_new(&self.config.path);
         }
-        let items = if prefill_lines > 0 {
-            self.prefill(prefill_lines)
-        } else {
-            Vec::new()
-        };
-        let meta = std::fs::metadata(&self.config.path).ok();
+        // Keep the offset and prefill on the same snapshot. A parser can
+        // take long enough for more records to arrive or the file to rotate.
+        let file = File::open(&self.config.path).ok();
+        let meta = file.as_ref().and_then(|f| f.metadata().ok());
         self.offset = meta.as_ref().map_or(0, std::fs::Metadata::len);
         self.file_id = meta.as_ref().and_then(file_id);
         self.buffer.clear();
@@ -191,19 +189,14 @@ impl<T> FileTailer<T> {
             self.config.path.display(),
             self.offset
         );
-        items
+        match file {
+            Some(file) if prefill_lines > 0 && self.offset > 0 => self.prefill(file, prefill_lines),
+            _ => Vec::new(),
+        }
     }
 
-    fn prefill(&mut self, count: usize) -> Vec<T> {
-        let Ok(mut file) = File::open(&self.config.path) else {
-            return Vec::new();
-        };
-        let Ok(size) = file.metadata().map(|m| m.len()) else {
-            return Vec::new();
-        };
-        if size == 0 {
-            return Vec::new();
-        }
+    fn prefill(&mut self, mut file: File, count: usize) -> Vec<T> {
+        let size = self.offset;
         let read_size = size.min(PREFILL_MAX_BYTES);
         let start = size - read_size;
         if file.seek(SeekFrom::Start(start)).is_err() {
@@ -213,26 +206,24 @@ impl<T> FileTailer<T> {
         if file.take(read_size).read_to_end(&mut data).is_err() {
             return Vec::new();
         }
-        let text = String::from_utf8_lossy(&data).replace('\r', "\n");
-        let mut parts: Vec<&str> = text.split('\n').collect();
-        if parts.last().is_some_and(|l| l.is_empty()) {
-            parts.pop();
+        let text = String::from_utf8_lossy(&data);
+        // Select from the end without allocating one entry per separator.
+        // Empty records (including the LF of CRLF) do not consume the limit.
+        let mut lines = text.split(['\r', '\n']);
+        if start > 0 {
+            lines.next();
         }
-        // A read that began mid-file starts with a partial line: drop it.
-        if start > 0 && !parts.is_empty() {
-            parts.remove(0);
-        }
-        let skip = parts.len().saturating_sub(count);
-        let mut items = Vec::new();
-        for line in &parts[skip..] {
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            if let Ok(item) = (self.parser)(trimmed) {
-                items.push(item);
-            }
-        }
+        let recent: Vec<_> = lines
+            .rev()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .take(count)
+            .collect();
+        let items: Vec<_> = recent
+            .into_iter()
+            .rev()
+            .filter_map(|line| (self.parser)(line).ok())
+            .collect();
         if !items.is_empty() {
             log::trace!(
                 "file tailer prefill {} lines: {}",
@@ -259,10 +250,11 @@ impl<T> FileTailer<T> {
                 self.config.path.display()
             );
         }
-        self.file_id = id;
         let Some(size) = size else {
+            // Keep the previous identity across a gap in log rotation.
             return Vec::new();
         };
+        self.file_id = id;
         if size == self.offset {
             return Vec::new();
         }
@@ -499,6 +491,35 @@ mod tests {
         assert_eq!(t.start(3), ["3", "4", "5"]);
         append(&path, "6\n");
         assert_eq!(t.poll(), ["6"]);
+    }
+
+    #[test]
+    fn prefill_counts_nonblank_records_and_preserves_concurrent_appends() {
+        let path = temp("prefill-append");
+        append(&path, "one\r\ntwo\r\n  \r\nthree\r\n");
+        let mut t = FileTailer::new(TailerConfig::new(path.clone()), move |line| {
+            if line == "three" {
+                append(&path, "four\n");
+            }
+            Ok(line.to_owned())
+        });
+        assert_eq!(t.start(2), ["two", "three"]);
+        assert_eq!(t.poll(), ["four"]);
+        assert!(t.poll().is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rotation_across_a_missing_poll_discards_the_old_fragment() {
+        let path = temp("rotation-gap");
+        let mut t = lines_tailer(&path);
+        t.start(0);
+        append(&path, "old");
+        assert!(t.poll().is_empty());
+        std::fs::rename(&path, path.with_extension("old")).unwrap();
+        assert!(t.poll().is_empty());
+        append(&path, "new line\n");
+        assert_eq!(t.poll(), ["new line"]);
     }
 
     #[test]

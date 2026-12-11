@@ -7,7 +7,7 @@
 //! the pane (command blocks) instead of the text, and disables Aa and .*.
 
 use chau7_next_core::scrollback_search::{
-    self, SearchOptions, highlight_ranges, refresh_debounce_ms,
+    self, MAX_MATCHES, MAX_PREVIEW_LINES, Preview, SearchOptions, refresh_debounce_ms,
 };
 use gpui::{
     Context, Div, Entity, EntityId, HighlightStyle, Stateful, StyledText, Subscription, Task,
@@ -52,7 +52,7 @@ pub(super) struct SearchState {
     /// "Invalid regex".
     error: Option<String>,
     /// First matching lines (up to 12).
-    preview: Vec<String>,
+    preview: Vec<Preview>,
     /// Output of the searched session refreshes the matches (TRM-051).
     session_subscription: Option<(EntityId, Subscription)>,
     refresh_task: Option<Task<()>>,
@@ -184,7 +184,7 @@ impl Workspace {
             // `updateSemanticSearch`: commands containing the query, first
             // match current, previews "cmd (exit N)".
             let history = session.grid.scrollback_rows as i64;
-            let (found, previews) = session.semantic_search(&query, 400, 12);
+            let (found, previews) = session.semantic_search(&query, MAX_MATCHES, MAX_PREVIEW_LINES);
             let text_at = |abs: i64| {
                 i32::try_from(abs - history)
                     .ok()
@@ -205,7 +205,7 @@ impl Workspace {
                     Some((line, col..col + m.length))
                 })
                 .collect();
-            search.preview = previews;
+            search.preview = scrollback_search::command_previews(previews, &query);
             if reset || search.current.is_none_or(|c| c >= search.matches.len()) {
                 search.current = (!search.matches.is_empty()).then_some(0);
             }
@@ -216,10 +216,9 @@ impl Workspace {
         if !query.is_empty() {
             let history = session.grid.scrollback_rows as i32;
             let rows = session.grid.rows as i32;
-            let lines: Vec<(i32, String)> = ((-history)..rows)
-                .filter_map(|line| session.line_text(line).map(|t| (line, t)))
-                .collect();
-            let summary = scrollback_search::search_with(&lines, &query, search.options);
+            let lines =
+                ((-history)..rows).filter_map(|line| session.line_text(line).map(|t| (line, t)));
+            let summary = scrollback_search::search_lines(lines, &query, search.options);
             search.matches = summary.matches;
             search.preview = summary.preview;
             search.error = summary.error;
@@ -368,8 +367,6 @@ impl Workspace {
                 .child(crate::l10n::tr("No results"))
                 .into_any_element()
         } else {
-            let case_sensitive = search.options.case_sensitive;
-            let regex = search.options.regex;
             div()
                 .id("search-results")
                 .max_h(px(220.0))
@@ -378,23 +375,13 @@ impl Workspace {
                 .flex_col()
                 .gap_1()
                 .children(search.preview.iter().map(|line| {
-                    // `SearchResultRow`: the query highlighted, except for regex.
-                    let ranges = if regex {
-                        Vec::new()
-                    } else {
-                        highlight_ranges(line, &query, case_sensitive)
-                    };
-                    let byte_ranges: Vec<(std::ops::Range<usize>, HighlightStyle)> = ranges
-                        .into_iter()
-                        .map(|r| {
-                            let start = line.char_indices().nth(r.start).map(|(i, _)| i);
-                            let end = line
-                                .char_indices()
-                                .nth(r.end)
-                                .map(|(i, _)| i)
-                                .unwrap_or(line.len());
+                    let byte_ranges = line
+                        .highlights
+                        .iter()
+                        .cloned()
+                        .map(|range| {
                             (
-                                start.unwrap_or(line.len())..end,
+                                range,
                                 HighlightStyle {
                                     color: Some(gpui::white()),
                                     background_color: Some(orange.opacity(0.6)),
@@ -402,13 +389,13 @@ impl Workspace {
                                 },
                             )
                         })
-                        .collect();
+                        .collect::<Vec<_>>();
                     div()
                         .text_xs()
                         .text_color(chrome.text_muted)
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .child(StyledText::new(line.clone()).with_highlights(byte_ranges))
+                        .child(StyledText::new(line.text.clone()).with_highlights(byte_ranges))
                 }))
                 .into_any_element()
         };

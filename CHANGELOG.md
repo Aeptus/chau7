@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Terminal Find highlights regular expressions and whole words in previews and stops reading scrollback once it finds 400 matches.
+
+- History and live log readers keep records written during startup and handle a gap during log rotation. Blank lines and CRLF endings no longer crowd records out of the initial history.
+
 - Notifications name the tab and repository they come from: the tab and status are the bold title, the repository and agent the subtitle, and the agent's message the body, tidied and shortened. A tab's notifications group together in Notification Center. New installs keep notifications on screen until dismissed, and Settings explains how to do that when macOS hides them after a few seconds.
 
 - When a restored Codex conversation can no longer be resumed because its history file is gone, name the folder that held it and the folder that no longer exists, such as a deleted month under ~/.codex/sessions.
