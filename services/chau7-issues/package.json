@@ -14,8 +14,8 @@
     "cutover": "bash Scripts/cutover-from-legacy-relay.sh"
   },
   "devDependencies": {
-    "prettier": "3.10.1",
-    "wrangler": "4.167.0"
+    "prettier": "3.10.2",
+    "wrangler": "4.171.1"
   },
   "overrides": {
     "sharp": "0.35.5",
