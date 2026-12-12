@@ -1491,24 +1491,6 @@ pub fn sections_matching_in(lang: Lang, query: &str) -> Vec<(SettingsSection, us
         .collect()
 }
 
-/// Resolve the same normalized row/header title used by Swift settings anchors.
-pub fn search_anchor_id(title: &str, section: Option<SettingsSection>) -> Option<&'static str> {
-    fn normalized(s: &str) -> String {
-        s.split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .to_lowercase()
-    }
-    let title = normalized(title);
-    SEARCHABLE_SETTINGS
-        .iter()
-        .find(|setting| {
-            section.is_none_or(|s| s == setting.section)
-                && normalized(&setting.localized_title()) == title
-        })
-        .map(|setting| setting.anchor_id)
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsNavigation {
     pub selection: SettingsSection,

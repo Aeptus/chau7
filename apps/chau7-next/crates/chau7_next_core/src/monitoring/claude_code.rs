@@ -29,8 +29,6 @@ pub const MAX_TRACKED_SESSIONS: usize = 256;
 pub const IDLE_THRESHOLD: f64 = 60.0;
 /// `minimumIdleCheckInterval`.
 pub const MINIMUM_IDLE_CHECK_INTERVAL: f64 = 1.0;
-/// `claudeWaitingInputFallbackDelay` in `AppModel`.
-pub const WAITING_INPUT_FALLBACK_DELAY: f64 = 0.75;
 
 /// One hook event (`ClaudeCodeEvent`). Times are Unix seconds.
 #[derive(Debug, Clone, PartialEq)]

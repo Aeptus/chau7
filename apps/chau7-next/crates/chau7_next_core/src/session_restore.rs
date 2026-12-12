@@ -554,18 +554,6 @@ pub(crate) fn numeric_children(dir: &Path) -> Vec<PathBuf> {
     names.into_iter().map(|n| dir.join(n)).collect()
 }
 
-/// Restore discovery shares the current Swift 14-day resolver. Exact native-ID
-/// validation searches every known day independently of this directory limit.
-pub fn codex_session_candidates(home: &Path, directory: &str) -> Vec<SessionCandidate> {
-    crate::monitoring::codex_sessions::session_candidates_with_limit(home, directory, None, 14)
-        .into_iter()
-        .map(|(session_id, touched_at)| SessionCandidate {
-            session_id,
-            touched_at,
-        })
-        .collect()
-}
-
 /// Session id of the AI tool `provider` ("claude" or "codex") that ran in
 /// `directory`, skipping ids already given to another pane. When several
 /// sessions match, the one touched closest to `reference_date` (the pane's

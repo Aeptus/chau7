@@ -43,7 +43,7 @@ pub fn init(default_path: &Path) {
         let path = env("CHAU7_PTY_DUMP_PATH")
             .map(PathBuf::from)
             .unwrap_or_else(|| default_path.to_path_buf());
-        let max_bytes = env("CHAU7_PTY_DUMP_MAX_BYTES")
+        let max_bytes = env(chau7_next_core::env_vars::PTY_DUMP_MAX_BYTES)
             .and_then(|v| v.trim().parse().ok())
             .filter(|v| *v > 0)
             .unwrap_or(shell_output::DEFAULT_CAPTURE_MAX_BYTES);

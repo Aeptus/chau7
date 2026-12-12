@@ -384,26 +384,18 @@ fn replacement_args(previous: Option<&Array>, args: &[String]) -> Array {
     array
 }
 
-/// Write `text` to `path` atomically: a temporary file in the same folder
-/// (permissions copied from the existing file), then a rename. A symbolic
-/// link is followed so the link itself stays in place.
-pub fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
-    write_checked(path, text, None, false)
-}
-
-/// Like [`write_atomically`], but the file is read again right before the
-/// rename and nothing is written when it is no longer `expected` (`None`:
-/// absent), because another tool (Claude Code rewrites `~/.claude.json`
-/// often) changed it since it was read. That case is a `WouldBlock` error, so
-/// the caller merges again.
+/// Write through a sibling temporary file, following symlinks and preserving
+/// existing permissions. Recheck the file just before renaming. If it differs
+/// from `expected` (where `None` means absent), return `WouldBlock` so the
+/// caller can merge concurrent changes and retry.
 pub fn write_if_unchanged(path: &Path, expected: Option<&str>, text: &str) -> std::io::Result<()> {
-    write_checked(path, text, Some(expected), false)
+    write_checked(path, text, expected, false)
 }
 
 fn write_checked(
     path: &Path,
     text: &str,
-    expected: Option<Option<&str>>,
+    expected: Option<&str>,
     private: bool,
 ) -> std::io::Result<()> {
     let target = match std::fs::symlink_metadata(path) {
@@ -440,18 +432,16 @@ fn write_checked(
         if private {
             make_private(&tmp)?;
         }
-        if let Some(expected) = expected {
-            let current = match std::fs::read_to_string(&target) {
-                Ok(text) => Some(text),
-                Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
-                Err(err) => return Err(err),
-            };
-            if current.as_deref() != expected {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::WouldBlock,
-                    "changed by another program while updating",
-                ));
-            }
+        let current = match std::fs::read_to_string(&target) {
+            Ok(text) => Some(text),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(err) => return Err(err),
+        };
+        if current.as_deref() != expected {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "changed by another program while updating",
+            ));
         }
         std::fs::rename(&tmp, &target)
     })();
@@ -527,7 +517,7 @@ fn register_transport(client: Client, home: &Path, name: &str, entry: Transport<
             }
             return Outcome::Unchanged;
         };
-        match write_checked(&path, &text, Some(existing.as_deref()), private) {
+        match write_checked(&path, &text, existing.as_deref(), private) {
             Ok(()) => return Outcome::Written,
             Err(err) if err.kind() == std::io::ErrorKind::WouldBlock => {
                 std::thread::sleep(std::time::Duration::from_millis(50));

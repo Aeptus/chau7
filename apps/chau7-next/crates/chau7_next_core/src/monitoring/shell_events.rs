@@ -20,8 +20,6 @@ use crate::shell_session::standardize_path;
 
 /// Tiers of the long-running event, in seconds.
 pub const LONG_RUNNING_TIERS: [u64; 3] = [30, 60, 300];
-/// How often the long-running check runs.
-pub const LONG_RUNNING_CHECK_SECS: u64 = 5;
 /// Minimum seconds between two matches of one pattern.
 pub const PATTERN_COOLDOWN: f64 = 5.0;
 
