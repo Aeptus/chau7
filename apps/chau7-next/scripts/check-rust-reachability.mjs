@@ -3,7 +3,7 @@
 // uses require review, so this is not a replacement for reachability analysis.
 import { readFile, readdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 const root = fileURLToPath(new URL("../crates/", import.meta.url));
 const core = "chau7_next_core/src/";
@@ -44,5 +44,35 @@ for (const { path, name, index, i } of declarations) {
   if (counts.get(name) !== 1) continue;
   const line = sources[i].slice(0, index).split("\n").length;
   console.error(`crates/${path}:${line} unused core export ${name}`);
+  process.exitCode = 1;
+}
+
+// Follow file modules from the GPUI binary, including all cfg branches.
+// This covers the app's top-level mod declarations and literal #[path]
+// overrides. Inline modules with external children or generated includes
+// need explicit support if introduced.
+const app = "chau7_next/src/";
+const modules = new Map();
+for (const [i, file] of files.entries()) {
+  if (file.startsWith(app)) modules.set(file.slice(app.length), sources[i]);
+}
+if (!modules.has("main.rs")) throw new Error("Missing GPUI entry point");
+const reached = new Set(["main.rs"]);
+for (const file of reached) {
+  const dir = posix.dirname(file);
+  const base = file === "main.rs" || posix.basename(file) === "mod.rs" ? dir : file.slice(0, -3);
+  const pattern = /^(?:#\[path\s*=\s*"([^"]+)"\]\s*)?(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+);/gm;
+  for (const [, override, name] of modules.get(file).matchAll(pattern)) {
+    const children = override
+      ? [posix.join(dir, override)]
+      : [posix.join(base, name + ".rs"), posix.join(base, name, "mod.rs")];
+    for (const child of children) {
+      if (modules.has(child)) reached.add(child);
+    }
+  }
+}
+for (const file of modules.keys()) {
+  if (reached.has(file)) continue;
+  console.error('crates/' + app + file + ':1 unreachable GPUI module');
   process.exitCode = 1;
 }
