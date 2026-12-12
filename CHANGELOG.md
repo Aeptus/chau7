@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Recording playback skips invalid timestamps and rejects unsupported versions. Telemetry no longer wraps invalid tab IDs or labels unknown tool statuses as successful.
+
 - Changing Log Prompt Previews now reconfigures the analytics proxy. Settings changes wait for the previous helper off the UI thread and discard stale status updates.
 
 - The analytics proxy reports invalid startup options before opening its database. Chau7 stops retrying invalid settings and still restarts the proxy after a crash.
