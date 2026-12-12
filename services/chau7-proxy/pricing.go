@@ -168,6 +168,7 @@ var CustomPricingOverrides map[string]ModelPricing
 // Only InputPerMillion and OutputPerMillion are required.
 // Cache and reasoning fields default to the standard multipliers when zero.
 func LoadCustomPricing() {
+	CustomPricingOverrides = nil
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return
@@ -175,36 +176,53 @@ func LoadCustomPricing() {
 	path := filepath.Join(home, ".chau7", "pricing.json")
 	data, err := os.ReadFile(path) // #nosec G304 -- fixed .chau7/pricing.json under the current user home
 	if err != nil {
-		return // file missing — normal
+		if !os.IsNotExist(err) {
+			diagnosticLogf("pricing: cannot read overrides: %v", err)
+		}
+		return
 	}
-	var overrides map[string]ModelPricing
+	type entry struct {
+		ModelPricing
+		InputPerMillion  *float64
+		OutputPerMillion *float64
+	}
+	var overrides map[string]entry
 	if err := json.Unmarshal(data, &overrides); err != nil {
 		diagnosticLogf("pricing: failed to parse %s: %v", path, err)
 		return
 	}
-	CustomPricingOverrides = overrides
-	diagnosticLogf("pricing: loaded %d custom overrides from %s", len(overrides), path)
+	CustomPricingOverrides = make(map[string]ModelPricing, len(overrides))
+	for model, raw := range overrides {
+		rates := raw.ModelPricing
+		if strings.TrimSpace(model) == "" || raw.InputPerMillion == nil || raw.OutputPerMillion == nil ||
+			*raw.InputPerMillion < 0 || *raw.OutputPerMillion < 0 || rates.CacheCreationPerMillion < 0 ||
+			rates.CacheReadPerMillion < 0 || rates.ReasoningOutputPerMillion < 0 {
+			diagnosticLogf("pricing: skipping invalid rates for %q", model)
+			continue
+		}
+		rates.InputPerMillion, rates.OutputPerMillion = *raw.InputPerMillion, *raw.OutputPerMillion
+		CustomPricingOverrides[model] = rates
+	}
+	diagnosticLogf("pricing: loaded %d custom overrides from %s", len(CustomPricingOverrides), path)
 }
 
 // GetPricing returns the pricing for a model, with fallback to estimated pricing.
 // Custom overrides from ~/.chau7/pricing.json take precedence over the built-in table.
 func GetPricing(provider Provider, model string) ModelPricing {
-	// Try custom overrides first
-	if CustomPricingOverrides != nil {
-		if pricing, ok := CustomPricingOverrides[model]; ok {
+	// Peel version segments from the right. A more specific built-in
+	// model takes precedence over a custom rate for its broader family.
+	for name := model; name != ""; {
+		if pricing, ok := CustomPricingOverrides[name]; ok {
 			return pricing
 		}
-	}
-	// Try exact match first
-	if pricing, ok := PricingTable[model]; ok {
-		return pricing
-	}
-
-	// Try prefix matching for versioned models
-	for knownModel, pricing := range PricingTable {
-		if strings.HasPrefix(model, knownModel) {
+		if pricing, ok := PricingTable[name]; ok {
 			return pricing
 		}
+		i := strings.LastIndexByte(name, '-')
+		if i <= 0 {
+			break
+		}
+		name = name[:i]
 	}
 
 	// Fallback to provider defaults (conservative estimates).
