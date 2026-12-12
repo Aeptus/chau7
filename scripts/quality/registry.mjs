@@ -565,18 +565,6 @@ export const gates = [
     },
   },
   {
-    id: "staged-precommit-review",
-    modes: STAGED_ONLY,
-    scope: "staged",
-    wave: "audit",
-    tags: ["ai", "review"],
-    cacheable: false,
-    inputs: ["scripts/pre-commit-review"],
-    applies: (context) => context.stagedFiles.length > 0,
-    rerun: "pnpm quality:staged --include=staged-precommit-review",
-    run: async (context) => runShellScript(context, "./scripts/pre-commit-review"),
-  },
-  {
     id: "staged-shellcheck",
     modes: STAGED_ONLY,
     scope: "staged",

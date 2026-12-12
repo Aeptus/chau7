@@ -47,11 +47,10 @@ missing hook configuration. `pnpm install` skips hook preparation in CI and when
 this package is copied outside its own Git repository. Hooks share the repository's
 relative `.husky` path across worktrees. CI remains the required server-side gate.
 The legacy `tools/git-hooks` path includes pre-commit, pre-push and post-commit
-maintenance shims. Optional advisory pre-commit AI review is separately documented;
-missing security audit tools are blocking, never silently skipped.
+maintenance shims that delegate to the corresponding .husky scripts.
+Missing security audit tools are blocking, never silently skipped.
 
-Run `pnpm test` for Node quality tests and both Python unittest suites (review
-helper and isolated PentAGI logic). These tests use temporary fixtures and do not
+Run `pnpm test` for Node quality tests and both Python unittest suites (smoke tool defaults and isolated PentAGI logic). These tests use temporary fixtures and do not
 contact live Chau7 or require a running container. For the iOS app's shared Swift
 code, run `swift test --package-path apps/chau7-ios/Chau7Core`; the iOS app build
 itself runs through `xcodebuild` in native CI.
@@ -67,8 +66,7 @@ Hooks use deterministic escape hatches so you can unblock yourself without reach
 | Anti-slop regex suite only | `CHAU7_SKIP_ANTISLOP=1 git commit ...` |
 | Design-system ratchet only | `CHAU7_SKIP_DS_CHECK=1 git commit ...` |
 | Docs-staged rule only | `CHAU7_SKIP_DOC_CHECK=1 git commit ...` |
-| AI pre-commit review only | `CHAU7_PRE_COMMIT_REVIEW_ENABLED=0 git commit ...` |
-| Silence the "Chau7 not running" banner | `CHAU7_PRE_COMMIT_REVIEW_QUIET=1 git commit ...` |
+
 
 Any use of a bypass should be explained in the commit message. The whole point of the ratchet is that touched files ratchet up quality — bypassing defeats that.
 

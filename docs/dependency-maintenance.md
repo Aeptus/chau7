@@ -74,10 +74,7 @@ Remove that scoped override once the plugin selects a patched Zod release,
 with the same integration and audit checks.
 
 Repository text follows LF through .gitattributes; no history normalization was
-performed. The root CHANGELOG.md is the canonical changelog. Local
-`.chau7/pre-commit-review.conf` is ignored; the tracked `.example` documents the
-optional advisory override. The existing script has matching defaults when the
-local file is absent. Do not author product commits with a fixture identity:
+performed. The root CHANGELOG.md is the canonical changelog. Do not author product commits with a fixture identity:
 `git var GIT_AUTHOR_IDENT` must show the real configured author. If local settings
 mask a correct global identity, remove only those local user.name/user.email
 overrides. Developer prerequisite checks reject known test identities.

@@ -406,6 +406,9 @@ export function validateRegistry(gates) {
     if (!gate?.id || !/^[a-z0-9][a-z0-9-]*$/.test(gate.id)) {
       errors.push(`${label}: missing stable kebab-case id`);
     }
+    if (gate.id === "staged-precommit-review" || gate.inputs?.includes?.("scripts/pre-commit-review")) {
+      errors.push("retired Swift review hook");
+    }
     if (ids.has(gate.id)) errors.push(`${label}: duplicate id`);
     ids.add(gate.id);
     if (!Array.isArray(gate.modes) || gate.modes.some((mode) => !VALID_MODES.includes(mode))) {
