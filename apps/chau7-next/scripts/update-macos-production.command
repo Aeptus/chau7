@@ -51,7 +51,6 @@ ARTIFACTS = {
     "Chau7": "Contents/MacOS/Chau7",
     "chau7-next-mcp-bridge": "Contents/MacOS/chau7-next-mcp-bridge",
     "chau7-next-cli": "Contents/MacOS/chau7-next-cli",
-    "chau7-md": "Contents/MacOS/chau7-md",
     "chau7-remote": "Contents/MacOS/chau7-remote",
     "chau7-proxy": "Contents/MacOS/chau7-proxy",
 }

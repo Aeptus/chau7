@@ -76,7 +76,6 @@ EXPECTED_EXECUTABLES=(
   Chau7
   chau7-next-mcp-bridge
   chau7-next-cli
-  chau7-md
   chau7-remote
   chau7-proxy
 )

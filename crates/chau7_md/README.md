@@ -3,6 +3,8 @@
 Terminal markdown renderer. Reads markdown from a file or stdin and outputs
 ANSI-formatted text tuned for dark terminal backgrounds.
 
+Install the standalone CLI from the repository root with `cargo install --locked --path crates/chau7_md`.
+
 ## Usage
 
 ```bash

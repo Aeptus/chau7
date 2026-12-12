@@ -11,7 +11,6 @@ FAKE_BIN="$TMP_ROOT/fake-bin"
 FAKE_STATE="$TMP_ROOT/fake-state"
 FIXTURE_ROOT="$TMP_ROOT/repo"
 FIXTURE_APP="$FIXTURE_ROOT/apps/chau7-next"
-FIXTURE_HELPERS="$FIXTURE_ROOT/crates"
 
 mkdir -p "$FAKE_BIN" "$FAKE_STATE"
 trap 'rm -rf "$TMP_ROOT"' EXIT
@@ -31,7 +30,7 @@ assert_file_contains() {
 # the CI-wide CARGO_INCREMENTAL=0 override when one is already set.
 (
   unset BUILD_MODE CARGO_INCREMENTAL BUILD_LOG CARGO_BUILD_VERBOSE
-  unset CARGO_TARGET_DIR HELPER_TARGET_DIR
+  unset CARGO_TARGET_DIR
   unset CARGO_PROFILE_RELEASE_DEBUG CARGO_PROFILE_RELEASE_STRIP
   unset CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG
   unset CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP
@@ -165,9 +164,6 @@ mkdir -p "$out_dir"
 case "$PWD" in
   */apps/chau7-next)
     products=(chau7-next chau7-next-mcp-bridge chau7-next-cli)
-    ;;
-  */crates)
-    products=(chau7-md)
     ;;
   *) exit 3 ;;
 esac
@@ -321,7 +317,6 @@ mkdir -p \
   "$FIXTURE_APP/resources/licenses/qrcodegen" \
   "$FIXTURE_APP/vendor/history/0.3.8" \
   "$FIXTURE_ROOT/services/chau7-proxy" \
-  "$FIXTURE_HELPERS" \
   "$FIXTURE_ROOT/services/chau7-remote"
 sed "s|/usr/bin/xcrun|$FAKE_BIN/xcrun|" "$APP_ROOT/scripts/bundle-macos.sh" > "$FIXTURE_APP/scripts/bundle-macos.sh"
 chmod 755 "$FIXTURE_APP/scripts/bundle-macos.sh"
@@ -345,10 +340,9 @@ run_fake_bundle() {
   local mode="$1"
   local label="$2"
   local target_cache="$3"
-  local helper_cache="$4"
-  local verbose="$5"
-  local jobs="$6"
-  local channel="${7:-next}"
+  local verbose="$4"
+  local jobs="$5"
+  local channel="${6:-next}"
   local output_dir="$TMP_ROOT/out-$label"
   local app_name='Chau7 Next'
   local metadata_stem='Chau7-Next'
@@ -372,7 +366,6 @@ run_fake_bundle() {
   fi
   if [[ "$mode" != default ]]; then env_args+=("BUILD_MODE=$mode"); fi
   if [[ -n "$target_cache" ]]; then env_args+=("CARGO_TARGET_DIR=$target_cache"); fi
-  if [[ -n "$helper_cache" ]]; then env_args+=("HELPER_TARGET_DIR=$helper_cache"); fi
   if [[ "$verbose" == 1 ]]; then
     env_args+=(CARGO_BUILD_VERBOSE=1 "BUILD_LOG=target/logs/$label.log")
   fi
@@ -402,12 +395,11 @@ validate_bundle() {
   local bundle="$1"
   local manifest="$2"
   local mode="$3"
-  local helper_target_dir="$4"
-  local app_target_dir="$5"
-  local verbose="$6"
-  local jobs="$7"
-  local channel="${8:-next}"
-  python3 - "$bundle" "$manifest" "$mode" "$helper_target_dir" "$app_target_dir" "$verbose" "$jobs" "$FAKE_STATE/codesign.log" "$channel" <<'PY'
+  local app_target_dir="$4"
+  local verbose="$5"
+  local jobs="$6"
+  local channel="${7:-next}"
+  python3 - "$bundle" "$manifest" "$mode" "$app_target_dir" "$verbose" "$jobs" "$FAKE_STATE/codesign.log" "$channel" <<'PY'
 import hashlib
 import json
 import pathlib
@@ -416,7 +408,7 @@ import sys
 
 bundle = pathlib.Path(sys.argv[1]).resolve()
 manifest_path = pathlib.Path(sys.argv[2]).resolve()
-mode, helper_target_dir, app_target_dir, verbose, jobs, codesign_log, channel = sys.argv[3:]
+mode, app_target_dir, verbose, jobs, codesign_log, channel = sys.argv[3:]
 verified_paths = set()
 for line in pathlib.Path(codesign_log).read_text().splitlines():
     arguments = shlex.split(line)
@@ -428,7 +420,6 @@ expected = {
     app_name: f"Contents/MacOS/{app_name}",
     "chau7-next-mcp-bridge": "Contents/MacOS/chau7-next-mcp-bridge",
     "chau7-next-cli": "Contents/MacOS/chau7-next-cli",
-    "chau7-md": "Contents/MacOS/chau7-md",
     "chau7-remote": "Contents/MacOS/chau7-remote",
     "chau7-proxy": "Contents/MacOS/chau7-proxy",
 }
@@ -493,10 +484,8 @@ expected_command = [
 if channel == "production":
     expected_command.extend(["--features", "chau7_next_core/production"])
 assert manifest["cargoCommands"]["app"] == expected_command
-assert manifest["cargoCommands"]["sharedHelpers"] == [
-    "cargo", "build", "--locked", "--release", *verbosity_args,
-    "--target", "aarch64-apple-darwin", "-p", "chau7_md",
-]
+assert set(manifest["cargoCommands"]) == {"app"}
+assert not (bundle / "Contents/MacOS/chau7-md").exists()
 assert set(manifest["artifacts"]) == set(expected)
 assert manifest["profile"]["optLevel"] == 3
 assert manifest["profile"]["codegenUnits"] == 64
@@ -535,16 +524,13 @@ for name, relative_path in expected.items():
     if name != app_name:
         assert (bundle / relative_path).resolve() in verified_paths, name
 assert bundle in verified_paths
-helper = (bundle / expected["chau7-md"]).read_text()
-actual_helper_target = helper.split("targetdir=", 1)[1].splitlines()[0]
-assert pathlib.Path(actual_helper_target).resolve() == pathlib.Path(helper_target_dir).resolve(), helper
 PY
 }
 
 expect_diagnostic_failure() {
   local label="$1"
   local expected_error="$2"
-  if run_fake_bundle diagnostic "$label" '' '' 0 '' >/dev/null 2>&1; then
+  if run_fake_bundle diagnostic "$label" '' 0 '' >/dev/null 2>&1; then
     fail "$label unexpectedly passed diagnostic symbol validation"
   fi
   assert_file_contains "$FAKE_STATE/$label-package.log" "$expected_error"
@@ -559,61 +545,48 @@ expect_diagnostic_failure diagnostic-empty-dsym 'did not produce DWARF data'
 rm "$FAKE_STATE/dsymutil-empty"
 
 : > "$FAKE_STATE/nm-empty"
-if run_fake_bundle default fast-empty-symbols '' '' 0 '' >/dev/null 2>&1; then
+if run_fake_bundle default fast-empty-symbols '' 0 '' >/dev/null 2>&1; then
   fail 'fast packaging accepted an empty symbol map'
 fi
 assert_file_contains "$FAKE_STATE/fast-empty-symbols-package.log" 'empty or invalid Rust symbol map'
 rm "$FAKE_STATE/nm-empty"
 
-# Default fast packaging shares the per-worktree cache across Rust workspaces
+# Default fast packaging uses the per-worktree cache
 # and hashes bytes after fake codesign changes every executable.
 : > "$FAKE_STATE/go-args.log"
 : > "$FAKE_STATE/xcrun.log"
-fast_paths="$(run_fake_bundle default fast '' '' 0 '')"
+fast_paths="$(run_fake_bundle default fast '' 0 '')"
 assert_file_contains "$FAKE_STATE/xcrun.log" '--find nm'
 assert_file_contains "$FAKE_STATE/xcrun.log" '--find strip'
 fast_bundle="$(printf '%s\n' "$fast_paths" | sed -n '1p')"
 fast_manifest="$(printf '%s\n' "$fast_paths" | sed -n '2p')"
-validate_bundle "$fast_bundle" "$fast_manifest" fast "$FIXTURE_APP/target" "$FIXTURE_APP/target" 0 ''
+validate_bundle "$fast_bundle" "$fast_manifest" fast "$FIXTURE_APP/target" 0 ''
 assert_file_contains "$FAKE_STATE/go-args.log" '-s -w'
 [[ -f "$FIXTURE_APP/target/aarch64-apple-darwin/release/chau7-next" ]] || fail 'default main cache was not used'
-[[ -f "$FIXTURE_APP/target/aarch64-apple-darwin/release/chau7-md" ]] || fail 'default shared helper cache was not used'
 
-# Diagnostic mode gets its own default app and helper cache, with package
+# Diagnostic mode gets its own default app cache, with package
 # evidence still checking the expected target and all declared signed artifacts.
 : > "$FAKE_STATE/go-args.log"
 : > "$FAKE_STATE/xcrun.log"
-diagnostic_default_paths="$(run_fake_bundle diagnostic diagnostic-default '' '' 0 '')"
+diagnostic_default_paths="$(run_fake_bundle diagnostic diagnostic-default '' 0 '')"
 [[ "$(wc -l < "$FAKE_STATE/xcrun.log" | tr -d ' ')" -eq 2 ]] \
   || fail 'diagnostic mode did not resolve exactly dsymutil and dwarfdump'
 diagnostic_default_bundle="$(printf '%s\n' "$diagnostic_default_paths" | sed -n '1p')"
 diagnostic_default_manifest="$(printf '%s\n' "$diagnostic_default_paths" | sed -n '2p')"
 validate_bundle "$diagnostic_default_bundle" "$diagnostic_default_manifest" diagnostic \
-  "$FIXTURE_APP/target/diagnostic" "$FIXTURE_APP/target/diagnostic" 0 ''
+  "$FIXTURE_APP/target/diagnostic" 0 ''
 [[ -f "$FIXTURE_APP/target/diagnostic/aarch64-apple-darwin/release/chau7-next" ]] \
   || fail 'default diagnostic app cache was not used'
-[[ -f "$FIXTURE_APP/target/diagnostic/aarch64-apple-darwin/release/chau7-md" ]] \
-  || fail 'default diagnostic helper cache was not used'
 
-# Explicit relative cache paths resolve from the app workspace. HELPER_TARGET_DIR
-# wins for shared helpers even with CARGO_TARGET_DIR set; a stale default helper
-# is present to ensure the bundle uses the output from the selected cache.
+# Explicit relative cache paths resolve from the app workspace.
 custom_main="cache/main-target"
-custom_helpers="cache/helper-target"
-stale_helpers="$FIXTURE_APP/target/aarch64-apple-darwin/release"
-mkdir -p "$stale_helpers"
-printf 'stale-helper\n' > "$stale_helpers/chau7-md"
-chmod 755 "$stale_helpers/chau7-md"
 : > "$FAKE_STATE/go-args.log"
-custom_paths="$(run_fake_bundle diagnostic diagnostic "$custom_main" "$custom_helpers" 1 3)"
+custom_paths="$(run_fake_bundle diagnostic diagnostic "$custom_main" 1 3)"
 custom_bundle="$(printf '%s\n' "$custom_paths" | sed -n '1p')"
 custom_manifest="$(printf '%s\n' "$custom_paths" | sed -n '2p')"
 validate_bundle "$custom_bundle" "$custom_manifest" diagnostic \
-  "$FIXTURE_APP/$custom_helpers" "$FIXTURE_APP/$custom_main" 1 3
+  "$FIXTURE_APP/$custom_main" 1 3
 [[ -f "$FIXTURE_APP/$custom_main/aarch64-apple-darwin/release/chau7-next" ]] || fail 'explicit app CARGO_TARGET_DIR was ignored'
-[[ -f "$FIXTURE_APP/$custom_helpers/aarch64-apple-darwin/release/chau7-md" ]] || fail 'explicit helper HELPER_TARGET_DIR was ignored'
-custom_helpers_resolved="$(cd "$FIXTURE_APP/$custom_helpers" && pwd)"
-assert_file_contains "$custom_bundle/Contents/MacOS/chau7-md" "$custom_helpers_resolved"
 assert_file_contains "$FIXTURE_APP/target/logs/diagnostic.log" 'fake cargo build'
 if grep -Fq -- '-s -w' "$FAKE_STATE/go-args.log"; then
   fail 'diagnostic Go build unexpectedly stripped symbols'
@@ -622,11 +595,11 @@ fi
 # The production candidate opts into the shared core feature, gets the
 # production bundle identity, and records its prerelease label separately from
 # the numeric macOS short version and current workspace package version.
-production_paths="$(run_fake_bundle default production-rc '' '' 0 '' production)"
+production_paths="$(run_fake_bundle default production-rc '' 0 '' production)"
 production_bundle="$(printf '%s\n' "$production_paths" | sed -n '1p')"
 production_manifest="$(printf '%s\n' "$production_paths" | sed -n '2p')"
 validate_bundle "$production_bundle" "$production_manifest" fast \
-  "$FIXTURE_APP/target" "$FIXTURE_APP/target" 0 '' production
+  "$FIXTURE_APP/target" 0 '' production
 assert_file_contains "$FAKE_STATE/production-rc-package.log" 'chau7_next_core/production'
 assert_file_contains "$production_bundle/Contents/Info.plist" 'com.chau7.app'
 

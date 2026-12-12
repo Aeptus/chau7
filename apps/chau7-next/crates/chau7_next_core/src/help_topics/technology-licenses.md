@@ -42,7 +42,6 @@ The former SwiftUI/AppKit macOS app has been removed from the repository; it rem
 | Crate | Purpose |
 |------|---------|
 | `chau7_terminal` | Terminal emulation, used by the macOS and iOS apps |
-| `chau7_md` | Markdown-to-terminal rendering helper |
 
 ## Bundled Helper Binaries
 
@@ -50,7 +49,6 @@ The macOS app bundle includes these helper binaries next to the app executable:
 
 - `chau7-next-mcp-bridge`
 - `chau7-next-cli`
-- `chau7-md`
 - `chau7-proxy`
 - `chau7-remote`
 
