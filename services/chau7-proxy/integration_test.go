@@ -83,12 +83,11 @@ func TestIntegration_FullTaskLifecycle(t *testing.T) {
 	// Keep automatic confirmation and idle completion outside its execution window.
 	taskManager := NewTaskManager(db, ipc, 24*time.Hour, 24*time.Hour)
 	t.Cleanup(taskManager.Close)
-	baseline := NewBaselineEstimator(db, nil)
 	mockup, err := NewMockupClient("", "")
 	if err != nil {
 		t.Fatalf("Failed to create mockup client: %v", err)
 	}
-	proxy := NewProxyHandler(config, db, ipc, taskManager, baseline, mockup, nil)
+	proxy := NewProxyHandler(config, db, ipc, taskManager, nil, mockup, nil)
 	taskEndpoints := NewTaskEndpoints(taskManager, db)
 
 	// === Step 1: Make API call with correlation headers ===
@@ -338,8 +337,7 @@ func TestIntegration_ManualTaskTrigger(t *testing.T) {
 	ipc.SetDatabase(db)
 	taskManager := NewTaskManager(db, ipc, 5*time.Second, 30*time.Second)
 	t.Cleanup(taskManager.Close)
-	baseline := NewBaselineEstimator(db, nil)
-	proxy := NewProxyHandler(config, db, ipc, taskManager, baseline, nil, nil)
+	proxy := NewProxyHandler(config, db, ipc, taskManager, nil, nil, nil)
 
 	// Make API call with X-Chau7-New-Task header
 	reqBody := map[string]interface{}{
@@ -424,8 +422,7 @@ func TestIntegration_CandidateDismissal(t *testing.T) {
 	ipc.SetDatabase(db)
 	taskManager := NewTaskManager(db, ipc, 5*time.Second, 30*time.Second)
 	t.Cleanup(taskManager.Close)
-	baseline := NewBaselineEstimator(db, nil)
-	proxy := NewProxyHandler(config, db, ipc, taskManager, baseline, nil, nil)
+	proxy := NewProxyHandler(config, db, ipc, taskManager, nil, nil, nil)
 	taskEndpoints := NewTaskEndpoints(taskManager, db)
 
 	// Step 1: Create candidate via API call
@@ -536,8 +533,7 @@ func TestIntegration_HeaderBasedDismiss(t *testing.T) {
 	ipc.SetDatabase(db)
 	taskManager := NewTaskManager(db, ipc, 5*time.Second, 30*time.Second)
 	t.Cleanup(taskManager.Close)
-	baseline := NewBaselineEstimator(db, nil)
-	proxy := NewProxyHandler(config, db, ipc, taskManager, baseline, nil, nil)
+	proxy := NewProxyHandler(config, db, ipc, taskManager, nil, nil, nil)
 
 	// Step 1: First call creates candidate
 	reqBody := map[string]interface{}{
@@ -661,8 +657,7 @@ func TestIntegration_MultipleProviders(t *testing.T) {
 	ipc.SetDatabase(db)
 	taskManager := NewTaskManager(db, ipc, 5*time.Second, 30*time.Second)
 	t.Cleanup(taskManager.Close)
-	baseline := NewBaselineEstimator(db, nil)
-	proxy := NewProxyHandler(config, db, ipc, taskManager, baseline, nil, nil)
+	proxy := NewProxyHandler(config, db, ipc, taskManager, nil, nil, nil)
 
 	// Test Anthropic
 	t.Run("Anthropic", func(t *testing.T) {

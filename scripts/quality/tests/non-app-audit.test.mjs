@@ -3,6 +3,11 @@ import test from "node:test";
 import { audit, readSources } from "../../audit-non-app.mjs";
 import { gates } from "../registry.mjs";
 
+
+test("reject historical output as a measure of token savings", () => {
+  assert.match(audit({ "services/chau7-proxy/proxy.go": "p.db.UpdateModelOutputStats(model, 1)" }).join(), /speculative/);
+});
+
 test("service checks run before tests in affected and full suites", () => {
   const gate = gates.find(candidate => candidate.id === "non-app-audit");
   assert.equal(gate.wave, "static");
