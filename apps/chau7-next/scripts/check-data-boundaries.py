@@ -74,3 +74,8 @@ if re.search(r"\.read_to_end\s*\(", re.sub(r"\.take\(\w+\)\s*\.read_to_end", "",
 delivery = source.partition("let deliver =")[2].partition("};")[0]
 if "flag.load(" not in delivery.partition("on_item(")[0] or source.count("on_item(") != 1:
     sys.exit(f"{tailer}: check cancellation between deliveries")
+
+editor = app / "panes/editor.rs"
+copy = editor.read_text().split("fn copy_file_name(", 1)[1].split("\n    }", 1)[0]
+if re.search(r"\.detach\s*\(", copy) or "self.copy_feedback = Some(cx.spawn(" not in copy:
+    sys.exit(f"{editor}: keep a single pane-owned copy timer")

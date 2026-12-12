@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Copying a filename repeatedly refreshes one “Copied” indicator. Switching files clears it immediately.
+
 - Log followers stop delivering queued lines when closed and use less memory during bursts of output.
 
 - Timeline, usage and repository snooze dates now follow your selected app language, like SSH sync dates.

@@ -93,7 +93,7 @@ pub struct EditorPane {
     error: Option<String>,
     /// Rendered runbook instead of the source; files open in source mode.
     markdown_mode: bool,
-    copied_until: Option<Instant>,
+    copy_feedback: Option<Task<()>>,
     language: &'static EditorLanguage,
     palette: Palette,
     config: EditorConfig,
@@ -206,7 +206,7 @@ impl EditorPane {
             loading: false,
             error: None,
             markdown_mode: false,
-            copied_until: None,
+            copy_feedback: None,
             language: &PLAIN_TEXT,
             palette,
             config,
@@ -636,6 +636,7 @@ impl EditorPane {
         self.native_pending.borrow_mut().clear_for_load();
         self.error = None;
         if different_file {
+            self.copy_feedback = None;
             self.mermaid_views.clear();
             let root = chau7_next_core::data_root::DataRoot::from_env();
             self.autosave = edtext::default_autosave(&path, root.config_dir())
@@ -896,6 +897,7 @@ impl EditorPane {
                         Ok(()) => {
                             let different_file = this.path.as_ref() != Some(&path);
                             if different_file {
+                                this.copy_feedback = None;
                                 this.language = EditorLanguage::detect(&path.to_string_lossy());
                                 this.path = Some(path.clone());
                                 this.install_highlighter(cx);
@@ -1221,19 +1223,20 @@ impl EditorPane {
 
     fn copy_file_name(&mut self, cx: &mut Context<Self>) {
         cx.write_to_clipboard(ClipboardItem::new_string(self.file_name()));
-        self.copied_until = Some(Instant::now() + Duration::from_millis(1200));
-        cx.spawn(async move |this, cx| {
+        self.copy_feedback = Some(cx.spawn(async move |this, cx| {
             cx.background_executor()
-                .timer(Duration::from_millis(1250))
+                .timer(Duration::from_millis(1200))
                 .await;
-            let _ = this.update(cx, |_, cx| cx.notify());
-        })
-        .detach();
+            let _ = this.update(cx, |this, cx| {
+                this.copy_feedback = None;
+                cx.notify();
+            });
+        }));
         cx.notify();
     }
 
     fn render_header(&self, chrome: Chrome, cx: &mut Context<Self>) -> gpui::Div {
-        let copied = self.copied_until.is_some_and(|t| t > Instant::now());
+        let copied = self.copy_feedback.is_some();
         let markdown = self.is_markdown_file();
         let can_save = self.is_dirty() || self.path.is_none();
         #[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
@@ -2465,6 +2468,21 @@ mod markdown_live_tests {
     }
 
     #[gpui::test]
+    fn repeated_copy_restarts_header_feedback(cx: &mut TestAppContext) {
+        let (_handle, pane) = editor(cx);
+        for _ in 0..2 {
+            cx.update(|cx| pane.update(cx, |pane, cx| pane.copy_file_name(cx)));
+            cx.run_until_parked();
+            cx.executor().advance_clock(Duration::from_millis(750));
+            cx.run_until_parked();
+            cx.update(|cx| assert!(pane.read(cx).copy_feedback.is_some()));
+        }
+        cx.executor().advance_clock(Duration::from_millis(500));
+        cx.run_until_parked();
+        cx.update(|cx| assert!(pane.read(cx).copy_feedback.is_none()));
+    }
+
+    #[gpui::test]
     fn actual_markdown_load_opens_source_and_preserves_same_file_preview(cx: &mut TestAppContext) {
         let directory =
             std::env::temp_dir().join(format!("chau7-next-markdown-load-{}", uuid::Uuid::new_v4()));
@@ -2481,8 +2499,10 @@ mod markdown_live_tests {
                 assert!(!pane.dirty);
                 pane.toggle_markdown_mode(window, cx);
                 assert!(pane.markdown_mode);
+                pane.copy_file_name(cx);
                 pane.finish_load(first.clone(), "# reloaded\n".into(), None, window, cx);
                 assert!(pane.markdown_mode);
+                assert!(pane.copy_feedback.is_some());
                 assert_eq!(pane.content(cx), "# reloaded\n");
                 assert!(!pane.dirty);
             });
@@ -2495,6 +2515,7 @@ mod markdown_live_tests {
                 pane.finish_load(second, "# other\n".into(), None, window, cx);
                 assert!(!pane.markdown_mode);
                 assert!(!pane.dirty);
+                assert!(pane.copy_feedback.is_none());
                 assert_eq!(pane.markdown_styles.text(), "# other\n");
                 pane.file_monitor = None;
                 pane.file_monitor_task = None;
