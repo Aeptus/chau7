@@ -208,6 +208,15 @@ impl TabMeta {
     }
 }
 
+/// Repository roots for each split-tab role. Kept together to make it
+/// difficult to accidentally reconcile one role using another role's root.
+#[derive(Debug, Clone, Default)]
+struct RepositoryRoots {
+    focused: Option<String>,
+    primary: Option<String>,
+    presentation: Option<String>,
+}
+
 /// `updateAutoColor`: the tab color for a command line, from the AI tool
 /// color map (first word contains a known name) and then the user's custom
 /// detection rules (pattern anywhere in the command). Longer names are
