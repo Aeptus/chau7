@@ -126,7 +126,7 @@ impl Workspace {
             snippets::save_draft(&root, &settings, editing.as_ref(), &draft, repo.as_deref())
         };
         match result {
-            Ok(()) => {
+            Ok(_) => {
                 if let Some(picker) = self.picker.as_mut() {
                     picker.snip.mode = Mode::List;
                 }

@@ -86,3 +86,8 @@ if not re.search(r"FROM\s+turns\s+WHERE\s+run_id\s+IN\s*\(", latency, re.I) or r
     r"FROM\s+turns\s+WHERE\s+run_id\s*=|\bget_turns\s*\(", latency, re.I
 ):
     sys.exit(f"{telemetry}: batch turn reads per latency page")
+
+if "load_entries(" in dialogs or not re.search(
+    r"background_spawn\(\s*async move\s*\{\s*super::read_entries\(", dialogs
+):
+    sys.exit(f"{manager}: scan snippet directories on the background executor")
