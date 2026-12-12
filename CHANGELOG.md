@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Settings switches now share one visual style and show a pointer when clickable. Disabled switches remain inactive.
+
 - Separated telemetry retention rules from SQLite operations and added a build check for macOS workspace dependencies.
 
 - Window opacity now shows the same percentage in the stepper and settings summary, including after repeated adjustments.

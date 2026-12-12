@@ -819,26 +819,6 @@ fn info_line(tone: Tone, text: &'static str, chrome: Chrome) -> gpui::Div {
         .child(description(text, chrome))
 }
 
-/// A switch with a handler that captures (the per-tab rows).
-fn switch(
-    id: SharedString,
-    on: bool,
-    chrome: Chrome,
-    handler: impl Fn(&mut App, bool) + 'static,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .w(px(38.0))
-        .h(px(22.0))
-        .rounded_full()
-        .p(px(2.0))
-        .flex()
-        .when(on, |d| d.justify_end())
-        .bg(if on { chrome.accent } else { chrome.border })
-        .child(div().size(px(18.0)).rounded_full().bg(gpui::white()))
-        .on_click(move |_, _, cx| handler(cx, !on))
-}
-
 /// Per-Tab Control: what the wand badges mean, and the input prefix per tab.
 pub(super) fn per_tab(ctx: &SectionContext) -> gpui::Div {
     if !on(ctx) {
@@ -943,7 +923,7 @@ pub(super) fn per_tab(ctx: &SectionContext) -> gpui::Div {
                             .flex()
                             .items_center()
                             .gap_3()
-                            .child(switch(
+                            .child(super::controls::toggle_with(
                                 toggle_id,
                                 cto.prefix_enabled_for(id),
                                 chrome,

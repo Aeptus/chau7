@@ -17,6 +17,7 @@ use gpui::{App, Entity, Global, SharedString, div, prelude::*, px};
 use gpui_kit::component::input::{Input, InputState};
 
 use super::super::SectionContext;
+use super::super::controls::toggle_with;
 use super::super::widgets::{chip, row, section as titled};
 use super::{hint, small_button};
 use crate::profiles::{self, ProfilesState, SshState};
@@ -137,26 +138,6 @@ impl ProfilesPane {
             None => "Chau7 Next Settings".to_string(),
         }
     }
-}
-
-fn switch(
-    id: &'static str,
-    on: bool,
-    chrome: Chrome,
-    apply: impl Fn(bool, &mut App) + 'static,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .w(px(38.0))
-        .h(px(22.0))
-        .rounded_full()
-        .p(px(2.0))
-        .flex()
-        .cursor_pointer()
-        .when(on, |d| d.justify_end())
-        .bg(if on { chrome.accent } else { chrome.border })
-        .child(div().size(px(18.0)).rounded_full().bg(gpui::white()))
-        .on_click(move |_, _, cx| apply(!on, cx))
 }
 
 /// The profile bar at the top of the settings.
@@ -289,7 +270,7 @@ pub(in super::super) fn auto_switch(ctx: &SectionContext) -> gpui::Div {
     let store = &pane.store;
     let mut section = titled("Automatic profile switching", chrome).child(row(
         "Switch profiles by rule",
-        switch("auto-switch", store.auto_switch, chrome, |on, cx| {
+        toggle_with("auto-switch", store.auto_switch, chrome, |cx, on| {
             profiles::set_auto_switch(on, cx)
         }),
         chrome,
@@ -541,7 +522,7 @@ pub(in super::super) fn auto_switch(ctx: &SectionContext) -> gpui::Div {
                 .child(div().flex().flex_wrap().gap_1().children(targets))
                 .child(row(
                     "Enabled",
-                    switch("rule-enabled", enabled, chrome, |on, cx| {
+                    toggle_with("rule-enabled", enabled, chrome, |cx, on| {
                         ui_edit(cx, |ui| {
                             if let Some(d) = ui.rule.as_mut() {
                                 d.enabled = on;

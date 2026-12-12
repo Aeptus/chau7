@@ -328,16 +328,7 @@ fn mode_chips(
 
 /// A switch drawn dimmed, without a click handler (`.disabled(...)`).
 fn disabled_switch(on: bool, chrome: Chrome) -> gpui::Div {
-    div()
-        .opacity(0.45)
-        .w(px(38.0))
-        .h(px(22.0))
-        .rounded_full()
-        .p(px(2.0))
-        .flex()
-        .when(on, |d| d.justify_end())
-        .bg(if on { chrome.accent } else { chrome.border })
-        .child(div().size(px(18.0)).rounded_full().bg(gpui::white()))
+    super::controls::switch_track(on, chrome).opacity(0.45)
 }
 
 pub(super) fn section(ctx: &SectionContext) -> gpui::Div {
@@ -699,21 +690,9 @@ fn editor(draft: &ProfileDraft, inputs: &McpInputs, chrome: Chrome) -> gpui::Div
         .child(div().w(px(340.0)).child(Input::new(&inputs.name)))
         .child(row(
             "Enabled",
-            div()
+            super::controls::switch_track(draft.enabled, chrome)
                 .id("mcp-prof-enabled")
-                .w(px(38.0))
-                .h(px(22.0))
-                .rounded_full()
-                .p(px(2.0))
-                .flex()
                 .cursor_pointer()
-                .when(draft.enabled, |d| d.justify_end())
-                .bg(if draft.enabled {
-                    chrome.accent
-                } else {
-                    chrome.border
-                })
-                .child(div().size(px(18.0)).rounded_full().bg(gpui::white()))
                 .on_click(|_, _, cx| draft_edit(cx, |d| d.enabled = !d.enabled)),
             chrome,
         ))
