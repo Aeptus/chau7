@@ -15,7 +15,6 @@
 //!   log (subsystem `com.chau7.next`, [`crate::platform::oslog`]). Categories can
 //!   be switched off with [`set_enabled_categories`]; [`set_structured_output`]
 //!   writes JSON lines instead.
-//! - [`PerfTracker`] and [`scoped`] log durations and correlated operations.
 //!
 //! The last lines are also kept in memory ([`recent_lines`]) for the Debug
 //! Console. Lines are echoed to stdout when `CHAU7_NEXT_VERBOSE=1`,
@@ -27,7 +26,6 @@
 //! `CHAU7_NEXT_LOG` names a level for every crate (`debug`, `trace`...).
 
 pub mod ai_pty;
-mod perf;
 pub(crate) mod writer;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -41,9 +39,6 @@ use chau7_next_core::data_root::DataRoot;
 use chau7_next_core::env_vars::LoggingEnv;
 use chau7_next_core::logging::{LogCategory, LogEntry, LogLevel, newest_lines, plain_line};
 use chrono::Utc;
-
-#[allow(unused_imports)]
-pub use perf::{PerfTracker, current_memory_mb, scoped};
 
 use writer::Writer;
 
@@ -286,21 +281,9 @@ fn emit_entry(state: &State, entry: LogEntry, category: LogCategory) {
     output(state, line);
 }
 
-/// Log a structured entry (duration, memory, metadata, correlation id).
-/// Used by [`PerfTracker`] and [`scoped`].
-#[allow(dead_code)]
-pub fn log_entry(entry: LogEntry) {
-    let Some(state) = STATE.get() else {
-        return;
-    };
-    let Some(category) = LogCategory::from_label(&entry.category) else {
-        return;
-    };
-    // TRACE lines only when tracing is on.
-    if entry.level == "TRACE" && !state.trace {
-        return;
-    }
-    emit_entry(state, entry, category);
+/// Resident memory displayed by the debug console.
+pub fn current_memory_mb() -> Option<f64> {
+    crate::platform::process::own_resident_bytes().map(|b| b as f64 / 1024.0 / 1024.0)
 }
 
 /// Whether TRACE lines are written (`Log.isTraceEnabled`).

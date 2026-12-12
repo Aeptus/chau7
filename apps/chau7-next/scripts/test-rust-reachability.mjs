@@ -61,6 +61,15 @@ try {
   assert.match(preview.stderr, /model lifecycle flags with an enum in PreviewPane/);
   process.stdout.write("Rejected stale preview pattern in " + (performance.now() - previewStart).toFixed(1) + " ms\n");
   rmSync(join(app, "panes/preview.rs"));
+  for (const legacy of ["VecDeque<ApiCallEvent>", "chau7_terminal::chau7_terminal_free_grid_delta", "struct PerfTracker", "SSH_PASSWORD_SERVICE"]) {
+    writeFileSync(join(app, "legacy.rs"), legacy);
+    const started = performance.now();
+    const result = run();
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, /retired desktop helper/);
+    process.stdout.write("Rejected " + legacy + " in " + (performance.now() - started).toFixed(1) + " ms\n");
+  }
+  rmSync(join(app, "legacy.rs"));
   const good = run();
   assert.equal(good.status, 0, good.stderr);
 } finally {

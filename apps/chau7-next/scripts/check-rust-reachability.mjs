@@ -24,6 +24,13 @@ const reserved = new Set([
 const declarations = [];
 for (const [i, path] of files.entries()) {
   if (!path.startsWith(core) && !path.startsWith("chau7_next/src/")) continue;
+  if (path.startsWith("chau7_next/src/") &&
+      (/\b(?:PerfTracker|SSH_PASSWORD_SERVICE|MAX_RECENT_CALLS|refresh_current_task)\b/.test(sources[i]) ||
+       /VecDeque\s*<\s*ApiCallEvent\s*>/.test(sources[i]) ||
+       /chau7_terminal::chau7_terminal_\w+/.test(sources[i]))) {
+    console.error(path + " retired desktop helper or direct terminal C binding");
+    process.exitCode = 1;
+  }
   if (path.endsWith("/panes/preview.rs") && /\.(?:timer|detach)\s*\(/.test(sources[i])) {
     console.error(path + " apply preview selection with the loaded document");
     process.exitCode = 1;
