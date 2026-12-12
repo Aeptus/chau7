@@ -464,7 +464,7 @@ fn parse_turn(row: &Row) -> Option<TelemetryTurn> {
     let id: String = col(row, "turn_id")?;
     let run_id: String = col(row, "run_id")?;
     let role = from_raw(col(row, "role"))?;
-    let mut turn = TelemetryTurn::new(run_id, col(row, "turn_index").unwrap_or(0), role);
+    let mut turn = TelemetryTurn::new(run_id, col(row, "turn_index")?, role);
     turn.id = id;
     turn.content = col(row, "content");
     turn.input_tokens = col(row, "input_tokens");
@@ -877,22 +877,62 @@ impl TelemetryStore {
     /// checkpoint and resulting samples commit together; interrupted work
     /// repeats safely, and skipped fallback transcripts advance the cursor.
     pub fn backfill_latency_batch(&self, limit: usize) -> usize {
-        self.with(0, |conn| {
-            let cursor:Option<String>=conn.query_row("SELECT cursor FROM maintenance_state WHERE name='completed_latency_v1'",[],|r|r.get(0)).optional()?;
-            let mut stmt=conn.prepare("SELECT * FROM runs WHERE ended_at IS NOT NULL AND (?1 IS NULL OR started_at || '|' || run_id > ?1) ORDER BY started_at,run_id LIMIT ?2")?;
-            let runs:Vec<_>=stmt.query_map(params![cursor,limit.clamp(1,500)], |row|Ok(parse_run(row)))?.filter_map(|r|r.transpose()).collect::<rusqlite::Result<Vec<_>>>()?;
-            if runs.is_empty(){return Ok(0);}
-            let tx=conn.unchecked_transaction()?;
-            for run in &runs {
-                let mut turns=tx.prepare("SELECT * FROM turns WHERE run_id=? ORDER BY turn_index")?;
-                let turns:Vec<_>=turns.query_map([&run.id], |row|Ok(parse_turn(row)))?.filter_map(|r|r.transpose()).collect::<rusqlite::Result<Vec<_>>>()?;
-                replace_completed_latency(&tx,run,&turns)?;
-            }
-            let last=runs.last().unwrap();
-            tx.execute("INSERT INTO maintenance_state(name,cursor) VALUES ('completed_latency_v1',?1) ON CONFLICT(name) DO UPDATE SET cursor=excluded.cursor",[format!("{}|{}",iso(&last.started_at),last.id)])?;
-            tx.commit()?;Ok(runs.len())
+        self.backfill_completed("completed_latency_v1", limit, |tx, run| {
+            let mut stmt =
+                tx.prepare_cached("SELECT * FROM turns WHERE run_id=? ORDER BY turn_index")?;
+            let turns = stmt
+                .query_map([&run.id], |row| Ok(parse_turn(row)))?
+                .filter_map(|row| row.transpose())
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            replace_completed_latency(tx, run, &turns)
         })
     }
+
+    /// Count scanned records. Even a page containing only malformed runs must
+    /// advance by its stored key so subsequent pages remain reachable.
+    fn backfill_completed(
+        &self,
+        key: &str,
+        limit: usize,
+        mut apply: impl FnMut(&Connection, &TelemetryRun) -> rusqlite::Result<()>,
+    ) -> usize {
+        self.with(0, |conn| {
+            let tx = conn.unchecked_transaction()?;
+            let cursor: Option<String> = tx
+                .query_row(
+                    "SELECT cursor FROM maintenance_state WHERE name=?1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let page = {
+                let mut stmt = tx.prepare(
+                    "SELECT runs.*, started_at || '|' || run_id AS page_key FROM runs
+                     WHERE ended_at IS NOT NULL AND run_id IS NOT NULL
+                       AND (?1 IS NULL OR started_at || '|' || run_id > ?1)
+                     ORDER BY started_at, run_id LIMIT ?2",
+                )?;
+                stmt.query_map(params![cursor, limit.clamp(1, 500)], |row| {
+                    Ok((row.get::<_, String>("page_key")?, parse_run(row)))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?
+            };
+            let Some((last, _)) = page.last() else {
+                return Ok(0);
+            };
+            for run in page.iter().filter_map(|(_, run)| run.as_ref()) {
+                apply(&tx, run)?;
+            }
+            tx.execute(
+                "INSERT INTO maintenance_state(name,cursor) VALUES (?1,?2)
+                 ON CONFLICT(name) DO UPDATE SET cursor=excluded.cursor",
+                params![key, last],
+            )?;
+            tx.commit()?;
+            Ok(page.len())
+        })
+    }
+
     pub fn activity_samples(
         &self,
         after: Option<DateTime<Utc>>,
@@ -907,23 +947,29 @@ impl TelemetryStore {
     /// Versioned resumable historical cost estimation. Observed provider
     /// costs and invalid token totals are never overwritten by estimates.
     pub fn backfill_cost_batch(&self, limit: usize) -> usize {
-        self.with(0,|conn| {
-            let key=format!("pricing_{}",super::pricing::VERSION);
-            let cursor:Option<String>=conn.query_row("SELECT cursor FROM maintenance_state WHERE name=?1",[&key],|r|r.get(0)).optional()?;
-            let mut stmt=conn.prepare("SELECT * FROM runs WHERE ended_at IS NOT NULL AND (?1 IS NULL OR started_at || '|' || run_id > ?1) ORDER BY started_at,run_id LIMIT ?2")?;
-            let runs:Vec<_>=stmt.query_map(params![cursor,limit.clamp(1,500)],|r|Ok(parse_run(r)))?.filter_map(|r|r.transpose()).collect::<rusqlite::Result<Vec<_>>>()?;
-            if runs.is_empty(){return Ok(0);}
-            let tx=conn.unchecked_transaction()?;
-            for run in &runs {
-                if run.token_usage_state==TelemetryMetricState::Invalid || run.cost_usd.is_some()&&run.cost_source!=Some(super::token_metrics::CostSource::Estimated) {continue;}
-                let usage=run.token_usage();if !usage.has_any_tokens(){continue;}
-                let Some(price)=super::pricing::pricing(run.model.as_deref(),Some(&run.provider)) else {continue;};
-                let mut metadata=run.metadata.clone();metadata.insert("pricing_catalog_version".into(),super::pricing::VERSION.into());
-                tx.execute("UPDATE runs SET cost_usd=?1,cost_source='estimated',cost_state='estimated',metadata=?2 WHERE run_id=?3 AND (cost_usd IS NULL OR cost_source='estimated')",params![price.estimate(&usage),encode_json(&metadata),run.id])?;
-                let mut priced=run.clone();priced.cost_usd=Some(price.estimate(&usage));priced.cost_source=Some(super::token_metrics::CostSource::Estimated);priced.cost_state=TelemetryMetricState::Estimated;priced.metadata=metadata;insert_evidence(&tx,&super::evidence::UsageEvidence::run_summary(&priced))?;
+        use super::token_metrics::CostSource;
+        let key = format!("pricing_{}", super::pricing::VERSION);
+        self.backfill_completed(&key, limit, |tx, run| {
+            if run.token_usage_state == TelemetryMetricState::Invalid
+                || run.cost_usd.is_some() && run.cost_source != Some(CostSource::Estimated) {
+                return Ok(());
             }
-            let last=runs.last().unwrap();tx.execute("INSERT INTO maintenance_state(name,cursor) VALUES (?1,?2) ON CONFLICT(name) DO UPDATE SET cursor=excluded.cursor",params![key,format!("{}|{}",iso(&last.started_at),last.id)])?;
-            tx.commit()?;Ok(runs.len())
+            let usage = run.token_usage();
+            if !usage.has_any_tokens() { return Ok(()); }
+            let Some(price) = super::pricing::pricing(run.model.as_deref(), Some(&run.provider)) else {
+                return Ok(());
+            };
+            let mut priced = run.clone();
+            priced.metadata.insert("pricing_catalog_version".into(), super::pricing::VERSION.into());
+            priced.cost_usd = Some(price.estimate(&usage));
+            priced.cost_source = Some(CostSource::Estimated);
+            priced.cost_state = TelemetryMetricState::Estimated;
+            tx.execute(
+                "UPDATE runs SET cost_usd=?1,cost_source='estimated',cost_state='estimated',metadata=?2
+                 WHERE run_id=?3 AND (cost_usd IS NULL OR cost_source='estimated')",
+                params![priced.cost_usd, encode_json(&priced.metadata), run.id],
+            )?;
+            insert_evidence(tx, &super::evidence::UsageEvidence::run_summary(&priced))
         })
     }
     /// Ordered history, including live terminal measurements and authoritative transcript replacements.
@@ -2359,6 +2405,70 @@ mod tests {
             assert!(invalid.total_cache_read_input_tokens.is_none());
         }
     }
+    #[test]
+    fn malformed_turn_index_does_not_alias_zero() {
+        let store = TelemetryStore::in_memory();
+        let r = run("claude", None, None);
+        store.insert_run(&r);
+        let first = TelemetryTurn::new(&r.id, 0, TurnRole::Human);
+        let other = TelemetryTurn::new(&r.id, 1, TurnRole::Assistant);
+        store.insert_turns(&[first.clone(), other.clone()]);
+        assert_eq!(
+            store.with(0, |c| c.execute(
+                "UPDATE turns SET turn_index='bad' WHERE turn_id=?1",
+                [&other.id]
+            )),
+            1
+        );
+        let turns = store.get_turns(&r.id);
+        assert_eq!(turns.len(), 1);
+        assert_eq!(turns[0].id, first.id);
+    }
+
+    #[test]
+    fn backfill_skips_malformed_pages_and_retries_failed_writes() {
+        let store = TelemetryStore::in_memory();
+        let mut r = run("claude", None, None);
+        r.ended_at = Some(Utc::now());
+        store.insert_run(&r);
+        assert_eq!(
+            store.with(0, |c| c.execute(
+                "INSERT INTO runs(run_id,provider,cwd,started_at,ended_at)
+             VALUES ('bad','claude','/','!invalid','!invalid')",
+                []
+            )),
+            1
+        );
+        assert_eq!(
+            store.backfill_completed("test", 1, |_, _| panic!("invalid run")),
+            1
+        );
+        assert_eq!(
+            store.backfill_completed("test", 1, |tx, _| {
+                tx.execute("DELETE FROM runs WHERE run_id='bad'", [])?;
+                Err(rusqlite::Error::InvalidQuery)
+            }),
+            0
+        );
+        assert_eq!(
+            store.with(0, |c| c
+                .query_row("SELECT COUNT(*) FROM runs", [], |row| row
+                    .get::<_, i64>(0))),
+            2
+        );
+        assert_eq!(
+            store.backfill_completed("test", 1, |_, valid| {
+                assert_eq!(valid.id, r.id);
+                Ok(())
+            }),
+            1
+        );
+        assert_eq!(
+            store.backfill_completed("test", 1, |_, _| panic!("replayed")),
+            0
+        );
+    }
+
     #[test]
     fn versioned_cost_backfill_is_resumable_and_preserves_observed_prices() {
         let store = TelemetryStore::in_memory();
