@@ -4,6 +4,7 @@
 /// frames from the Mac. Completed activities dismiss after 8 seconds,
 /// failed activities after 20 seconds.
 import ActivityKit
+import UIKit
 import Foundation
 import os
 import Chau7Core
@@ -24,6 +25,7 @@ final class RemoteLiveActivityManager {
 
     private let log = Logger(subsystem: "ch7", category: "RemoteLiveActivity")
     private var activity: Activity<Chau7RemoteActivityAttributes>?
+    private var deferred: DeferredLiveActivity?
 
     private init() {
         // Adopt whatever activity survived a process restart. Without this the
@@ -33,7 +35,15 @@ final class RemoteLiveActivityManager {
         adoptExistingActivity()
     }
 
+    func resumeIfDeferred(_ state: RemoteActivityState) {
+        guard let pending = deferred else { return }
+        deferred = nil
+        guard pending.canResume(id: state.activityID, status: state.status, now: Date()) else { return }
+        update(with: state)
+    }
+
     func update(with state: RemoteActivityState?) {
+        deferred = nil
         // Teardown must not be gated on the user still having Live Activities
         // enabled: if they were switched off mid-flight the running activity
         // still has to be ended, or it lingers until the system cap.
@@ -61,7 +71,13 @@ final class RemoteLiveActivityManager {
                 await scheduleEndIfNeeded(for: activity, status: state.status)
             }
         } else {
-            // Untracked, or ended/dismissed by the user. Request a fresh one.
+            // ActivityKit permits background updates and ends, but local
+            // creation must wait until the application is active.
+            guard UIApplication.shared.applicationState == .active else {
+                deferred = DeferredLiveActivity(activityID: state.activityID, staleDate: staleDate)
+                endCurrentActivity(after: nil)
+                return
+            }
             activity = nil
             do {
                 let requested = try Activity.request(

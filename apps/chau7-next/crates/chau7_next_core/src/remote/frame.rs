@@ -46,6 +46,24 @@ pub struct RemoteFrame {
 impl RemoteFrame {
     pub const HEADER_SIZE: usize = 20;
     pub const FLAG_ENCRYPTED: u8 = 0x01;
+    pub const FLAG_OUTPUT_TIMING: u8 = 0x02;
+
+    /// OUTPUT follows the iPhone's RemoteTimedOutputChunk layout only after
+    /// the phone opts in. A wall clock adjustment must never invert the span.
+    pub fn output(tab_id: u32, seq: u64, bytes: &[u8], timing: Option<(u64, u64)>) -> Self {
+        let kind = RemoteFrameType::Output.raw_value();
+        let Some((captured, sent)) = timing else {
+            return Self::new(kind, tab_id, seq, bytes.to_vec());
+        };
+        let mut payload = Vec::with_capacity(24 + bytes.len());
+        payload.extend_from_slice(b"CH7O\x01\0\0\0");
+        payload.extend_from_slice(&captured.to_le_bytes());
+        payload.extend_from_slice(&sent.max(captured).to_le_bytes());
+        payload.extend_from_slice(bytes);
+        let mut frame = Self::new(kind, tab_id, seq, payload);
+        frame.flags = Self::FLAG_OUTPUT_TIMING;
+        frame
+    }
 
     /// Version 1 frame with zero flags and reserved byte (Swift init defaults).
     pub fn new(type_: u8, tab_id: u32, seq: u64, payload: Vec<u8>) -> Self {
@@ -329,6 +347,26 @@ mod tests {
     }
 
     // Golden bytes, computed by hand from RemoteFrame.encode().
+    #[test]
+    fn output_timing_matches_swift_and_preserves_binary_terminal_bytes() {
+        let raw = b"\x00\xff\x1b[m";
+        let plain = RemoteFrame::output(7, 9, raw, None);
+        assert_eq!(plain.flags, 0);
+        assert_eq!(plain.payload, raw);
+
+        let timed = RemoteFrame::output(7, 9, raw, Some((257, 515)));
+        assert_eq!(timed.flags, 0x02);
+        assert_eq!(
+            &timed.payload[..24],
+            &[
+                67, 72, 55, 79, 1, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 3, 2, 0, 0, 0, 0, 0, 0,
+            ]
+        );
+        assert_eq!(&timed.payload[24..], raw);
+        let reversed = RemoteFrame::output(7, 9, raw, Some((515, 257)));
+        assert_eq!(reversed.payload[8..16], reversed.payload[16..24]);
+    }
+
     #[test]
     fn golden_bytes_encrypted_output_frame() {
         let frame = RemoteFrame {

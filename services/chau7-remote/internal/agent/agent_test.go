@@ -779,6 +779,11 @@ func TestEncryptRelayFramePreservesPlaintextInput(t *testing.T) {
 		t.Fatal("encrypted payload unexpectedly matches plaintext")
 	}
 
+	timed := &protocol.Frame{Version: 1, Type: protocol.TypeOutput, Flags: protocol.FlagOutputTiming, Seq: 43}
+	if got := encryptRelayFrameWithSequence(timed, crypto); got.Flags != protocol.FlagEncrypted|protocol.FlagOutputTiming {
+		t.Fatalf("lost timing flag on encrypted output: %x", got.Flags)
+	}
+
 	nonce := makeNonce(crypto.sendNoncePrefix, encrypted.Seq)
 	payloadLength, lengthErr := protocol.PayloadLength(len(encrypted.Payload), 0)
 	if lengthErr != nil {
@@ -1075,6 +1080,69 @@ func TestKnownPeerRepairDoesNotRequireWritableState(t *testing.T) {
 	}
 }
 
+func TestRelayHeartbeat(t *testing.T) {
+	for _, reply := range []bool{true, false} {
+		t.Run(fmt.Sprintf("reply=%t", reply), func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			pings := make(chan struct{}, 2)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				peer, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+					OnPingReceived: func(context.Context, []byte) bool {
+						select {
+						case pings <- struct{}{}:
+						default:
+						}
+						return reply
+					},
+				})
+				if err != nil {
+					t.Errorf("accept: %v", err)
+					return
+				}
+				defer func() { _ = peer.CloseNow() }()
+				if _, _, err := peer.Read(ctx); err == nil {
+					t.Error("heartbeat sent an application frame")
+				}
+			}))
+			defer server.Close()
+			conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil) //nolint:bodyclose // Dial owns the response body.
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.CloseNow() }()
+			result := make(chan error, 1)
+			go func() {
+				result <- (&Agent{}).readRelay(ctx, conn, 10*time.Millisecond, 500*time.Millisecond)
+			}()
+			want := "timeout"
+			if reply {
+				// Seeing a second ping proves the first pong unblocked the reader.
+				for range 2 {
+					select {
+					case <-pings:
+					case <-ctx.Done():
+						t.Fatal("no heartbeat")
+					}
+				}
+				cancel()
+				want = "cancelled"
+			}
+			select {
+			case err := <-result:
+				if got := relayDisconnectKind(err); got != want {
+					t.Fatalf("read ended with %s, want %s", got, want)
+				}
+				if !reply && (len(pings) != 1 || ctx.Err() != nil) {
+					t.Fatal("missing pong did not end just the idle connection")
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatal("heartbeat did not stop the reader")
+			}
+		})
+	}
+}
+
 func TestRelayDisconnectKind(t *testing.T) {
 	for _, tt := range []struct {
 		err  error
@@ -1083,7 +1151,10 @@ func TestRelayDisconnectKind(t *testing.T) {
 		{context.Canceled, "cancelled"},
 		{context.DeadlineExceeded, "timeout"},
 		{websocket.CloseError{Code: websocket.StatusGoingAway, Reason: "private peer text"}, "websocket_close"},
-		{io.EOF, "transport_error"},
+		{io.EOF, "eof"},
+		{fmt.Errorf("read: %w", io.ErrUnexpectedEOF), "eof"},
+		{&net.DNSError{IsNotFound: true}, "dns"},
+		{net.ErrClosed, "transport_error"},
 	} {
 		if got := relayDisconnectKind(tt.err); got != tt.want {
 			t.Errorf("relayDisconnectKind(%T) = %q, want %q", tt.err, got, tt.want)

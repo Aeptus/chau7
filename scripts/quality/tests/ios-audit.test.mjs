@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { audit, readInputs } from "../../../apps/chau7-ios/Scripts/audit.mjs";
+import { auditTransit, readTransit } from "../../../apps/chau7-ios/Scripts/audit-transit.mjs";
 import { gates } from "../registry.mjs";
 
 const inputs = readInputs();
@@ -71,4 +72,33 @@ test("reject private plist substitutions and a missing worker budget before any 
   assert.match(check("", { settings: ["$(REPORT_SIGNING_KEY)"] }).join(), /private build setting/);
   assert.deepEqual(check("@objc\nprivate func handleTap() {}", { settings: ["$(MARKETING_VERSION)"] }), []);
   assert.match(check("", { sources: { "Chau7RemoteApp/RemoteIssueService.swift": "enum RemoteIssueService {}" } }).join(), /body limit/);
+});
+
+test("iOS transit gate follows both peers and rejects drift before native tests", () => {
+  const gate = gates.find(candidate => candidate.id === "ios-transit");
+  assert.equal(gate.wave, "static");
+  for (const file of [
+    "apps/chau7-ios/Chau7RemoteApp/RemoteClient.swift",
+    "apps/chau7-next/crates/chau7_next_core/src/telemetry/remote_client_event.rs",
+    "apps/chau7-next/crates/chau7_next/src/remote/host.rs",
+    "services/chau7-remote/internal/agent/agent.go",
+  ]) assert.ok(gate.applies({ changedFiles: [file] }), file);
+
+  const input = readTransit();
+  assert.deepEqual(auditTransit(input), []);
+  for (const [file, before, after, issue] of [
+    ["rustEvents", "remote_state_fetched", "wrong_name", "missing iOS event remote_state_fetched"],
+    ["swiftEvents", "case disconnected", "case newEvent", "missing iOS event newEvent"],
+    ["goFrame", "FlagOutputTiming", "WrongFlag", "timing bit"],
+    ["host", "supports_output_timing.unwrap_or(false)", "supports_output_timing.unwrap_or(true)", "negotiate"],
+    ["activity", "applicationState == .active", "applicationState != .active", "defer Live Activity"],
+    ["diagnostics", "markForegroundActive()", "return", "foreground marker"],
+    ["agent", "defer ticker.Stop()", "", "heartbeat"],
+    ["agent", 'lifecycleLog.Printf("session ready:', 'log.Printf("session ready:', "stderr"],
+  ]) {
+    const result = auditTransit({ ...input, [file]: input[file].replaceAll(before, after) });
+    assert.ok(result.some(message => message.includes(issue)), issue);
+  }
+  // Old Mac-only event variants need not be emitted by today's client.
+  assert.deepEqual(auditTransit({ ...input, swiftEvents: input.swiftEvents.replace("case disconnected", "") }), []);
 });

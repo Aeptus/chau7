@@ -746,6 +746,26 @@ export const gates = [
     },
   },
   {
+    id: "ios-transit",
+    modes: PREPUSH.concat(FULL),
+    scope: "changed",
+    wave: "static",
+    tags: ["swift", "ios", "go", "remote", "rust"],
+    cacheable: false,
+    inputs: [
+      "apps/chau7-ios", "apps/chau7-next/crates/chau7_next/src/remote",
+      "apps/chau7-next/crates/chau7_next_core/src/remote",
+      "apps/chau7-next/crates/chau7_next_core/src/telemetry/remote_client_event.rs",
+      "services/chau7-remote/internal", "scripts/quality/tests/ios-audit.test.mjs",
+    ],
+    applies(context) {
+      return context.changedFiles.some(file => file === "scripts/quality/registry.mjs" ||
+        this.inputs.some(input => file === input || file.startsWith(input + "/")));
+    },
+    rerun: "node apps/chau7-ios/Scripts/audit-transit.mjs",
+    run: async (context) => context.exec("node", ["apps/chau7-ios/Scripts/audit-transit.mjs"]),
+  },
+  {
     id: "ios-audit",
     modes: PREPUSH.concat(FULL),
     scope: "changed",

@@ -32,6 +32,8 @@ pub enum RemoteClientTelemetryEventType {
     ApprovalResponded,
     #[serde(rename = "notification_opened")]
     NotificationOpened,
+    #[serde(rename = "remote_state_fetched")]
+    RemoteStateFetched,
     #[serde(rename = "protected_action_prompted")]
     ProtectedActionPrompted,
     #[serde(rename = "protected_action_submitted")]
@@ -47,7 +49,7 @@ pub enum RemoteClientTelemetryEventType {
 }
 
 impl RemoteClientTelemetryEventType {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::ConnectRequested,
         Self::PairRequestSent,
         Self::SessionEncrypted,
@@ -57,6 +59,7 @@ impl RemoteClientTelemetryEventType {
         Self::ApprovalReceived,
         Self::ApprovalResponded,
         Self::NotificationOpened,
+        Self::RemoteStateFetched,
         Self::ProtectedActionPrompted,
         Self::ProtectedActionSubmitted,
         Self::ErrorReceived,
@@ -176,6 +179,21 @@ mod tests {
         assert_eq!(json["eventType"], "frame_decrypt_failed");
         assert_eq!(json["timestamp"], 794_770_102.125);
         assert!(json.get("status").is_none());
+    }
+
+    #[test]
+    fn accepts_the_iphone_pending_state_event() {
+        let wire = r#"{"id":"a","source":"ios","appVersion":"1","eventType":"remote_state_fetched","status":"ok","metadata":{"trigger":"scene_active"},"timestamp":0}"#;
+        let event: RemoteClientTelemetryEvent = serde_json::from_str(wire).unwrap();
+        assert_eq!(
+            event.event_type,
+            RemoteClientTelemetryEventType::RemoteStateFetched
+        );
+        assert!(RemoteClientTelemetryEventType::ALL.contains(&event.event_type));
+        assert_eq!(
+            serde_json::to_value(event).unwrap()["eventType"],
+            "remote_state_fetched"
+        );
     }
 
     #[test]
