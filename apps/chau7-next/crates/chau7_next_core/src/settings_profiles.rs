@@ -33,8 +33,6 @@ pub const AVAILABLE_ICONS: [&str; 16] = [
     "hammer.fill",
 ];
 
-pub const DEFAULT_ICON: &str = "person.fill";
-
 /// A plain character standing in for an SF Symbol where none is available.
 pub fn icon_glyph(icon: &str) -> &'static str {
     match icon {

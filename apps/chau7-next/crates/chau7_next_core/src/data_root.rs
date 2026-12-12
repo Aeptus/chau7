@@ -709,11 +709,6 @@ pub fn keychain_service_name(base: &str, prefix: Option<&str>) -> String {
     }
 }
 
-/// [`keychain_service_name`] with the prefix from [`KEYCHAIN_PREFIX_ENV`].
-pub fn keychain_service_name_from_env(base: &str) -> String {
-    keychain_service_name(base, std::env::var(KEYCHAIN_PREFIX_ENV).ok().as_deref())
-}
-
 fn home_dir() -> Option<PathBuf> {
     #[cfg(windows)]
     {

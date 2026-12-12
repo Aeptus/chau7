@@ -47,9 +47,6 @@ pub fn tls_port(port: u16) -> u16 {
 /// Recent API calls kept in memory (`maxRecentEvents`, `trimToLast(100)`).
 pub const MAX_RECENT_CALLS: usize = 100;
 
-/// Prompt previews kept by the proxy when "Log Prompt Previews" is on.
-pub const PROMPT_PREVIEW_CHARS: usize = 500;
-
 /// Seconds before the proxy is started again after a crash.
 pub const RESTART_DELAY: Duration = Duration::from_secs(2);
 

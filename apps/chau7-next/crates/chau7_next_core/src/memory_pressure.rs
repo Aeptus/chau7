@@ -180,12 +180,6 @@ pub fn ring_capacity(phase: RenderPhase, lines: usize) -> usize {
 pub fn should_idle_flush(phase: RenderPhase, armed: Option<u64>, current: Option<u64>) -> bool {
     phase == RenderPhase::Warm && armed.is_some() && armed == current
 }
-pub fn should_flush(from: RenderPhase, to: RenderPhase) -> bool {
-    from != RenderPhase::Hidden && to == RenderPhase::Hidden
-}
-pub fn should_reload(from: RenderPhase, to: RenderPhase) -> bool {
-    from == RenderPhase::Hidden && to != RenderPhase::Hidden
-}
 /// Queue admission for the serial retention worker, matching its retention tiers.
 pub struct RetentionWork {
     pub phase: RenderPhase,

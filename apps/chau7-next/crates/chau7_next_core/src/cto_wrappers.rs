@@ -19,7 +19,7 @@ use serde::Deserialize;
 use crate::data_root::DataRoot;
 use crate::debug_console::CtoLogEntry;
 use crate::token_optimization::{
-    CTOFlagDecision, CTOGainStats, EXEC_ONLY_COMMANDS, PIPE_FILTER_COMMANDS, TabTokenOptOverride,
+    CTOFlagDecision, CTOGainStats, PIPE_FILTER_COMMANDS, TabTokenOptOverride,
     TokenOptimizationMode, WrapperHealth, cto_rewrite, should_be_active, supported_commands,
 };
 
@@ -559,11 +559,6 @@ pub fn is_fully_installed(health: &[WrapperHealth]) -> bool {
     !health.is_empty() && health.iter().all(|h| h.is_installed && h.is_executable)
 }
 
-/// Whether the wrapper of `command` is exec-only.
-pub fn is_exec_only(command: &str) -> bool {
-    EXEC_ONLY_COMMANDS.contains(&command)
-}
-
 // ----- flag files -------------------------------------------------------------------------
 
 /// Creates the flag file of a session. True when it was created now.
@@ -885,7 +880,7 @@ mod tests {
     #[test]
     fn exec_only_commands_have_no_optimizer_block() {
         let paths = paths_in(Path::new("/h"));
-        for command in EXEC_ONLY_COMMANDS {
+        for command in crate::token_optimization::EXEC_ONLY_COMMANDS {
             let script = wrapper_script(command, Some("/usr/bin/x"), &paths);
             assert!(!script.contains("_CHAU7_OPTIM"), "{command}");
         }

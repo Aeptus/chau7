@@ -22,7 +22,6 @@ pub const TERMINAL_NORMALIZE: &str = "CHAU7_TERMINAL_NORMALIZE";
 pub const TERMINAL_ANSI: &str = "CHAU7_TERMINAL_ANSI";
 pub const IDLE_SECONDS: &str = "CHAU7_IDLE_SECONDS";
 pub const COMMAND_FALLBACK_SECONDS: &str = "CHAU7_COMMAND_FALLBACK_SECONDS";
-pub const CLEAR_ON_LAUNCH: &str = "CHAU7_CLEAR_ON_LAUNCH";
 // Debug output capture
 pub const PTY_DUMP_MAX_BYTES: &str = "CHAU7_PTY_DUMP_MAX_BYTES";
 pub const PTY_LOG_MAX_BYTES: &str = "CHAU7_PTY_LOG_MAX_BYTES";
@@ -42,7 +41,6 @@ pub const LEGACY_TRACE: &str = "AI_NOTIFIER_TRACE";
 pub const LEGACY_LOG_FILE: &str = "AI_NOTIFIER_LOG_FILE";
 pub const LEGACY_IDLE_SECONDS: &str = "SMART_OVERLAY_IDLE_SECONDS";
 pub const LEGACY_COMMAND_FALLBACK_SECONDS: &str = "SMART_OVERLAY_COMMAND_FALLBACK_SECONDS";
-pub const LEGACY_CLEAR_ON_LAUNCH: &str = "SMART_OVERLAY_CLEAR_ON_LAUNCH";
 
 /// A variable's value: the new name first, then the legacy one. Empty values
 /// count as unset (`EnvVars.get`).

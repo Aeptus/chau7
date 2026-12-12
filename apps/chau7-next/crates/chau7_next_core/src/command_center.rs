@@ -537,46 +537,6 @@ fn event_tone(event: &AiEvent) -> Tone {
     Tone::Secondary
 }
 
-/// Readable name of a tool from the AI events (`friendlyToolName`).
-pub fn friendly_tool_name(tool: &str) -> String {
-    match tool.to_lowercase().as_str() {
-        "write" => "file write".into(),
-        "read" => "file read".into(),
-        "edit" => "file edit".into(),
-        "bash" => "shell command".into(),
-        "glob" => "file search".into(),
-        "grep" => "content search".into(),
-        "webfetch" => "web fetch".into(),
-        "websearch" => "web search".into(),
-        "notebookedit" => "notebook edit".into(),
-        "todowrite" => "task update".into(),
-        "listtool" => "file listing".into(),
-        "cli" => "CLI".into(),
-        _ => tool.to_string(),
-    }
-}
-
-/// Readable name of an event source (`friendlySourceName`).
-pub fn friendly_source_name(source: &AiEventSource) -> String {
-    match source.raw_value() {
-        AiEventSource::CLAUDE_CODE => "Claude Code".into(),
-        AiEventSource::CODEX => "Codex".into(),
-        AiEventSource::CURSOR => "Cursor".into(),
-        AiEventSource::WINDSURF => "Windsurf".into(),
-        AiEventSource::COPILOT => "Copilot".into(),
-        AiEventSource::AIDER => "Aider".into(),
-        AiEventSource::CLINE => "Cline".into(),
-        AiEventSource::CONTINUE_AI => "Continue".into(),
-        AiEventSource::API_PROXY => "API Proxy".into(),
-        AiEventSource::TERMINAL_SESSION => "Terminal".into(),
-        AiEventSource::SHELL => "Shell".into(),
-        AiEventSource::EVENTS_LOG => "Events".into(),
-        AiEventSource::HISTORY_MONITOR => "History".into(),
-        AiEventSource::APP => "Chau7".into(),
-        other => other.to_string(),
-    }
-}
-
 /// The same canonical notification vocabulary as the current Swift timeline.
 fn event_title(event: &AiEvent) -> String {
     let source = source_display_name(event);
