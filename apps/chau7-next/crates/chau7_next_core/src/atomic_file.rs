@@ -41,6 +41,23 @@ pub fn is_temp_name(name: &str) -> bool {
 /// created when missing. A new file is private (0600); an existing file keeps
 /// its permissions. The temporary file is removed when anything fails.
 pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    publish(path, bytes, |tmp| std::fs::rename(tmp, path))
+}
+
+/// Publish a complete file only if no destination exists. A migration retry
+/// must never replace a snippet edited since a partially successful split.
+pub(crate) fn write_new(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    publish(path, bytes, |tmp| {
+        std::fs::hard_link(tmp, path)?;
+        std::fs::remove_file(tmp)
+    })
+}
+
+fn publish(
+    path: &Path,
+    bytes: &[u8],
+    commit: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
     let parent = match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent,
         _ => return Err(io::Error::other("missing parent directory")),
@@ -62,7 +79,7 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
-        std::fs::rename(&tmp, path)?;
+        commit(&tmp)?;
         #[cfg(unix)]
         std::fs::File::open(parent)?.sync_all()?;
         Ok(())

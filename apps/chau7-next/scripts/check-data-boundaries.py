@@ -38,3 +38,8 @@ for path, pattern, message in rules:
     for match in re.finditer(pattern, text):
         line = text.count("\n", 0, match.start()) + 1
         sys.exit(f"{relative}:{line} {message}")
+
+store = core / "snippet_store.rs"
+migration = store.read_text().split("pub fn migrate_legacy_file(", 1)[1].split("\n}", 1)[0]
+if re.search(r"\bload_legacy_file\s*\(|\blet\s+_\s*=|\.(?:ok|is_ok|unwrap_or_default)\s*\(", migration):
+    sys.exit(f"{store}: propagate snippet migration failures before deleting the source")

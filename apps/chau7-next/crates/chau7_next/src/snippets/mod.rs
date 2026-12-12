@@ -34,11 +34,19 @@ pub fn paths(root: &DataRoot, settings: &ProductivitySettings) -> SnippetPaths {
 /// (`~/.chau7-next/snippets.json`, a private file) into one file per snippet
 /// and delete it. Runs at launch.
 pub fn migrate_legacy_files(root: &DataRoot) {
-    let migrated =
-        snippet_store::migrate_legacy_file(&root.snippets_file(), &root.user_snippets_dir(), true);
-    if migrated > 0 {
-        crate::settings_window::invalidate_snippets(root);
-        log::info!("snippets: split snippets.json into {migrated} files");
+    match snippet_store::migrate_legacy_file(&root.snippets_file(), &root.user_snippets_dir(), true)
+    {
+        Ok(0) => {}
+        Ok(migrated) => {
+            crate::settings_window::invalidate_snippets(root);
+            log::info!("snippets: split snippets.json into {migrated} files");
+        }
+        Err(err) => {
+            crate::settings_window::invalidate_snippets(root);
+            log::error!(
+                "snippets: legacy migration failed, check snippets.json before retrying: {err}"
+            );
+        }
     }
 }
 

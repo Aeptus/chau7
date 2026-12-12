@@ -432,30 +432,64 @@ pub fn load_legacy_file(path: &Path) -> Vec<Snippet> {
         .unwrap_or_default()
 }
 
-/// Split a single-file store into one file per snippet. Writes every file
-/// first, then (when `delete_legacy`) removes the legacy file. An empty legacy
-/// file is just removed. Returns how many snippets were written.
-pub fn migrate_legacy_file(legacy: &Path, target_dir: &Path, delete_legacy: bool) -> usize {
-    if !legacy.is_file() {
-        return 0;
-    }
-    let snippets = load_legacy_file(legacy);
-    if snippets.is_empty() {
-        if delete_legacy {
-            let _ = std::fs::remove_file(legacy);
+/// Split a single-file store. Retain the source until every destination is
+/// durable. Identical files from a previous attempt are safe to reuse.
+pub fn migrate_legacy_file(
+    legacy: &Path,
+    target_dir: &Path,
+    delete_legacy: bool,
+) -> std::io::Result<usize> {
+    use std::io::{Error, ErrorKind};
+    let text = match std::fs::read_to_string(legacy) {
+        Ok(text) => text,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(0),
+        Err(err) => return Err(err),
+    };
+    let invalid = |err| Error::new(ErrorKind::InvalidData, err);
+    let snippets: Vec<Snippet> = if text.trim_start().starts_with('[') {
+        serde_json::from_str(&text).map_err(invalid)?
+    } else {
+        let file: SnippetFile = serde_json::from_str(&text).map_err(invalid)?;
+        if file.version != 1 {
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                "unsupported snippet file version",
+            ));
         }
-        return 0;
-    }
-    let mut written = 0;
+        file.snippets
+    };
+    let mut ids = HashSet::new();
     for snippet in &snippets {
-        if save_snippet(target_dir, snippet).is_ok() {
-            written += 1;
+        if !valid_file_id(&snippet.id) || !ids.insert(&snippet.id) {
+            return Err(Error::new(
+                ErrorKind::InvalidData,
+                "invalid or duplicate snippet id",
+            ));
         }
     }
-    if delete_legacy && written == snippets.len() {
-        let _ = std::fs::remove_file(legacy);
+    for snippet in &snippets {
+        let path = target_dir.join(format!("{}.json", snippet.id));
+        let bytes = serde_json::to_vec_pretty(snippet).map_err(invalid)?;
+        match crate::atomic_file::write_new(&path, &bytes) {
+            Ok(()) => {}
+            Err(err) if err.kind() == ErrorKind::AlreadyExists => {
+                if std::fs::read(&path)? != bytes {
+                    return Err(Error::new(
+                        ErrorKind::AlreadyExists,
+                        "different snippet already exists",
+                    ));
+                }
+            }
+            Err(err) => return Err(err),
+        }
     }
-    written
+    if delete_legacy {
+        if std::fs::read_to_string(legacy)? != text {
+            return Err(Error::other("snippet file changed during migration"));
+        }
+        std::fs::remove_file(legacy)?;
+    }
+    Ok(snippets.len())
 }
 
 /// Rewrite every snippet file of `dir` with the clean encoder.
@@ -1531,6 +1565,54 @@ mod tests {
     }
 
     #[test]
+    fn migration_keeps_unreadable_or_ambiguous_sources() {
+        let root = temp("invalid-legacy");
+        let legacy = root.join("snippets.json");
+        let target = root.join("global");
+        assert_eq!(migrate_legacy_file(&legacy, &target, true).unwrap(), 0);
+        for bytes in [
+            b"[".as_slice(),
+            b"\xff",
+            br#"{"version":2,"snippets":[]}"#,
+            br#"[{"id":"a","title":"A","body":"a"},{"id":"a","title":"B","body":"b"}]"#,
+        ] {
+            std::fs::write(&legacy, bytes).unwrap();
+            assert!(migrate_legacy_file(&legacy, &target, true).is_err());
+            assert_eq!(std::fs::read(&legacy).unwrap(), bytes);
+            assert!(!target.exists());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn migration_retries_only_identical_files_and_preserves_edits() {
+        let root = temp("retry-legacy");
+        let legacy = root.join("snippets.json");
+        let target = root.join("global");
+        let original = Snippet::new("one", "Original", "echo old");
+        std::fs::write(&legacy, export_json(std::slice::from_ref(&original))).unwrap();
+        std::fs::write(&target, "blocked").unwrap();
+        assert!(migrate_legacy_file(&legacy, &target, true).is_err());
+        assert!(legacy.exists());
+        std::fs::remove_file(&target).unwrap();
+        assert_eq!(migrate_legacy_file(&legacy, &target, false).unwrap(), 1);
+        let edited = Snippet::new("one", "New", "echo new");
+        save_snippet(&target, &edited).unwrap();
+        assert_eq!(
+            migrate_legacy_file(&legacy, &target, true)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert!(legacy.exists());
+        assert_eq!(load_dir(&target), vec![edited]);
+        save_snippet(&target, &original).unwrap();
+        assert_eq!(migrate_legacy_file(&legacy, &target, true).unwrap(), 1);
+        assert!(!legacy.exists());
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn migrate_splits_and_deletes_legacy_file() {
         let root = temp("migrate");
         let legacy = root.join("snippets.json");
@@ -1540,12 +1622,12 @@ mod tests {
         )
         .unwrap();
         let target = root.join("global");
-        assert_eq!(migrate_legacy_file(&legacy, &target, true), 2);
+        assert_eq!(migrate_legacy_file(&legacy, &target, true).unwrap(), 2);
         assert!(!legacy.exists());
         assert_eq!(load_dir(&target).len(), 2);
 
         std::fs::write(&legacy, "[]").unwrap();
-        assert_eq!(migrate_legacy_file(&legacy, &target, true), 0);
+        assert_eq!(migrate_legacy_file(&legacy, &target, true).unwrap(), 0);
         assert!(!legacy.exists());
         let _ = std::fs::remove_dir_all(&root);
     }
