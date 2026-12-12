@@ -59,10 +59,13 @@ fn unix_seconds(date: DateTime<Utc>) -> f64 {
     date.timestamp() as f64 + f64::from(date.timestamp_subsec_nanos()) / 1e9
 }
 
-fn from_unix_seconds(seconds: f64) -> DateTime<Utc> {
+fn from_unix_seconds(seconds: f64) -> Option<DateTime<Utc>> {
+    if !seconds.is_finite() {
+        return None;
+    }
     let whole = seconds.floor();
     let nanos = (((seconds - whole) * 1e9).round() as u32).min(999_999_999);
-    DateTime::from_timestamp(whole as i64, nanos).unwrap_or_default()
+    DateTime::from_timestamp(whole as i64, nanos)
 }
 
 /// `SessionRecorder.encodeFrames`.
@@ -89,24 +92,31 @@ pub fn decode_frames(raw: &[u8]) -> Vec<RecordedFrame> {
         // Legacy recordings are JSON.
         return serde_json::from_slice(raw).unwrap_or_default();
     }
-    let mut offset = 5;
+    if raw[4] != FORMAT_VERSION {
+        return Vec::new();
+    }
+    let mut remaining = &raw[5..];
     let mut frames = Vec::new();
-    while offset + FRAME_HEADER <= raw.len() {
-        let ts = f64::from_le_bytes(raw[offset..offset + 8].try_into().unwrap_or([0; 8]));
-        let kind = byte_type(raw[offset + 8]);
-        let len =
-            u32::from_be_bytes(raw[offset + 9..offset + 13].try_into().unwrap_or([0; 4])) as usize;
-        offset += FRAME_HEADER;
-        if offset + len > raw.len() {
+    while let Some((time, tail)) = remaining.split_first_chunk::<8>() {
+        let Some((&kind, tail)) = tail.split_first() else {
             break;
-        }
+        };
+        let Some((length, tail)) = tail.split_first_chunk::<4>() else {
+            break;
+        };
+        let Some((data, rest)) = tail.split_at_checked(u32::from_be_bytes(*length) as usize) else {
+            break;
+        };
+        remaining = rest;
+        let Some(timestamp) = from_unix_seconds(f64::from_le_bytes(*time)) else {
+            continue;
+        };
         frames.push(RecordedFrame {
             id: Uuid::new_v4(),
-            timestamp: from_unix_seconds(ts),
-            data: raw[offset..offset + len].to_vec(),
-            event_type: kind,
+            timestamp,
+            data: data.to_vec(),
+            event_type: byte_type(kind),
         });
-        offset += len;
     }
     frames
 }
@@ -521,6 +531,28 @@ mod tests {
         assert_eq!(back[1].event_type, FrameEventType::CommandStart);
         assert_eq!(back[2].event_type, FrameEventType::Marker);
         assert!(seconds_between(back[0].timestamp, frames[0].timestamp).abs() < 0.001);
+    }
+
+    #[test]
+    fn invalid_frame_times_do_not_replace_valid_history_with_epoch_dates() {
+        let mut raw = b"CH7R\x01".to_vec();
+        for time in [
+            -0.5,
+            f64::NAN,
+            f64::INFINITY,
+            f64::NEG_INFINITY,
+            f64::MAX,
+            1.0,
+        ] {
+            raw.extend_from_slice(&time.to_le_bytes());
+            raw.extend_from_slice(&[0, 0, 0, 0, 1, b'x']);
+        }
+        let frames = decode_frames(&raw);
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0].timestamp.timestamp_millis(), -500);
+        assert_eq!(frames[1].timestamp.timestamp_millis(), 1000);
+        raw[4] = FORMAT_VERSION + 1;
+        assert!(decode_frames(&raw).is_empty());
     }
 
     #[test]

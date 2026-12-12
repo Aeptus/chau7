@@ -9,6 +9,12 @@
 //! Swift serializes every access on one queue; here one mutex guards the
 //! connection, so the store can be shared between threads.
 
+#![deny(
+    clippy::cast_possible_truncation,
+    clippy::cast_possible_wrap,
+    clippy::cast_sign_loss
+)]
+
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -473,21 +479,23 @@ fn parse_turn(row: &Row) -> Option<TelemetryTurn> {
     Some(turn)
 }
 
-fn parse_tool_call(row: &Row) -> TelemetryToolCall {
-    let mut call = TelemetryToolCall::new(
-        col::<String>(row, "run_id").unwrap_or_default(),
-        col::<String>(row, "turn_id").unwrap_or_default(),
-        col::<String>(row, "tool_name").unwrap_or_default(),
-    );
-    if let Some(id) = col(row, "call_id") {
-        call.id = id;
-    }
-    call.arguments = col(row, "arguments");
-    call.result = col(row, "result");
-    call.status = from_raw(col(row, "status")).unwrap_or(ToolCallStatus::Success);
-    call.duration_ms = col(row, "duration_ms");
-    call.call_index = col(row, "call_index").unwrap_or(0);
-    call
+fn parse_tool_call(row: &Row) -> Option<TelemetryToolCall> {
+    // Older rows can have a NULL status. A present, unknown status is not success.
+    let status = match row.get::<_, Option<String>>("status").ok()? {
+        Some(value) => from_raw(Some(value))?,
+        None => ToolCallStatus::Success,
+    };
+    Some(TelemetryToolCall {
+        id: col(row, "call_id")?,
+        run_id: col(row, "run_id")?,
+        turn_id: col(row, "turn_id")?,
+        tool_name: col(row, "tool_name")?,
+        arguments: col(row, "arguments"),
+        result: col(row, "result"),
+        status,
+        duration_ms: col(row, "duration_ms"),
+        call_index: col(row, "call_index")?,
+    })
 }
 
 fn parse_remote_event(row: &Row) -> Option<RemoteClientTelemetryEvent> {
@@ -503,7 +511,7 @@ fn parse_remote_event(row: &Row) -> Option<RemoteClientTelemetryEvent> {
     event.device_name = col(row, "device_name");
     event.session_id = col(row, "session_id");
     event.status = col(row, "status");
-    event.tab_id = col::<i64>(row, "tab_id").map(|v| v as u32);
+    event.tab_id = col(row, "tab_id");
     event.tab_title = col(row, "tab_title");
     event.message = col(row, "message");
     event.metadata =
@@ -850,7 +858,7 @@ impl TelemetryStore {
         after: Option<DateTime<Utc>>,
         limit: usize,
     ) -> Vec<super::evidence::UsageEvidence> {
-        self.with(vec![],|conn|{let mut stmt=conn.prepare("SELECT payload FROM usage_evidence WHERE (?1 IS NULL OR observed_at>=?1) ORDER BY observed_at,ingest_seq LIMIT ?2")?;let rows=stmt.query_map(params![after.as_ref().map(iso),limit.clamp(1,100_000) as i64],|row|{let json:String=row.get(0)?;Ok(serde_json::from_str(&json).ok())})?;rows.filter_map(|r|r.transpose()).collect()})
+        self.with(vec![],|conn|{let mut stmt=conn.prepare("SELECT payload FROM usage_evidence WHERE (?1 IS NULL OR observed_at>=?1) ORDER BY observed_at,ingest_seq LIMIT ?2")?;let rows=stmt.query_map(params![after.as_ref().map(iso),limit.clamp(1,100_000)],|row|{let json:String=row.get(0)?;Ok(serde_json::from_str(&json).ok())})?;rows.filter_map(|r|r.transpose()).collect()})
     }
 
     /// Latency writes are idempotent and preserve the original ingest order.
@@ -872,7 +880,7 @@ impl TelemetryStore {
         self.with(0, |conn| {
             let cursor:Option<String>=conn.query_row("SELECT cursor FROM maintenance_state WHERE name='completed_latency_v1'",[],|r|r.get(0)).optional()?;
             let mut stmt=conn.prepare("SELECT * FROM runs WHERE ended_at IS NOT NULL AND (?1 IS NULL OR started_at || '|' || run_id > ?1) ORDER BY started_at,run_id LIMIT ?2")?;
-            let runs:Vec<_>=stmt.query_map(params![cursor,limit.clamp(1,500) as i64], |row|Ok(parse_run(row)))?.filter_map(|r|r.transpose()).collect::<rusqlite::Result<Vec<_>>>()?;
+            let runs:Vec<_>=stmt.query_map(params![cursor,limit.clamp(1,500)], |row|Ok(parse_run(row)))?.filter_map(|r|r.transpose()).collect::<rusqlite::Result<Vec<_>>>()?;
             if runs.is_empty(){return Ok(0);}
             let tx=conn.unchecked_transaction()?;
             for run in &runs {
@@ -903,7 +911,7 @@ impl TelemetryStore {
             let key=format!("pricing_{}",super::pricing::VERSION);
             let cursor:Option<String>=conn.query_row("SELECT cursor FROM maintenance_state WHERE name=?1",[&key],|r|r.get(0)).optional()?;
             let mut stmt=conn.prepare("SELECT * FROM runs WHERE ended_at IS NOT NULL AND (?1 IS NULL OR started_at || '|' || run_id > ?1) ORDER BY started_at,run_id LIMIT ?2")?;
-            let runs:Vec<_>=stmt.query_map(params![cursor,limit.clamp(1,500) as i64],|r|Ok(parse_run(r)))?.filter_map(|r|r.transpose()).collect::<rusqlite::Result<Vec<_>>>()?;
+            let runs:Vec<_>=stmt.query_map(params![cursor,limit.clamp(1,500)],|r|Ok(parse_run(r)))?.filter_map(|r|r.transpose()).collect::<rusqlite::Result<Vec<_>>>()?;
             if runs.is_empty(){return Ok(0);}
             let tx=conn.unchecked_transaction()?;
             for run in &runs {
@@ -1236,7 +1244,7 @@ impl TelemetryStore {
         self.with(Vec::new(), |c| {
             let mut stmt =
                 c.prepare("SELECT * FROM remote_client_events ORDER BY timestamp DESC LIMIT ?")?;
-            let rows = stmt.query_map([limit as i64], |row| Ok(parse_remote_event(row)))?;
+            let rows = stmt.query_map([limit], |row| Ok(parse_remote_event(row)))?;
             Ok(rows.filter_map(|r| r.ok().flatten()).collect())
         })
     }
@@ -1313,8 +1321,16 @@ impl TelemetryStore {
         self.with(Vec::new(), |c| {
             let mut stmt =
                 c.prepare("SELECT * FROM tool_calls WHERE run_id = ? ORDER BY call_index")?;
-            let rows = stmt.query_map([run_id], |row| Ok(parse_tool_call(row)))?;
-            Ok(rows.filter_map(Result::ok).collect())
+            let mut rows = stmt.query([run_id])?;
+            let mut calls = Vec::new();
+            while let Some(row) = rows.next()? {
+                if let Some(call) = parse_tool_call(row) {
+                    calls.push(call);
+                } else {
+                    self.record_failure();
+                }
+            }
+            Ok(calls)
         })
     }
 
@@ -1372,9 +1388,7 @@ impl TelemetryStore {
                  WHERE r.repo_path = ?
                  GROUP BY tc.tool_name ORDER BY cnt DESC LIMIT ?",
             )?;
-            let rows = stmt.query_map(params![repo_path, limit as i64], |r| {
-                Ok((r.get(0)?, r.get(1)?))
-            })?;
+            let rows = stmt.query_map(params![repo_path, limit], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(rows.filter_map(Result::ok).collect())
         })
     }
@@ -2183,6 +2197,55 @@ mod tests {
         let back = store.get_run(&r.id).unwrap();
         assert_eq!(back.token_usage_state, TelemetryMetricState::Invalid);
         assert_eq!(back.error_message.as_deref(), Some("why"));
+    }
+
+    #[test]
+    fn stored_tool_calls_require_identity_and_recognized_status() {
+        let conn = Connection::open_in_memory().unwrap();
+        let read = |id: Option<&str>, status: Option<&str>| {
+            conn.query_row(
+                "SELECT ?1 AS call_id, 'r' AS run_id, 't' AS turn_id,
+                 'Read' AS tool_name, ?2 AS status, 1 AS call_index",
+                params![id, status],
+                |row| Ok(parse_tool_call(row)),
+            )
+            .unwrap()
+        };
+        assert!(read(None, Some("success")).is_none());
+        assert!(read(Some("a"), Some("unexpected")).is_none());
+        assert_eq!(
+            read(Some("a"), None).unwrap().status,
+            ToolCallStatus::Success
+        );
+        assert_eq!(
+            read(Some("b"), Some("denied")).unwrap().status,
+            ToolCallStatus::Denied
+        );
+    }
+
+    #[test]
+    fn out_of_range_tab_ids_do_not_alias_other_tabs() {
+        use crate::telemetry::remote_client_event::RemoteClientTelemetryEventType as T;
+        let store = TelemetryStore::in_memory();
+        store.insert_remote_client_event(&RemoteClientTelemetryEvent::new("1.0", T::TabSwitched));
+        for (raw, expected) in [
+            (-1_i64, None),
+            (0, Some(0)),
+            (i64::from(u32::MAX), Some(u32::MAX)),
+            (i64::from(u32::MAX) + 1, None),
+        ] {
+            store.with((), |c| {
+                c.execute("UPDATE remote_client_events SET tab_id = ?", [raw])?;
+                Ok(())
+            });
+            assert_eq!(store.list_remote_client_events(1)[0].tab_id, expected);
+        }
+        assert!(store.list_remote_client_events(0).is_empty());
+        #[cfg(target_pointer_width = "64")]
+        {
+            assert!(store.list_remote_client_events(usize::MAX).is_empty());
+            assert_eq!(store.failure_count(), 1);
+        }
     }
 
     #[test]
