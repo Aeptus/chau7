@@ -17,21 +17,30 @@ one symbol-rich rebuild with `BUILD_MODE=diagnostic ./scripts/bundle-macos.sh`;
 there is no automatic second build. `CARGO_BUILD_VERBOSE=1 BUILD_LOG=target/logs/fast.log`
 adds verbose Cargo commands and records their output.
 
-The output is target/bundle/Chau7 Next.app. Both Rust workspaces share this
-worktree's target directory by default. An explicit CARGO_TARGET_DIR selects
-the cache for both workspaces. HELPER_TARGET_DIR gives the Markdown renderer a separate cache.
-OUT_DIR selects the output location, and BUILD_METADATA_DIR changes the
-build-evidence output. The selected helper cache is passed to Cargo, so
-packaging cannot silently copy an older helper from another cache.
-Do not share writable Cargo target directories across worktrees. Set
-CARGO_BUILD_JOBS explicitly only when a worker limit is needed; otherwise Cargo
-uses its normal jobserver. The bundle contains the app, MCP bridge, standalone
-skills CLI and shared app helpers.
+The default output is `target/bundle/Chau7 Next.app`. Use `CARGO_TARGET_DIR`
+to select a private Cargo cache for this worktree, `OUT_DIR` for the bundle
+and `BUILD_METADATA_DIR` for the build evidence. Never share a writable
+Cargo target directory between worktrees. Set `CARGO_BUILD_JOBS` only when
+a worker limit is needed.
+
+The production bundle includes the app, MCP bridge, skills CLI, proxy and
+remote agent. The standalone Markdown CLI is built separately.
 The adjacent `Chau7-Next-<target>-<mode>.json` records compiler versions,
 source revision and dirty status, profile settings and hashes for the
 expected executables. Local builds mark missing optional helpers as null.
-CI checks every executable listed in the workflow. When a helper changes,
-run `bash scripts/test-build-mode.sh` to check the receipt with stub compilers.
+
+When changing bundled executables, update the bundle script, release signing
+list, manifest refresh, updater and upgrade script together. Each checks the
+expected files or hashes. Keep the CI artifact list in sync. Verify the
+receipt with stub compilers and exercise the updater fixtures before a
+full build.
+
+```sh
+python3 scripts/check-helper-deps.py
+bash scripts/test-build-mode.sh
+python3 scripts/test-production-update.py
+```
+
 Verify the bundle signature before launch.
 
 The standalone CLI installer reads Cargo's executable-artifact message, so it
