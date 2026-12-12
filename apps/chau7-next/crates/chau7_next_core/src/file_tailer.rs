@@ -112,28 +112,6 @@ fn file_id(meta: &std::fs::Metadata) -> Option<u64> {
     }
 }
 
-/// Split bytes into lines on `\n` and `\r`; returns the complete lines and
-/// leaves the unfinished last line in `rest`. Blank lines are dropped.
-fn split_lines(bytes: &[u8]) -> (Vec<String>, &[u8]) {
-    let mut lines = Vec::new();
-    let mut start = 0;
-    for (i, b) in bytes.iter().enumerate() {
-        if *b == b'\n' || *b == b'\r' {
-            push_line(&mut lines, &bytes[start..i]);
-            start = i + 1;
-        }
-    }
-    (lines, &bytes[start..])
-}
-
-fn push_line(lines: &mut Vec<String>, raw: &[u8]) {
-    let text = String::from_utf8_lossy(raw);
-    let trimmed = text.trim();
-    if !trimmed.is_empty() {
-        lines.push(trimmed.to_string());
-    }
-}
-
 impl<T> FileTailer<T> {
     pub fn new(
         config: TailerConfig,
@@ -258,7 +236,7 @@ impl<T> FileTailer<T> {
         if size == self.offset {
             return Vec::new();
         }
-        let data = match self.read_from(self.offset) {
+        let data = match self.read_from(self.offset, size - self.offset) {
             Ok(data) => data,
             Err(err) => {
                 log::trace!("file tailer read error: {err}");
@@ -272,11 +250,12 @@ impl<T> FileTailer<T> {
         self.consume(data)
     }
 
-    fn read_from(&self, offset: u64) -> std::io::Result<Vec<u8>> {
+    fn read_from(&self, offset: u64, remaining: u64) -> std::io::Result<Vec<u8>> {
         let mut file = File::open(&self.config.path)?;
         file.seek(SeekFrom::Start(offset))?;
         let mut data = Vec::new();
-        file.read_to_end(&mut data)?;
+        // Do not chase an active writer past the observed end of this poll.
+        file.take(remaining).read_to_end(&mut data)?;
         Ok(data)
     }
 
@@ -288,11 +267,25 @@ impl<T> FileTailer<T> {
             joined.append(&mut data);
             data = joined;
         }
-        let (lines, rest) = split_lines(&data);
-        let rest = rest.to_vec();
         let mut items = Vec::new();
-        for line in lines {
-            match (self.parser)(&line) {
+        for record in data.split_inclusive(|b| matches!(*b, b'\n' | b'\r')) {
+            if !matches!(record.last(), Some(b'\n' | b'\r')) {
+                if record.len() <= self.config.max_buffer_size {
+                    self.buffer = record.to_vec();
+                } else {
+                    log::trace!(
+                        "discarding oversized fragment: {}",
+                        self.config.path.display()
+                    );
+                }
+                break;
+            }
+            let text = String::from_utf8_lossy(&record[..record.len() - 1]);
+            let line = text.trim();
+            if line.is_empty() {
+                continue;
+            }
+            match (self.parser)(line) {
                 Ok(item) => items.push(item),
                 Err(err) => {
                     self.parse_errors += 1;
@@ -305,15 +298,6 @@ impl<T> FileTailer<T> {
                     }
                 }
             }
-        }
-        if rest.len() > self.config.max_buffer_size {
-            log::trace!(
-                "file tailer fragment over {} bytes, discarding: {}",
-                self.config.max_buffer_size,
-                self.config.path.display()
-            );
-        } else {
-            self.buffer = rest;
         }
         items
     }
@@ -343,9 +327,15 @@ impl TailerHandle {
         let thread = std::thread::Builder::new()
             .name("chau7-file-tailer".into())
             .spawn(move || {
-                for item in tailer.start(prefill_lines) {
-                    on_item(item);
-                }
+                let deliver = |batch: Vec<T>| {
+                    for item in batch {
+                        if flag.load(Ordering::Acquire) {
+                            break;
+                        }
+                        on_item(item);
+                    }
+                };
+                deliver(tailer.start(prefill_lines));
                 let interval = tailer.poll_interval();
                 while !flag.load(Ordering::Acquire) {
                     // Sleep until the actual poll deadline. stop/drop unpark
@@ -355,9 +345,7 @@ impl TailerHandle {
                     if flag.load(Ordering::Acquire) {
                         break;
                     }
-                    for item in tailer.poll() {
-                        on_item(item);
-                    }
+                    deliver(tailer.poll());
                 }
                 tailer.stop();
             })
@@ -575,6 +563,34 @@ mod tests {
         let got = rx.recv_timeout(Duration::from_secs(3)).unwrap();
         assert_eq!(got, "hello");
         handle.stop();
+    }
+
+    #[test]
+    fn drop_during_delivery_cancels_the_remaining_batch() {
+        use std::sync::mpsc::{RecvTimeoutError, channel};
+        let path = temp("drop-mid-batch");
+        append(&path, "first\nsecond\n");
+        let (tx, rx) = channel();
+        let (release, wait) = channel::<()>();
+        let handle = TailerHandle::spawn(lines_tailer(&path), 2, move |line| {
+            tx.send(line).unwrap();
+            let _ = wait.recv();
+        });
+        let timeout = Duration::from_secs(3);
+        assert_eq!(rx.recv_timeout(timeout).unwrap(), "first");
+        drop(handle);
+        drop(release);
+        assert_eq!(
+            rx.recv_timeout(timeout),
+            Err(RecvTimeoutError::Disconnected)
+        );
+    }
+
+    #[test]
+    fn read_stops_at_snapshot_even_when_more_lines_are_available() {
+        let path = temp("snapshot-end");
+        append(&path, "old\none\ntwo\n");
+        assert_eq!(lines_tailer(&path).read_from(4, 4).unwrap(), b"one\n");
     }
 
     #[test]

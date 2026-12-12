@@ -66,3 +66,11 @@ for action in ("pick_repo", "load_import_file", "save_export_file"):
     guard = body.find("dialog.begin()")
     if guard < 0 or guard > body.find("cx.prompt_for_") or "dialog.finish(&ticket)" not in body:
         sys.exit(f"{manager}: guard {action} before opening the dialog and verify its ticket")
+
+tailer = core / "file_tailer.rs"
+source = tailer.read_text().split("#[cfg(test)]", 1)[0]
+if re.search(r"\.read_to_end\s*\(", re.sub(r"\.take\(\w+\)\s*\.read_to_end", "", source)):
+    sys.exit(f"{tailer}: bound reads to the observed file size")
+delivery = source.partition("let deliver =")[2].partition("};")[0]
+if "flag.load(" not in delivery.partition("on_item(")[0] or source.count("on_item(") != 1:
+    sys.exit(f"{tailer}: check cancellation between deliveries")
