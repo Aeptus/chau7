@@ -249,29 +249,6 @@ fn apply_rules(context: RuleContext, cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// Keychain service of the saved SSH passwords (`com.chau7.ssh` in Swift;
-/// Chau7 Next keeps its own items, see `platform::secrets`).
-const SSH_PASSWORD_SERVICE: &str = "ssh";
-
-/// Store the password of a connection in the Keychain. API only, as in Swift:
-/// nothing in the interface asks for a password.
-#[allow(dead_code)]
-pub fn store_ssh_password(connection_id: &str, password: &str) -> crate::platform::Result<()> {
-    crate::platform::secrets::current().set(SSH_PASSWORD_SERVICE, connection_id, password)
-}
-
-/// The stored password of a connection.
-#[allow(dead_code)]
-pub fn ssh_password(connection_id: &str) -> crate::platform::Result<Option<String>> {
-    crate::platform::secrets::current().get(SSH_PASSWORD_SERVICE, connection_id)
-}
-
-/// Forget the stored password of a connection.
-#[allow(dead_code)]
-pub fn remove_ssh_password(connection_id: &str) -> crate::platform::Result<()> {
-    crate::platform::secrets::current().delete(SSH_PASSWORD_SERVICE, connection_id)
-}
-
 /// "Restore" in the auto-switch banner.
 pub fn restore_previous(cx: &mut App) {
     let state = cx.global_mut::<ProfilesState>();

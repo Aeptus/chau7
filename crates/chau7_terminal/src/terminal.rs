@@ -32,6 +32,29 @@ use crate::types::{
     underline_style,
 };
 
+/// Owned viewport change for Rust consumers. Only the C adapter transfers
+/// ownership of the underlying buffers to raw pointers.
+pub struct GridDelta {
+    pub cells: Vec<CellData>,
+    pub clusters: Vec<u8>,
+    pub row_indices: Vec<u16>,
+    pub generation: u64,
+    pub scrollback_rows: u32,
+    pub display_offset: u32,
+    pub cols: u16,
+    pub rows: u16,
+    pub cursor_visible: bool,
+    pub full_refresh: bool,
+}
+
+impl Drop for GridDelta {
+    fn drop(&mut self) {
+        if self.cells.capacity() != 0 {
+            get_cell_buffer_pool().release(std::mem::take(&mut self.cells));
+        }
+    }
+}
+
 /// Preserve the C ABI integer result after Alacritty started delivering an
 /// ExitStatus. Unix signal exits use the shell convention; unknown statuses
 /// are failures, never the -1 sentinel meaning "no pending exit".
@@ -2260,14 +2283,14 @@ impl Chau7Terminal {
     /// after recording it. A second split view with an older generation still
     /// receives every row it missed.
     #[must_use]
-    pub fn get_grid_delta_snapshot(&self, consumer_generation: u64) -> GridDeltaSnapshot {
+    pub fn grid_delta(&self, consumer_generation: u64) -> GridDelta {
         let start = Instant::now();
         let theme = self.theme_colors.read().clone();
 
         let (
-            mut cells,
-            mut clusters,
-            mut row_indices,
+            cells,
+            clusters,
+            row_indices,
             cols,
             rows,
             display_offset,
@@ -2345,23 +2368,7 @@ impl Chau7Terminal {
             )
         };
 
-        let cells_capacity = cells.capacity();
-        let cells_ptr = cells.as_mut_ptr();
-        std::mem::forget(cells);
-        let clusters_len = clusters.len();
-        let clusters_capacity = clusters.capacity();
-        let clusters_ptr = if clusters_capacity == 0 {
-            std::ptr::null_mut()
-        } else {
-            let pointer = clusters.as_mut_ptr();
-            std::mem::forget(clusters);
-            pointer
-        };
         let row_count = row_indices.len();
-        let row_indices_capacity = row_indices.capacity();
-        let row_indices_ptr = row_indices.as_mut_ptr();
-        std::mem::forget(row_indices);
-
         let snapshot_time_us = start.elapsed().as_micros() as u64;
         self.metrics
             .grid_snapshot_count
@@ -2384,22 +2391,50 @@ impl Chau7Terminal {
             snapshot_time_us
         );
 
+        GridDelta {
+            cells,
+            clusters,
+            row_indices,
+            generation,
+            scrollback_rows: history_size as u32,
+            display_offset: display_offset as u32,
+            cols: cols as u16,
+            rows: rows as u16,
+            cursor_visible,
+            full_refresh,
+        }
+    }
+
+    /// C ABI adapter. The caller must pass the result to
+    /// `chau7_terminal_free_grid_delta` after use.
+    #[must_use]
+    pub fn get_grid_delta_snapshot(&self, consumer_generation: u64) -> GridDeltaSnapshot {
+        let mut delta = self.grid_delta(consumer_generation);
+        let (cells, _, cells_capacity) = std::mem::take(&mut delta.cells).into_raw_parts();
+        let (clusters, clusters_len, clusters_capacity) =
+            std::mem::take(&mut delta.clusters).into_raw_parts();
+        let (row_indices, row_count, row_indices_capacity) =
+            std::mem::take(&mut delta.row_indices).into_raw_parts();
         GridDeltaSnapshot {
-            cells: cells_ptr,
-            clusters_utf8: clusters_ptr,
-            row_indices: row_indices_ptr,
+            cells,
+            clusters_utf8: if clusters_capacity == 0 {
+                std::ptr::null_mut()
+            } else {
+                clusters
+            },
+            row_indices,
             clusters_len,
             clusters_capacity,
             cells_capacity,
             row_indices_capacity,
-            generation,
-            scrollback_rows: history_size as u32,
-            display_offset: display_offset as u32,
+            generation: delta.generation,
+            scrollback_rows: delta.scrollback_rows,
+            display_offset: delta.display_offset,
             row_count: row_count as u32,
-            cols: cols as u16,
-            rows: rows as u16,
-            cursor_visible: u8::from(cursor_visible),
-            full_refresh: u8::from(full_refresh),
+            cols: delta.cols,
+            rows: delta.rows,
+            cursor_visible: u8::from(delta.cursor_visible),
+            full_refresh: u8::from(delta.full_refresh),
             _pad: [0; 6],
         }
     }
@@ -5062,6 +5097,28 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn grid_delta_keeps_owned_data_across_later_captures() {
+        let term = Chau7Terminal::new_headless(8, 3).expect("headless terminal");
+        term.inject_output(b"abc");
+        let first = term.grid_delta(0);
+        assert!(first.full_refresh);
+        assert_eq!(first.row_indices, [0, 1, 2]);
+        assert_eq!(first.cells.len(), 24);
+        let idle = term.grid_delta(first.generation);
+        // Alacritty may include the cursor row even on an idle frame.
+        assert!(!idle.full_refresh);
+        assert!(idle.row_indices.len() <= 1);
+        assert_eq!(idle.cells.len(), idle.row_indices.len() * 8);
+        term.inject_output(b"X");
+        let next = term.grid_delta(first.generation);
+        assert_eq!(next.row_indices, [0]);
+        assert_eq!(next.cells.len(), 8);
+        assert!(next.generation > first.generation);
+        assert!(first.clusters.starts_with(b"abc"));
+        assert!(next.clusters.starts_with(b"abcX"));
     }
 
     #[test]

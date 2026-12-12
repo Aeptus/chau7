@@ -3,23 +3,23 @@
 //! When "Enable API Analytics" is on, Chau7 Next runs its own `chau7-proxy`
 //! (`process.rs`) on its own ports and shells route AI CLIs through it
 //! (`chau7_next_core::proxy::shell_env`). The proxy reports each API call
-//! and task event on the IPC socket (`ipc.rs`); this module keeps the last
-//! calls, puts them on the AI event timeline, and tracks the task
-//! candidates and active tasks per terminal (`tab_id`), which the workspace
+//! and task event on the IPC socket (`ipc.rs`); this module puts calls
+//! on the AI event timeline and tracks task candidates
+//! and active tasks per terminal (`tab_id`), which the workspace
 //! shows as a banner and a bar (`workspace/tasks.rs`).
 
 pub mod analytics;
 pub mod ipc;
 pub mod process;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use chau7_next_core::ai::event::{AiEvent, AiEventSource};
 use chau7_next_core::data_root::DataRoot;
 use chau7_next_core::proxy::{
-    self as core, ApiCallEvent, ApiCallStats, MAX_RECENT_CALLS, ProxyMessage, RESTART_DELAY,
-    TaskCandidate, TrackedTask,
+    self as core, ApiCallEvent, ApiCallStats, ProxyMessage, RESTART_DELAY, TaskCandidate,
+    TrackedTask,
 };
 use chrono::Utc;
 use gpui::{App, Global};
@@ -68,8 +68,6 @@ pub struct ProxyManager {
     start_at: Option<Instant>,
     /// Latest requested launch options. Disabled when absent.
     applied: Option<LaunchOptions>,
-    /// The 100 most recent calls, newest first.
-    pub recent: VecDeque<ApiCallEvent>,
     /// Tab identifier -> pending candidate.
     pub pending_candidates: HashMap<String, TaskCandidate>,
     /// Tab identifier -> active task.
@@ -108,7 +106,6 @@ pub fn init(cx: &mut App) {
         stopping: false,
         start_at: None,
         applied: None,
-        recent: VecDeque::new(),
         pending_candidates: HashMap::new(),
         active_tasks: HashMap::new(),
         stats: None,
@@ -180,14 +177,6 @@ pub fn candidate_for(tab_id: &str, cx: &App) -> Option<TaskCandidate> {
 /// The task tracked in a terminal (`currentTask`).
 pub fn task_for(tab_id: &str, cx: &App) -> Option<TrackedTask> {
     manager(cx).and_then(|m| m.active_tasks.get(tab_id).cloned())
-}
-
-/// The most recent calls, newest first (`recentEvents`).
-#[allow(dead_code)]
-pub fn recent_calls(cx: &App) -> Vec<ApiCallEvent> {
-    manager(cx)
-        .map(|m| m.recent.iter().cloned().collect())
-        .unwrap_or_default()
 }
 
 impl ProxyManager {
@@ -308,8 +297,6 @@ impl ProxyManager {
                     event.output_tokens,
                     event.cost_usd
                 );
-                self.recent.push_front(event.clone());
-                self.recent.truncate(MAX_RECENT_CALLS);
                 Some(event)
             }
             ProxyMessage::GenerationProgress { .. } => None,
@@ -550,9 +537,6 @@ pub fn clear_all_data(cx: &mut App) {
         side.push(suffix);
         let _ = std::fs::remove_file(std::path::PathBuf::from(side));
     }
-    if let Some(m) = manager_mut(cx) {
-        m.recent.clear();
-    }
     if Settings::get(cx).proxy.enabled {
         restart(cx);
     }
@@ -745,21 +729,6 @@ pub fn assess_task(
     );
 }
 
-/// `GET /task/current` for a terminal (PRX-019), refreshing the bar's numbers.
-#[allow(dead_code)]
-pub fn refresh_current_task(tab_id: &str, cx: &mut App) {
-    let tab = tab_id.to_string();
-    let path = format!("/task/current?tab_id={}", core::query_escape(tab_id));
-    request("GET", path, None, cx, move |body, cx| {
-        if let Some(task) = body.and_then(|b| core::decode_current_task(&b, &tab, Utc::now()))
-            && let Some(m) = manager_mut(cx)
-        {
-            m.active_tasks.insert(tab, task);
-            cx.refresh_windows();
-        }
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -795,7 +764,6 @@ mod tests {
             stopping: false,
             start_at: None,
             applied: None,
-            recent: VecDeque::new(),
             pending_candidates: HashMap::new(),
             active_tasks: HashMap::new(),
             stats: None,
@@ -847,25 +815,11 @@ mod tests {
         .unwrap();
         let event = m.handle(call).unwrap();
         assert_eq!(m.active_tasks["TAB"].total_tokens, 7);
-        assert_eq!(m.recent.len(), 1);
         let timeline = timeline_event(&event);
         assert_eq!(timeline.source.raw_value(), "api_proxy");
         assert_eq!(timeline.event_type, "api_call");
         assert_eq!(timeline.tool, "OpenAI");
         assert_eq!(timeline.message, "OpenAI gpt: in:3 out:4 $0.50");
-    }
-
-    #[test]
-    fn keeps_the_last_hundred_calls() {
-        let mut m = manager();
-        for i in 0..120 {
-            let line = format!(
-                r#"{{"type":"api_call","data":{{"session_id":"S","provider":"anthropic","model":"m{i}","endpoint":"/","input_tokens":1,"output_tokens":1,"latency_ms":1,"status_code":200,"cost_usd":0,"timestamp":"x"}}}}"#
-            );
-            m.handle(parse_message(&line, Utc::now()).unwrap());
-        }
-        assert_eq!(m.recent.len(), MAX_RECENT_CALLS);
-        assert_eq!(m.recent[0].model, "m119");
     }
 
     #[test]

@@ -239,53 +239,6 @@ impl LogEntry {
     }
 }
 
-/// `PerfTracker.end`: slower than 100 ms is a warning, else a trace line.
-pub fn perf_level(duration_secs: f64) -> LogLevel {
-    if duration_secs > 0.1 {
-        LogLevel::Warn
-    } else {
-        LogLevel::Trace
-    }
-}
-
-/// `memDelta` metadata: only a change over 1 MB is worth a note.
-pub fn memory_delta_text(start_mb: f64, end_mb: f64) -> Option<String> {
-    let delta = end_mb - start_mb;
-    (delta.abs() > 1.0).then(|| format!("{delta:.1}MB"))
-}
-
-/// Correlation ids of nested scoped operations (`LogCorrelation`). The id of
-/// the innermost running operation is the current one.
-#[derive(Debug, Default, Clone)]
-pub struct CorrelationStack {
-    stack: Vec<(String, String)>,
-}
-
-impl CorrelationStack {
-    /// Start an operation; returns its short id (8 lowercase hex digits).
-    pub fn begin(&mut self, operation: &str, id: String) -> String {
-        self.stack.push((operation.to_string(), id.clone()));
-        id
-    }
-
-    pub fn end(&mut self) {
-        self.stack.pop();
-    }
-
-    pub fn current(&self) -> Option<&str> {
-        self.stack.last().map(|(_, id)| id.as_str())
-    }
-
-    pub fn depth(&self) -> usize {
-        self.stack.len()
-    }
-}
-
-/// A fresh correlation id: 8 lowercase hex digits of a UUID.
-pub fn new_correlation_id() -> String {
-    uuid::Uuid::new_v4().simple().to_string()[..8].to_string()
-}
-
 // ----- size policy ----------------------------------------------------------
 
 /// Writes between size checks of the log file (`writeCount.isMultiple(of: 200)`).
@@ -505,30 +458,6 @@ mod tests {
         assert!(json.contains("\"correlationId\":\"abc\""));
         assert!(json.contains("\"timestamp\":\"2026-01-15T10:30:45Z\""));
         assert!(!json.contains("duration"));
-    }
-
-    #[test]
-    fn perf_policy() {
-        assert_eq!(perf_level(0.05), LogLevel::Trace);
-        assert_eq!(perf_level(0.1), LogLevel::Trace);
-        assert_eq!(perf_level(0.2), LogLevel::Warn);
-        assert_eq!(memory_delta_text(10.0, 10.5), None);
-        assert_eq!(memory_delta_text(10.0, 13.04).as_deref(), Some("3.0MB"));
-        assert_eq!(memory_delta_text(10.0, 7.0).as_deref(), Some("-3.0MB"));
-    }
-
-    #[test]
-    fn correlation_ids_nest() {
-        let mut stack = CorrelationStack::default();
-        assert_eq!(stack.current(), None);
-        stack.begin("outer", "11111111".into());
-        stack.begin("inner", "22222222".into());
-        assert_eq!(stack.current(), Some("22222222"));
-        stack.end();
-        assert_eq!(stack.current(), Some("11111111"));
-        stack.end();
-        assert_eq!(stack.current(), None);
-        assert_eq!(new_correlation_id().len(), 8);
     }
 
     #[test]

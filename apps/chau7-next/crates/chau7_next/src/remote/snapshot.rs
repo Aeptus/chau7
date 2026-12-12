@@ -76,28 +76,12 @@ pub fn encode_grid(grid: &GridCopy, cursor: (u16, u16)) -> Option<Vec<u8>> {
     .encode()
 }
 
-// Native buffers remain inside the worker until converted to owned bytes.
-// Every return path uses the public matching destructor; C struct padding
-// is never read or transmitted.
-struct NativeDelta(Option<Box<chau7_terminal::GridDeltaSnapshot>>);
-impl Drop for NativeDelta {
-    fn drop(&mut self) {
-        if let Some(snapshot) = self.0.take() {
-            // SAFETY: this Box owns exactly one snapshot returned by the native
-            // producer; its three allocations are released once by its ABI.
-            unsafe {
-                chau7_terminal::chau7_terminal_free_grid_delta(Box::into_raw(snapshot));
-            }
-        }
-    }
-}
-
 pub(crate) fn capture_update(
     terminal: &std::sync::Arc<parking_lot::RwLock<chau7_terminal::Chau7Terminal>>,
     generation: u64,
 ) -> Option<chau7_next_core::remote::grid_cache::RemoteGridUpdate> {
     use chau7_next_core::remote::grid_cache::RemoteGridUpdate;
-    let (native, cursor) = {
+    let (mut snapshot, cursor) = {
         // Parser polling, resize and cursor metadata share this brief guard.
         // Native owns all returned buffers, so copying/encoding needs no lock.
         let _native = work_profiler::begin(Key::work(
@@ -108,10 +92,7 @@ pub(crate) fn capture_update(
             Queue::Background,
         ));
         let terminal = terminal.write();
-        (
-            NativeDelta(Some(Box::new(terminal.get_grid_delta_snapshot(generation)))),
-            terminal.cursor_position(),
-        )
+        (terminal.grid_delta(generation), terminal.cursor_position())
     };
     let mut copy = work_profiler::begin(Key::work(
         "copy_grid_delta",
@@ -120,34 +101,22 @@ pub(crate) fn capture_update(
         "remote_grid_worker",
         Queue::Background,
     ));
-    let snapshot = native.0.as_ref()?;
-    let count = usize::try_from(snapshot.row_count)
-        .ok()?
-        .checked_mul(usize::from(snapshot.cols))?;
+    let changed = snapshot.row_indices.len();
+    let count = changed.checked_mul(usize::from(snapshot.cols))?;
     if snapshot.cols == 0
         || snapshot.rows == 0
-        || snapshot.row_count > u32::from(snapshot.rows)
-        || count > snapshot.cells_capacity
-        || snapshot.clusters_len > snapshot.clusters_capacity
-        || snapshot.row_count as usize > snapshot.row_indices_capacity
+        || changed > usize::from(snapshot.rows)
+        || count != snapshot.cells.len()
     {
         return None;
     }
-    copy.items(snapshot.row_count as usize);
+    copy.items(changed);
     copy.bytes(
         count
-            .saturating_mul(20)
-            .saturating_add(snapshot.clusters_len),
+            .saturating_mul(RemoteTerminalGridSnapshotLayout::CELL_STRIDE)
+            .saturating_add(snapshot.clusters.len()),
     );
-    let cells = if count == 0 {
-        &[][..]
-    } else {
-        if snapshot.cells.is_null() {
-            return None;
-        }
-        // SAFETY: the native producer owns count initialized CellData values.
-        unsafe { std::slice::from_raw_parts(snapshot.cells, count) }
-    };
+    let cells = &snapshot.cells;
     let mut encoded_cells =
         Vec::with_capacity(count.checked_mul(RemoteTerminalGridSnapshotLayout::CELL_STRIDE)?);
     for cell in cells {
@@ -165,39 +134,19 @@ pub(crate) fn capture_update(
         encoded_cells.extend_from_slice(&cell.link_id.to_le_bytes());
         encoded_cells.extend_from_slice(&[0, 0]);
     }
-    let clusters = if snapshot.clusters_len == 0 {
-        Vec::new()
-    } else {
-        if snapshot.clusters_utf8.is_null() {
-            return None;
-        }
-        // SAFETY: length/capacity belong to the live native snapshot above.
-        unsafe {
-            std::slice::from_raw_parts(snapshot.clusters_utf8, snapshot.clusters_len).to_vec()
-        }
-    };
-    let indices = if snapshot.row_count == 0 {
-        Vec::new()
-    } else {
-        if snapshot.row_indices.is_null() {
-            return None;
-        }
-        // SAFETY: native allocated exactly row_count initialized row indices.
-        unsafe {
-            std::slice::from_raw_parts(snapshot.row_indices, snapshot.row_count as usize).to_vec()
-        }
-    };
+    let clusters = std::mem::take(&mut snapshot.clusters);
+    let indices = std::mem::take(&mut snapshot.row_indices);
     Some(RemoteGridUpdate {
         base_generation: generation,
         generation: snapshot.generation,
-        full_refresh: snapshot.full_refresh != 0,
+        full_refresh: snapshot.full_refresh,
         row_indices: indices,
         snapshot: RemoteTerminalGridSnapshot {
             cols: snapshot.cols,
             rows: snapshot.rows,
             cursor_col: cursor.0,
             cursor_row: cursor.1,
-            cursor_visible: snapshot.cursor_visible != 0,
+            cursor_visible: snapshot.cursor_visible,
             scrollback_rows: snapshot.scrollback_rows,
             display_offset: snapshot.display_offset,
             cells: encoded_cells,

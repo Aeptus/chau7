@@ -44,9 +44,6 @@ pub fn tls_port(port: u16) -> u16 {
     port.saturating_add(1)
 }
 
-/// Recent API calls kept in memory (`maxRecentEvents`, `trimToLast(100)`).
-pub const MAX_RECENT_CALLS: usize = 100;
-
 /// Seconds before the proxy is started again after a crash.
 pub const RESTART_DELAY: Duration = Duration::from_secs(2);
 
@@ -181,15 +178,6 @@ pub fn format_task_duration(seconds: i64) -> String {
         format!("{}m {}s", seconds / 60, seconds % 60)
     } else {
         format!("{}h {}m", seconds / 3600, seconds % 3600 / 60)
-    }
-}
-
-/// `+120`, `-40` or `0` (`formattedTokensSaved`).
-pub fn format_tokens_saved(saved: i64) -> String {
-    if saved > 0 {
-        format!("+{saved}")
-    } else {
-        saved.to_string()
     }
 }
 
@@ -463,8 +451,6 @@ pub struct TrackedTask {
     pub total_api_calls: i64,
     pub total_tokens: i64,
     pub total_cost_usd: f64,
-    pub baseline_total_tokens: i64,
-    pub tokens_saved: i64,
 }
 
 impl TrackedTask {
@@ -478,14 +464,6 @@ impl TrackedTask {
 
     pub fn formatted_duration(&self, now: DateTime<Utc>) -> String {
         format_task_duration(self.duration_seconds(now))
-    }
-
-    pub fn formatted_tokens_saved(&self) -> String {
-        format_tokens_saved(self.tokens_saved)
-    }
-
-    pub fn has_savings(&self) -> bool {
-        self.tokens_saved > 0
     }
 
     /// An `api_call` for this tab: the bar's numbers grow live.
@@ -782,8 +760,6 @@ pub fn parse_message(line: &str, now: DateTime<Utc>) -> Result<ProxyMessage, Str
                 total_api_calls: 0,
                 total_tokens: 0,
                 total_cost_usd: 0.0,
-                baseline_total_tokens: 0,
-                tokens_saved: 0,
             })
         }
         "task_candidate_dismissed" => {
@@ -984,57 +960,6 @@ pub fn decode_stats(body: &str) -> Option<ApiCallStats> {
     })
 }
 
-/// `GET /task/current?tab_id=`: the tab's active task.
-pub fn decode_current_task(body: &str, tab_id: &str, now: DateTime<Utc>) -> Option<TrackedTask> {
-    let v: Value = serde_json::from_str(body).ok()?;
-    if !v.get("has_task").and_then(Value::as_bool).unwrap_or(false) {
-        return None;
-    }
-    Some(TrackedTask {
-        id: text(&v, "task_id")?,
-        candidate_id: None,
-        tab_id: tab_id.to_string(),
-        session_id: String::new(),
-        project_path: text(&v, "project_path").unwrap_or_default(),
-        name: text(&v, "task_name")?,
-        start_method: TaskStartMethod::from_raw(
-            &text(&v, "start_method").unwrap_or_else(|| "manual".into()),
-        ),
-        trigger: TaskTrigger::from_raw(&text(&v, "trigger").unwrap_or_default()),
-        started_at: now - chrono::Duration::seconds(int(&v, "duration_sec")),
-        completed_at: None,
-        total_api_calls: int(&v, "total_calls"),
-        total_tokens: int(&v, "total_tokens"),
-        total_cost_usd: float(&v, "total_cost_usd"),
-        baseline_total_tokens: int(&v, "baseline_total_tokens"),
-        tokens_saved: int(&v, "tokens_saved"),
-    })
-}
-
-/// `GET /task/candidate?tab_id=`: the tab's pending candidate.
-pub fn decode_candidate(body: &str, tab_id: &str, now: DateTime<Utc>) -> Option<TaskCandidate> {
-    let v: Value = serde_json::from_str(body).ok()?;
-    if !v
-        .get("has_candidate")
-        .and_then(Value::as_bool)
-        .unwrap_or(false)
-    {
-        return None;
-    }
-    let grace = v.get("grace_remaining_ms").and_then(Value::as_i64)?;
-    Some(TaskCandidate {
-        id: text(&v, "candidate_id")?,
-        tab_id: tab_id.to_string(),
-        session_id: String::new(),
-        project_path: String::new(),
-        suggested_name: text(&v, "suggested_name")?,
-        trigger: TaskTrigger::from_raw(&text(&v, "trigger")?),
-        confidence: v.get("confidence").and_then(Value::as_f64).unwrap_or(0.5),
-        grace_period_end: now + chrono::Duration::milliseconds(grace),
-        created_at: now,
-    })
-}
-
 /// `POST /task/start` answered `{"task_id", "task_name"}`.
 pub fn decode_started_task(
     body: &str,
@@ -1061,8 +986,6 @@ pub fn decode_started_task(
         total_api_calls: 0,
         total_tokens: 0,
         total_cost_usd: 0.0,
-        baseline_total_tokens: 0,
-        tokens_saved: 0,
     })
 }
 
@@ -1072,19 +995,6 @@ pub fn decode_flag(body: &str, key: &str) -> bool {
         .ok()
         .and_then(|v| v.get(key).and_then(Value::as_bool))
         .unwrap_or(false)
-}
-
-/// Percent-encode a query value.
-pub fn query_escape(value: &str) -> String {
-    let mut out = String::new();
-    for b in value.bytes() {
-        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
-            out.push(b as char);
-        } else {
-            out.push_str(&format!("%{b:02X}"));
-        }
-    }
-    out
 }
 
 // ----- analytics.db, read only (PRX-020, DBG-018) -----------------------------------
@@ -1486,9 +1396,6 @@ mod tests {
         assert_eq!(format_task_duration(42), "42s");
         assert_eq!(format_task_duration(192), "3m 12s");
         assert_eq!(format_task_duration(3840), "1h 4m");
-        assert_eq!(format_tokens_saved(120), "+120");
-        assert_eq!(format_tokens_saved(-40), "-40");
-        assert_eq!(format_tokens_saved(0), "0");
         assert_eq!(Provider::from_raw("gemini").display_name(), "Google");
         assert_eq!(Provider::from_raw("x"), Provider::Unknown);
         assert_eq!(Provider::Anthropic.color_name(), "purple");
@@ -1659,25 +1566,6 @@ mod tests {
         assert_eq!(stats.call_count, 3);
         assert_eq!(stats.total_tokens(), 15);
 
-        let task = decode_current_task(
-            r#"{"has_task":true,"task_id":"T","task_name":"N","state":"active","total_calls":2,"total_tokens":40,"total_cost_usd":0.1,"duration_sec":30,"tokens_saved":-5}"#,
-            "TAB",
-            now(),
-        )
-        .unwrap();
-        assert_eq!(task.duration_seconds(now()), 30);
-        assert_eq!(task.formatted_tokens_saved(), "-5");
-        assert!(decode_current_task(r#"{"has_task":false}"#, "TAB", now()).is_none());
-
-        let cand = decode_candidate(
-            r#"{"has_candidate":true,"candidate_id":"C","suggested_name":"N","trigger":"new_session","grace_remaining_ms":2500}"#,
-            "TAB",
-            now(),
-        )
-        .unwrap();
-        assert_eq!(cand.grace_remaining_ms(now()), 2500);
-        assert_eq!(cand.confidence, 0.5);
-
         let started = decode_started_task(
             r#"{"task_id":"T","task_name":"N"}"#,
             "TAB",
@@ -1686,7 +1574,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(started.start_method, TaskStartMethod::UserConfirmed);
-        assert_eq!(query_escape("a b/c"), "a%20b%2Fc");
     }
 
     #[test]
