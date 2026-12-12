@@ -2,7 +2,7 @@
 //! module): `HelpDocumentation.swift` (`HelpTopic`, `HelpContent.topics`,
 //! `HelpWindowView` search, `MarkdownContentView`, `TableView`).
 //!
-//! The 11 topics are the English texts of the Swift app, kept as Markdown
+//! The 10 topics are the English texts of the Swift app, kept as Markdown
 //! files in `help_topics/` (the Swift strings with `⌘`-style shortcuts
 //! unchanged). The window turns a topic into [`Block`]s with
 //! [`parse_blocks`] and each text into [`Span`]s with [`parse_inline`].
@@ -31,7 +31,7 @@ pub struct HelpTopic {
 }
 
 /// The topics in list order (`HelpContent.topics`).
-pub const TOPICS: [HelpTopic; 11] = [
+pub const TOPICS: [HelpTopic; 10] = [
     HelpTopic {
         id: "getting-started",
         title: "Getting Started",
@@ -65,7 +65,7 @@ pub const TOPICS: [HelpTopic; 11] = [
         title: "AI Integration",
         icon: "sparkles",
         content: include_str!("help_topics/ai-integration.md"),
-        related: &["tabs-windows", "settings", "token-optimizer"],
+        related: &["tabs-windows", "settings"],
     },
     HelpTopic {
         id: "keyboard-shortcuts",
@@ -89,25 +89,18 @@ pub const TOPICS: [HelpTopic; 11] = [
         related: &["settings"],
     },
     HelpTopic {
-        id: "token-optimizer",
-        title: "Token Optimizer",
-        icon: "bolt.shield",
-        content: include_str!("help_topics/token-optimizer.md"),
-        related: &["ai-integration", "settings"],
-    },
-    HelpTopic {
         id: "settings",
         title: "Settings",
         icon: "gear",
         content: include_str!("help_topics/settings.md"),
-        related: &["getting-started", "token-optimizer"],
+        related: &["getting-started"],
     },
     HelpTopic {
         id: TECHNOLOGY_LICENSES,
         title: "Technology, Licenses & Acknowledgments",
         icon: "doc.text.magnifyingglass",
         content: include_str!("help_topics/technology-licenses.md"),
-        related: &["getting-started", "token-optimizer", "settings"],
+        related: &["getting-started", "settings"],
     },
 ];
 
@@ -340,7 +333,6 @@ mod tests {
                 "keyboard-shortcuts",
                 "terminal-features",
                 "snippets",
-                "token-optimizer",
                 "settings",
                 "technology-licenses"
             ]
@@ -379,7 +371,7 @@ mod tests {
 
     #[test]
     fn search_matches_titles_and_content() {
-        assert_eq!(filter_topics("").len(), 11);
+        assert_eq!(filter_topics("").len(), 10);
         let by_title = filter_topics("ssh manager");
         assert!(by_title.iter().any(|t| t.id == "ssh-manager"));
         // Only the license page mentions alacritty_terminal.

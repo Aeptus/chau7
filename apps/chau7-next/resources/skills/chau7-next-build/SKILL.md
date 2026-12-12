@@ -19,7 +19,7 @@ adds verbose Cargo commands and records their output.
 
 The output is target/bundle/Chau7 Next.app. Both Rust workspaces share this
 worktree's target directory by default. An explicit CARGO_TARGET_DIR selects
-the cache for both workspaces; OPTIM_TARGET_DIR gives helpers a separate cache.
+the cache for both workspaces. HELPER_TARGET_DIR gives the Markdown renderer a separate cache.
 OUT_DIR selects the output location, and BUILD_METADATA_DIR changes the
 build-evidence output. The selected helper cache is passed to Cargo, so
 packaging cannot silently copy an older helper from another cache.
@@ -28,9 +28,11 @@ CARGO_BUILD_JOBS explicitly only when a worker limit is needed; otherwise Cargo
 uses its normal jobserver. The bundle contains the app, MCP bridge, standalone
 skills CLI and shared app helpers.
 The adjacent `Chau7-Next-<target>-<mode>.json` records compiler versions,
-source revision and dirty status, profile settings and hashes for the seven
-expected executables. Missing optional local helpers are marked null; CI
-requires all seven. Verify the bundle signature before launch.
+source revision and dirty status, profile settings and hashes for the
+expected executables. Local builds mark missing optional helpers as null.
+CI checks every executable listed in the workflow. When a helper changes,
+run `bash scripts/test-build-mode.sh` to check the receipt with stub compilers.
+Verify the bundle signature before launch.
 
 The standalone CLI installer reads Cargo's executable-artifact message, so it
 uses the binary Cargo actually built when `CARGO_BUILD_TARGET` or Cargo config

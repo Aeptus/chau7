@@ -2,7 +2,6 @@
 //! method of `DebugConsole` that returns the page.
 
 mod analytics;
-mod cto;
 mod events;
 mod health;
 mod lag;

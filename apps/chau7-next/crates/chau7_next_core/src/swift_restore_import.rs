@@ -15,7 +15,6 @@ use crate::session_restore::{
     },
     resolve_resume_metadata_from_saved,
 };
-use crate::token_optimization::TabTokenOptOverride;
 use chrono::DateTime;
 use plist::Value as PlistValue;
 use serde::Deserialize;
@@ -417,8 +416,6 @@ struct SwiftTab {
     directory: String,
     #[serde(default)]
     selected_index: Option<usize>,
-    #[serde(default)]
-    token_opt_override: Option<String>,
     #[serde(default)]
     scrollback_content: Option<String>,
     #[serde(default)]
@@ -970,18 +967,12 @@ impl Converter {
             .as_deref()
             .map(parse_iso8601_unix)
             .transpose()?;
-        let token_opt_override = tab
-            .token_opt_override
-            .as_deref()
-            .map(parse_token_override)
-            .transpose()?;
         Ok(SavedTab {
             uuid,
             cwd: Some(PathBuf::from(tab.directory.clone())),
             custom_title: tab.custom_title.clone(),
             color: Some(tab.color.clone()),
             repo_group_id: tab.repo_group_id.clone(),
-            token_opt_override,
             created_at,
             manual_color: false,
             layout,
@@ -1275,17 +1266,6 @@ fn uuid_to_u64(id: Uuid) -> u64 {
     u64::from_be_bytes(bytes[8..16].try_into().expect("UUID has sixteen bytes"))
 }
 
-fn parse_token_override(value: &str) -> Result<TabTokenOptOverride, ImportError> {
-    match value {
-        "default" => Ok(TabTokenOptOverride::Default),
-        "forceOn" => Ok(TabTokenOptOverride::ForceOn),
-        "forceOff" => Ok(TabTokenOptOverride::ForceOff),
-        _ => Err(ImportError::Unsupported(
-            "the Swift token optimization override is unsupported",
-        )),
-    }
-}
-
 fn restored_status(value: &str) -> Result<String, ImportError> {
     match value {
         "idle" | "done" | "running" | "exited" => Ok(value.to_owned()),
@@ -1470,10 +1450,6 @@ mod tests {
         assert_eq!(
             plan.session.windows[0].tabs[0].custom_title.as_deref(),
             Some("Workspace")
-        );
-        assert_eq!(
-            plan.session.windows[0].tabs[0].token_opt_override,
-            Some(TabTokenOptOverride::ForceOn)
         );
         assert_eq!(
             plan.session.windows[0].tabs[0].focused_pane,

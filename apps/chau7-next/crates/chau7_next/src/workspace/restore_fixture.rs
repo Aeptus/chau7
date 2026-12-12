@@ -172,7 +172,6 @@ fn production_restore_prefills_saved_resume_commands_in_background(harness: &mut
         gpui_kit::init(cx);
         let mut settings = Settings::default();
         settings.terminal.shell = Some(profile.shell.to_string_lossy().into_owned());
-        settings.cto.mode = chau7_next_core::token_optimization::TokenOptimizationMode::Off;
         settings.proxy.enabled = false;
         cx.set_global(AppData::new(profile.root.clone()));
         cx.set_global(ConfigFiles::new(

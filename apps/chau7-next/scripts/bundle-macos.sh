@@ -169,33 +169,24 @@ cp "$ROOT/resources/licenses/ondine/"* "$APP/Contents/Resources/licenses/ondine/
 mkdir -p "$APP/Contents/Resources/licenses/qrcodegen"
 cp "$ROOT/resources/licenses/qrcodegen/LICENSE-MIT" "$APP/Contents/Resources/licenses/qrcodegen/LICENSE-MIT"
 
-# Token optimizer and markdown renderer (the top-level crates/
-# workspace), next to the app binary. The app installs them into
-# ~/.chau7-next/bin; the wrappers pass CHAU7_CTO_BIN_DIR so chau7-optim also
-# strips Chau7 Next's wrapper folder from PATH. That workspace pins its own
-# toolchain (rust-toolchain.toml), which may lack the target's standard library.
-OPTIM_DIR="$ROOT/../../crates"
+# The Markdown renderer lives in the shared crates workspace, which
+# pins its own toolchain and may lack the target's standard library.
+HELPER_DIR="$ROOT/../../crates"
 HELPER_CARGO_COMMAND=()
-if [ -d "$OPTIM_DIR" ]; then
+if [ -d "$HELPER_DIR" ]; then
   # Reuse the app's private per-worktree target cache by default. Explicit
   # helper-cache selection wins; otherwise CARGO_TARGET_DIR applies to both.
-  OPTIM_TARGET_DIR="${OPTIM_TARGET_DIR:-${CARGO_TARGET_DIR:-$ROOT/target}}"
-  case "$OPTIM_TARGET_DIR" in
+  HELPER_TARGET_DIR="${HELPER_TARGET_DIR:-${CARGO_TARGET_DIR:-$ROOT/target}}"
+  case "$HELPER_TARGET_DIR" in
     /*) ;;
-    *) OPTIM_TARGET_DIR="$ROOT/$OPTIM_TARGET_DIR" ;;
+    *) HELPER_TARGET_DIR="$ROOT/$HELPER_TARGET_DIR" ;;
   esac
   HELPER_CARGO_COMMAND=(cargo build "${CARGO_BUILD_ARGS[@]}" --target "$TARGET" \
-    -p chau7_optim -p chau7_md)
-  (cd "$OPTIM_DIR" && { rustup target add "$TARGET" >/dev/null 2>&1 || true; } \
-    && CARGO_TARGET_DIR="$OPTIM_TARGET_DIR" run_cargo "${HELPER_CARGO_COMMAND[@]}")
-  OPTIM_OUT="$OPTIM_TARGET_DIR/$TARGET/release"
-  for tool in chau7-optim chau7-md; do
-    if [ ! -f "$OPTIM_OUT/$tool" ]; then
-      echo "error: $tool was not built at $OPTIM_OUT" >&2
-      exit 1
-    fi
-    cp "$OPTIM_OUT/$tool" "$APP/Contents/MacOS/$tool"
-  done
+    -p chau7_md)
+  (cd "$HELPER_DIR" && { rustup target add "$TARGET" >/dev/null 2>&1 || true; } \
+    && CARGO_TARGET_DIR="$HELPER_TARGET_DIR" run_cargo "${HELPER_CARGO_COMMAND[@]}")
+  HELPER_OUT="$HELPER_TARGET_DIR/$TARGET/release"
+  cp "$HELPER_OUT/chau7-md" "$APP/Contents/MacOS/chau7-md"
 elif [ "$CHANNEL" = "production" ]; then
   echo "error: the production bundle requires the shared Rust helper workspace" >&2
   exit 1
@@ -314,7 +305,7 @@ if [ "$BUILD_MODE" = fast ]; then
   mv "$SYMBOL_STAGE" "$SYMBOL_MAP"
   # Strip the copied Rust products only; compiler-cache artifacts and Go
   # runtime tables are unchanged. Signing and receipt hashing follow this.
-  for rust_product in "$APP_NAME" chau7-next-mcp-bridge chau7-next-cli chau7-optim chau7-md; do
+  for rust_product in "$APP_NAME" chau7-next-mcp-bridge chau7-next-cli chau7-md; do
     if [ -f "$APP/Contents/MacOS/$rust_product" ]; then
       "$SYMBOL_STRIP" -S -x "$APP/Contents/MacOS/$rust_product"
     fi
@@ -502,15 +493,14 @@ fi
 
 BRIDGE_SHA256="$(artifact_sha256 "$APP/Contents/MacOS/chau7-next-mcp-bridge")"
 CLI_SHA256="$(artifact_sha256 "$APP/Contents/MacOS/chau7-next-cli")"
-OPTIM_SHA256="$(artifact_sha256 "$APP/Contents/MacOS/chau7-optim")"
 MARKDOWN_SHA256="$(artifact_sha256 "$APP/Contents/MacOS/chau7-md")"
 REMOTE_SHA256="$(artifact_sha256 "$APP/Contents/MacOS/chau7-remote")"
 PROXY_SHA256="$(artifact_sha256 "$APP/Contents/MacOS/chau7-proxy")"
 RUSTC_VERSION="$(rustc --version)"
 CARGO_VERSION="$(cargo --version)"
-if [ -d "$OPTIM_DIR" ]; then
-  HELPER_RUSTC_VERSION="$(cd "$OPTIM_DIR" && rustc --version)"
-  HELPER_CARGO_VERSION="$(cd "$OPTIM_DIR" && cargo --version)"
+if [ -d "$HELPER_DIR" ]; then
+  HELPER_RUSTC_VERSION="$(cd "$HELPER_DIR" && rustc --version)"
+  HELPER_CARGO_VERSION="$(cd "$HELPER_DIR" && cargo --version)"
 else
   HELPER_RUSTC_VERSION="unavailable"
   HELPER_CARGO_VERSION="unavailable"
@@ -595,7 +585,6 @@ cat > "$MANIFEST_TMP" <<JSON
     $(json_string "$APP_NAME"): {"path": $(json_string "Contents/MacOS/$APP_NAME"), "sha256": $APP_SHA256},
     "chau7-next-mcp-bridge": {"path": "Contents/MacOS/chau7-next-mcp-bridge", "sha256": $BRIDGE_SHA256},
     "chau7-next-cli": {"path": "Contents/MacOS/chau7-next-cli", "sha256": $CLI_SHA256},
-    "chau7-optim": {"path": "Contents/MacOS/chau7-optim", "sha256": $OPTIM_SHA256},
     "chau7-md": {"path": "Contents/MacOS/chau7-md", "sha256": $MARKDOWN_SHA256},
     "chau7-remote": {"path": "Contents/MacOS/chau7-remote", "sha256": $REMOTE_SHA256},
     "chau7-proxy": {"path": "Contents/MacOS/chau7-proxy", "sha256": $PROXY_SHA256}

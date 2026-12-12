@@ -13,7 +13,6 @@ CHAU7_UPGRADE_RECEIPT="${CHAU7_UPGRADE_RECEIPT:-}"
 CHAU7_UPGRADE_EXPECTED_SHA="${CHAU7_UPGRADE_EXPECTED_SHA:-}"
 export PATH="$UPGRADE_HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export CARGO_HOME="$UPGRADE_HOME/.cargo" RUSTUP_HOME="$UPGRADE_HOME/.rustup" RUSTC_WRAPPER=''
-export CHAU7_CTO_OPTIM_ACTIVE=1
 unset CHAU7_NEXT_HOME_ROOT CHAU7_NEXT_ISOLATED_TEST_MODE CHAU7_HOME_ROOT CHAU7_ISOLATED_TEST_MODE CFFIXED_USER_HOME
 STAMP="upgrade-$$"
 BACKUP="${UPGRADE_HOME:-/private/tmp}/Library/Application Support/Chau7 Upgrade Backups/$STAMP"
@@ -87,7 +86,7 @@ r = json.loads(receipt.read_text())
 require(r['channel'] == 'production' and r['bundleIdentifier'] == 'com.chau7.app', 'Mauvais canal ou identifiant')
 require(r['sourceRevision'] == expected and r['sourceDirty'] is False, 'Source non conforme')
 require(r['appSignatureVerified'] is True and 'chau7_next_core/production' in r['cargoFeatures'], 'Production non vérifiée')
-require(set(r['artifacts']) == {'Chau7', 'chau7-next-mcp-bridge', 'chau7-next-cli', 'chau7-optim', 'chau7-md', 'chau7-remote', 'chau7-proxy'}, 'Liste de helpers incomplète')
+require(set(r['artifacts']) == {'Chau7', 'chau7-next-mcp-bridge', 'chau7-next-cli', 'chau7-md', 'chau7-remote', 'chau7-proxy'}, 'Liste de helpers incomplète')
 p = plistlib.loads((app / 'Contents/Info.plist').read_bytes())
 require(p['CFBundleIdentifier'] == 'com.chau7.app' and p['Chau7SourceRevision'] == expected, 'Bundle non conforme')
 for name, item in r['artifacts'].items():

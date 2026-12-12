@@ -5,7 +5,7 @@ Swift tests: see each row
 Wave: 3
 Depends on: Telemetry, Notifications
 
-Provider quotas, remaining budget, health and latency analytics. Existing CTO consumption totals are not quota snapshots.
+Provider quotas, remaining budget, health and latency analytics. Quota snapshots and provider consumption totals are tracked separately.
 
 ## Features
 

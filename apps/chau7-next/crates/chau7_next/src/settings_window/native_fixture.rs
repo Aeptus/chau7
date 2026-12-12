@@ -151,12 +151,6 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
             "actual layout direction differs from resolved language"
         );
 
-        // These controls are conditional on CTO. Change only this fresh
-        // fixture's in-memory values; no optimizer helper is initialized.
-        cx.global_mut::<Settings>().cto.mode =
-            chau7_next_core::token_optimization::TokenOptimizationMode::AiOnly;
-        cx.global_mut::<ConfigFiles>().base.cto.mode =
-            chau7_next_core::token_optimization::TokenOptimizationMode::AiOnly;
         let (window, view) = gpui_kit::open_window(
             WindowOptions {
                 focus: false,
@@ -448,7 +442,7 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
         }
         ensure!(number_format_evidence.is_some(), "native regional-number acceptance did not run in the AI Settings section");
         Ok(json!({"case":"settings-search", "targets":SEARCHABLE_SETTINGS.len(), "visible_targets":evidence.len(), "target_evidence":evidence,
-            "summary_evidence":summary_evidence,"summary_sections":28,"regional_number_format_evidence":number_format_evidence,
+            "summary_evidence":summary_evidence,"summary_sections":SettingsSection::ALL.len(),"regional_number_format_evidence":number_format_evidence,
             "automatic_query_evidence":queries,"query_event_delivery":"production_InputState_Change","query_frames":"actual_until_production_animations_settle","scroll_duration_ms":220,"scroll_retry_ms":120,"highlight_duration_ms":180,"animation_settle_deadline_ms":500,"settings_case_deadline_seconds":70,"highlight_pixel_acceptance":false,
             "frame_delivery":"real_native_platform", "frames_per_target":"actual_until_production_animations_settle", "synthetic_frame_delivery":false,
             "keyboard_or_pointer_acceptance":false,"regional_number_format_input":"owned_window_mouse_down_up_events",

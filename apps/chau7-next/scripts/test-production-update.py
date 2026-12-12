@@ -408,7 +408,7 @@ class ProductionUpdaterTests(unittest.TestCase):
             CORE.validate_installed_production(self.app)
 
     def test_rejects_missing_or_mismatched_executable_hash(self):
-        artifact = self.app / CORE.ARTIFACTS["chau7-optim"]
+        artifact = self.app / CORE.ARTIFACTS["chau7-md"]
         artifact.write_bytes(b"modified")
         with self.assertRaises(CORE.UpdateError):
             self.validate()

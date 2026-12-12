@@ -444,7 +444,7 @@ impl TerminalView {
                 echo_off,
                 row,
                 session.shell().effective_provider().is_some() || session.ai_app.is_some(),
-                session.cto_id().to_owned(),
+                session.shell_session_id().to_owned(),
                 session.tab_identifier.clone(),
             )
         };

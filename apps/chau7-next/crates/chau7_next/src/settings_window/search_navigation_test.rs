@@ -299,7 +299,6 @@ fn expected_summary_card_ids(section: &str) -> &'static [&'static str] {
             "usage",
             "numberFormat",
         ],
-        "tokenOptimization" => &["mode", "prefix", "overrides", "indicator"],
         "mcpControl" => &["enabled", "approval", "mode", "profiles"],
         "remoteControl" => &["enabled", "agent", "relay", "devices"],
         "sshProfiles" => &["watch", "configEntries", "connections", "lastSync"],

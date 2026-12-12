@@ -75,7 +75,7 @@ jobs:
       - name: Check proxy configuration boundary
         run: time python3 scripts/check-proxy-config.py
 
-      - name: Check optimizer dependencies
+      - name: Check native dependencies and settings boundaries
         if: runner.os == 'Linux'
         run: time python3 scripts/check-helper-deps.py
 
@@ -169,7 +169,6 @@ jobs:
           test -x "target/bundle/Chau7 Next.app/Contents/MacOS/chau7-next-cli"
           test -x "target/bundle/Chau7 Next.app/Contents/MacOS/chau7-remote"
           test -x "target/bundle/Chau7 Next.app/Contents/MacOS/chau7-proxy"
-          test -x "target/bundle/Chau7 Next.app/Contents/MacOS/chau7-optim"
           test -x "target/bundle/Chau7 Next.app/Contents/MacOS/chau7-md"
           python3 - <<'PY'
           import hashlib
@@ -184,7 +183,6 @@ jobs:
               "Chau7 Next": "Contents/MacOS/Chau7 Next",
               "chau7-next-mcp-bridge": "Contents/MacOS/chau7-next-mcp-bridge",
               "chau7-next-cli": "Contents/MacOS/chau7-next-cli",
-              "chau7-optim": "Contents/MacOS/chau7-optim",
               "chau7-md": "Contents/MacOS/chau7-md",
               "chau7-remote": "Contents/MacOS/chau7-remote",
               "chau7-proxy": "Contents/MacOS/chau7-proxy",
@@ -205,7 +203,7 @@ jobs:
           ]
           assert manifest["cargoCommands"]["sharedHelpers"] == [
               "cargo", "build", "--locked", "--release", "--target",
-              "aarch64-apple-darwin", "-p", "chau7_optim", "-p", "chau7_md",
+              "aarch64-apple-darwin", "-p", "chau7_md",
           ]
           assert set(manifest["artifacts"]) == set(expected)
           for name, relative_path in expected.items():

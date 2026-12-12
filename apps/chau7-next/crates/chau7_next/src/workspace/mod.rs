@@ -556,9 +556,6 @@ impl Workspace {
                 meta.color = color;
             }
             meta.repo_group_id = saved.repo_group_id.clone();
-            if let Some(o) = saved.token_opt_override {
-                meta.token_opt_override = o;
-            }
             meta.manual_color_override = saved.manual_color;
             if let Some(created) = saved.created_at {
                 meta.created_at = meta.last_activity - (unix_now() - created).max(0.0);
@@ -566,7 +563,6 @@ impl Workspace {
         }
         panes.update(cx, |tree, cx| tree.set_owner_tab(meta.uuid, window, cx));
         self.insert_entry(id, panes.clone(), cx);
-        let restored_override = meta.token_opt_override;
         if saved.is_some() || !inherit_group {
             self.state.push(meta, select);
         } else {
@@ -596,11 +592,6 @@ impl Workspace {
             .or_else(|| saved_grouping_directory_fallback(saved.as_ref(), cwd.clone()));
         self.state
             .setup_repo_group_in_directory(id, directory.as_deref(), &self.known_repo_roots);
-        // A saved token optimizer override goes to the tab's shells (the
-        // flag is created at their first prompt).
-        if restored_override != chau7_next_core::token_optimization::TabTokenOptOverride::Default {
-            self.sync_token_opt_override(id, false, cx);
-        }
         if select {
             self.scroll_to_selected();
         }
@@ -896,24 +887,7 @@ impl Workspace {
         self.record_restore_selection(cx);
         self.sync_restore_surfaces(window, cx);
         if let Some(panes) = self.selected_panes() {
-            if let Some(meta) = self.state.selected().and_then(|id| self.state.get(id)) {
-                panes.update(cx, |tree, _| {
-                    tree.set_restore_override(meta.token_opt_override)
-                });
-            }
-
-            let deferred = panes.read(cx).is_deferred();
             PaneTree::focus_entity(&panes, window, cx);
-            // Parked tabs had no shells when overrides were first restored.
-            if deferred && let Some(meta) = self.state.selected().and_then(|id| self.state.get(id))
-            {
-                for view in panes.read(cx).views() {
-                    let session = view.read(cx).session.clone();
-                    session.update(cx, |session, _| {
-                        session.set_token_opt_override(meta.token_opt_override, false)
-                    });
-                }
-            }
         }
         self.reveal_selected_surface(
             chau7_next_core::session_restore::lifecycle::RevealTrigger::Selection,
@@ -1381,7 +1355,6 @@ impl Workspace {
                 custom_title: meta.custom_title.clone(),
                 color: Some(meta.color.name().to_string()),
                 repo_group_id: meta.repo_group_id.clone(),
-                token_opt_override: None,
                 created_at: None,
                 manual_color: meta.manual_color_override,
                 layout: capture.layout,
@@ -1597,9 +1570,6 @@ impl Workspace {
                     custom_title: meta.custom_title.clone(),
                     color: Some(meta.color.name().to_string()),
                     repo_group_id: meta.repo_group_id.clone(),
-                    token_opt_override: (meta.token_opt_override
-                        != chau7_next_core::token_optimization::TabTokenOptOverride::Default)
-                        .then_some(meta.token_opt_override),
                     created_at: Some(unix_now() - (AppData::now(cx) - meta.created_at).max(0.0)),
                     manual_color: meta.manual_color_override,
                     layout: capture.as_ref().and_then(|c| c.layout.clone()),

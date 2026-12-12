@@ -160,7 +160,7 @@ mod tests {
     }
     /// Every field of the former Swift app's `ExportableSettings` document,
     /// so documents stay compatible with settings files that app exported.
-    const SHARED_EXPORT_FIELDS: [&str; 117] = [
+    const SHARED_EXPORT_FIELDS: [&str; 111] = [
         "fontFamily",
         "fontSize",
         "defaultZoomPercent",
@@ -215,8 +215,6 @@ mod tests {
         "showTabIcons",
         "showTabPath",
         "showTabGitIndicator",
-        "showTabCTOIndicator",
-        "allowTabCTOToggle",
         "showTabBroadcastIndicator",
         "showProviderHealthBorder",
         "hoverCardShowDirectory",
@@ -227,7 +225,6 @@ mod tests {
         "hoverCardShowAISession",
         "hoverCardShowRepoStats",
         "hoverCardShowProcesses",
-        "hoverCardShowTokenOptimization",
         "hoverCardShowBroadcast",
         "hoverCardShowConflicts",
         "hoverCardShowNotificationState",
@@ -273,9 +270,6 @@ mod tests {
         "mcpProfiles",
         "isRemoteEnabled",
         "remoteRelayURL",
-        "isCTOEnabled",
-        "ctoPrefix",
-        "ctoTabOverrides",
         "exportVersion",
         "exportedAt",
     ];

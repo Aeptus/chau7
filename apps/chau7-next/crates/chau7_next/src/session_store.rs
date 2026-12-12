@@ -17,12 +17,12 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use chau7_next_core::data_root::DataRoot;
+#[cfg(test)]
+use chau7_next_core::session_restore::SavedSplitNode;
 use chau7_next_core::session_restore::transaction::{ContextRef, SourceDecision, source_decision};
 use chau7_next_core::session_restore::{
     MAX_SCROLLBACK_BYTES, build_ai_resume_command, resolve_resume_metadata_from_saved,
 };
-#[cfg(test)]
-use chau7_next_core::{session_restore::SavedSplitNode, token_optimization::TabTokenOptOverride};
 use serde::{Deserialize, Serialize};
 
 pub use chau7_next_core::session_restore::models::{
@@ -910,7 +910,6 @@ mod tests {
                     custom_title: Some("build".into()),
                     color: Some("green".into()),
                     repo_group_id: None,
-                    token_opt_override: Some(TabTokenOptOverride::ForceOn),
                     created_at: Some(1_700_000_000.0),
                     manual_color: true,
                     layout: Some(SavedSplitNode::Split {

@@ -53,7 +53,7 @@ ports 18090 / 18091 and certificate trust entry.
 | `~/.chau7/config.toml` | Settings | Own copy in its data root; one-time import on first launch |
 | `~/.chau7/snippets.json`, `~/.chau7/snippets/` | Snippets | Own copy; one-time import |
 | `~/.chau7/mcp.sock` | MCP server socket | Own socket in its data root |
-| `~/.chau7/bin/` (`chau7-mcp-bridge`, `chau7-optim`), `~/.chau7/cto_bin/`, `~/.chau7/cto_active/` | Bridge and token optimisation binaries | Own `bin/` in its data root |
+| `~/.chau7/bin/chau7-mcp-bridge` | MCP bridge | Own `bin/` in its data root |
 | `~/.chau7/claude-events.jsonl`, `~/.ai-events.log` | Reads AI CLI events | Read only; never truncate or rotate |
 | `<repo>/.chau7/metadata.json`, `<repo>/.chau7/snippets/`, `<repo>/.chau7/snippets.json` | Repository metadata and repo snippets (Swift migrates the old single file) | Read only; edits are kept in its own data root (`repo-overlays/<repo key>/`) and merged over the repo's files on read |
 | MCP registration in `~/.claude.json`, `~/.codex/config.toml`, `~/.cursor/mcp.json`, `~/.codeium/windsurf/mcp_config.json` (`MCPServerManager`) | Registers an MCP server named `chau7` | Registers a separate server named `chau7-next`; never touches the `chau7` entry |

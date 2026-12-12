@@ -12,10 +12,7 @@ fn actual_settings_pages_attach_every_current_search_target(harness: &mut TestAp
     root.ensure_dirs().unwrap();
     cx.update(|cx| {
         gpui_kit::init(cx);
-        let mut settings = Settings::default();
-        // Prefix and per-tab controls are intentionally conditional on CTO.
-        // Enable only the in-memory fixture preference, without starting helpers.
-        settings.cto.mode = chau7_next_core::token_optimization::TokenOptimizationMode::AiOnly;
+        let settings = Settings::default();
         cx.set_global(AppData::new(root.clone()));
         cx.set_global(ConfigFiles::new(root.config_file(), settings.clone()));
         cx.set_global(settings);

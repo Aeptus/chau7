@@ -337,9 +337,8 @@ pub struct TerminalSession {
     ssh_host: Option<String>,
     /// Primary native AI process from the existing off-thread process snapshot.
     live_agent_pid: Option<u32>,
-    /// Id the token optimizer knows this shell by (`CHAU7_CTO_SESSION`, the
-    /// flag file name).
-    cto_id: String,
+    /// Per-shell identity used to group proxy context events.
+    shell_session_id: String,
     pub exited: Option<Option<i32>>,
     pub last_activity: Instant,
     pub last_command: Option<LastCommand>,
@@ -546,18 +545,6 @@ impl TerminalSession {
                 ));
             }
         }
-        // Token optimization: the wrapper folder in front of PATH, and the
-        // variables the wrappers read (`launchPATHValue`, `buildEnvironment`).
-        if settings.cto.mode != chau7_next_core::token_optimization::TokenOptimizationMode::Off {
-            let paths = chau7_next_core::cto_wrappers::CtoPaths::from_root(root);
-            let path = env
-                .iter()
-                .find(|(k, _)| k == "PATH")
-                .map(|(_, v)| v.clone())
-                .unwrap_or_default();
-            env.retain(|(k, _)| k != "PATH");
-            env.extend(crate::cto::shell_environment(&paths, &path, &session_id));
-        }
         // The owned dispatcher also provides notification capture when
         // analytics is disabled; Codex's shim transparently passes through.
         #[cfg(unix)]
@@ -616,12 +603,7 @@ impl TerminalSession {
             .map(|n| n.to_string_lossy().to_string());
         session.mouse_reporting_enabled.set(mouse_reporting);
         session.shell_context = EnvContext { search_path, home };
-        session.cto_id = session_id;
-        crate::cto::register_session(
-            &session.cto_id,
-            chau7_next_core::token_optimization::TabTokenOptOverride::Default,
-        );
-        session.apply_cto_prefix(settings);
+        session.shell_session_id = session_id;
         Ok(session)
     }
 
@@ -907,7 +889,7 @@ impl TerminalSession {
             ai_app: None,
             ssh_host: None,
             live_agent_pid: None,
-            cto_id: uuid::Uuid::new_v4().to_string().to_uppercase(),
+            shell_session_id: uuid::Uuid::new_v4().to_string().to_uppercase(),
             exited: None,
             last_activity: now,
             last_command: None,
@@ -1153,13 +1135,8 @@ impl TerminalSession {
                     ShellMark::CommandFinished(exit_code)
                 }
             };
-            let prompt = mark == ShellMark::PromptStart;
             crate::monitoring::process_tree::refresh(cx, mark == ShellMark::CommandStart);
             self.tracker.handle_mark(mark, line, now);
-            if prompt {
-                // The first prompt creates the deferred token optimizer flag.
-                crate::cto::prompt_detected(&self.cto_id);
-            }
         }
         if !output.is_empty() {
             if !self.first_output {
@@ -1170,7 +1147,6 @@ impl TerminalSession {
                 }
                 if !self.has_hooks {
                     // No prompt marks will come: loading ends with output.
-                    crate::cto::prompt_detected(&self.cto_id);
                     metadata_changed = true;
                 }
             }
@@ -1482,8 +1458,6 @@ impl TerminalSession {
                         }
                         None => self.finish_ai_run(None, cx),
                     }
-                    // The token optimizer follows AI tools (AI Only mode).
-                    self.sync_cto_state();
                     self.ai_app = app;
                     changed = true;
                 }
@@ -1747,19 +1721,7 @@ impl TerminalSession {
                 }
             }
         }
-        if changed {
-            self.sync_cto_state();
-        }
         changed
-    }
-
-    fn sync_cto_state(&self) {
-        crate::cto::set_session_state(
-            &self.cto_id,
-            self.is_ai_running(),
-            self.tracker.effective_provider(),
-            self.tracker.ai_session_id().map(str::to_string),
-        );
     }
 
     fn adopt_reported_branch(&mut self, branch: Option<String>, cx: &mut Context<Self>) -> bool {
@@ -2885,7 +2847,6 @@ impl TerminalSession {
         let provider_changed = self.tracker.update_live_agent(provider);
         if provider_changed {
             self.memory.set_tui(self.is_ai_running());
-            self.sync_cto_state();
         }
         if provider_changed || ssh_changed {
             cx.emit(SessionEvent::MetadataChanged);
@@ -2908,7 +2869,6 @@ impl TerminalSession {
     ) {
         self.tracker.restore_ai_metadata(provider, session_id);
         self.ai_app = self.tracker.active_app().map(str::to_string);
-        self.sync_cto_state();
         cx.emit(SessionEvent::MetadataChanged);
     }
 
@@ -2933,30 +2893,11 @@ impl TerminalSession {
         }
     }
 
-    /// The id of this shell for the token optimizer (flag file name, the
-    /// key of the per-tab input prefix overrides).
-    pub fn cto_id(&self) -> &str {
-        &self.cto_id
-    }
-
-    /// The tab's token optimization override changed (`recalculate` is false
-    /// when a saved one comes back at restore).
-    pub fn set_token_opt_override(
-        &mut self,
-        value: chau7_next_core::token_optimization::TabTokenOptOverride,
-        recalculate: bool,
-    ) {
-        crate::cto::set_override(&self.cto_id, value, recalculate);
-    }
-
-    /// The input prefix of this shell (`applyCTOPrefixIfNeeded`).
-    fn apply_cto_prefix(&mut self, settings: &Settings) {
-        self.tracker
-            .set_input_prefix(settings.cto.prefix_for(&self.cto_id).map(str::to_string));
+    pub fn shell_session_id(&self) -> &str {
+        &self.shell_session_id
     }
 
     pub fn apply_settings(&mut self, settings: &Settings) {
-        self.apply_cto_prefix(settings);
         let mut config = ShellSessionConfig::from_env(|k| std::env::var(k).ok());
         config.custom_rules = settings.ai.detection_rules();
         self.tracker.set_config(config);
@@ -2977,7 +2918,6 @@ impl TerminalSession {
 
 impl Drop for TerminalSession {
     fn drop(&mut self) {
-        crate::cto::unregister_session(&self.cto_id);
         if crate::history::recorder::is_recording(self.id) {
             crate::history::recorder::stop();
         }

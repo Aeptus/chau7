@@ -757,7 +757,7 @@ nothing new appears under `~/.chau7` or `~/Library/Application Support/Chau7`.
   and registered as `chau7-next` in Claude Code, Codex, Cursor and
   Windsurf (the `chau7` entries untouched); Claude Code calling `tab_*`
   tools; API proxy on port 18090 while Swift's runs on 18080, certificate
-  trust; token optimizer modes and `~/.chau7-next/cto_bin`; remote agent
+  trust; remote agent
   pairing (after credentials, see 4.3) with both apps showing as separate
   hosts; helper signatures (`codesign --verify --deep`).
 - **AI CLI features:** Claude Code and Codex detection, hook events,

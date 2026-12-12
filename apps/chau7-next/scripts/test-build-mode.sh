@@ -30,8 +30,8 @@ assert_file_contains() {
 # Fast mode is the default, retains a local incremental profile, and preserves
 # the CI-wide CARGO_INCREMENTAL=0 override when one is already set.
 (
-  unset BUILD_MODE CARGO_INCREMENTAL BUILD_LOG CARGO_BUILD_VERBOSE CHAU7_CTO_OPTIM_ACTIVE
-  unset CARGO_TARGET_DIR OPTIM_TARGET_DIR
+  unset BUILD_MODE CARGO_INCREMENTAL BUILD_LOG CARGO_BUILD_VERBOSE
+  unset CARGO_TARGET_DIR HELPER_TARGET_DIR
   unset CARGO_PROFILE_RELEASE_DEBUG CARGO_PROFILE_RELEASE_STRIP
   unset CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG
   unset CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP
@@ -40,7 +40,6 @@ assert_file_contains() {
   # shellcheck source=apps/chau7-next/scripts/build-mode.sh
   source "$APP_ROOT/scripts/build-mode.sh"
   [[ "$BUILD_MODE" == fast ]]
-  [[ -z "${CHAU7_CTO_OPTIM_ACTIVE:-}" ]]
   [[ -z "${CARGO_TARGET_DIR:-}" ]]
   [[ "$CARGO_PROFILE_RELEASE_OPT_LEVEL" == 3 ]]
   [[ "$CARGO_PROFILE_RELEASE_CODEGEN_UNITS" == 64 ]]
@@ -67,23 +66,6 @@ check_ci_incremental_override() {
 }
 check_ci_incremental_override
 
-# Fast mode leaves an active caller's CTO recursion/output-bypass sentinel intact.
-check_fast_preserves_cto_sentinel() (
-  unset BUILD_MODE CARGO_INCREMENTAL BUILD_LOG CARGO_BUILD_VERBOSE
-  unset CARGO_TARGET_DIR OPTIM_TARGET_DIR
-  unset CARGO_PROFILE_RELEASE_DEBUG CARGO_PROFILE_RELEASE_STRIP
-  unset CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG
-  unset CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP
-  unset CARGO_PROFILE_RELEASE_INCREMENTAL CARGO_PROFILE_RELEASE_LTO
-  unset CARGO_PROFILE_RELEASE_OPT_LEVEL CARGO_PROFILE_RELEASE_CODEGEN_UNITS
-  export CHAU7_CTO_OPTIM_ACTIVE=caller-sentinel
-  # shellcheck source=apps/chau7-next/scripts/build-mode.sh
-  source "$APP_ROOT/scripts/build-mode.sh"
-  [[ "$BUILD_MODE" == fast ]]
-  [[ "$CHAU7_CTO_OPTIM_ACTIVE" == caller-sentinel ]]
-)
-check_fast_preserves_cto_sentinel
-
 # Invalid mode fails during setup, before any compiler command is invoked.
 set +e
 BUILD_MODE=invalid bash -c 'source "$1"' _ "$APP_ROOT/scripts/build-mode.sh" >/dev/null 2>&1
@@ -95,7 +77,6 @@ set -e
 # without changing debug assertions. Verbose Cargo output is captured on demand.
 cat > "$FAKE_BIN/cargo-probe" <<'FAKE'
 #!/usr/bin/env bash
-printf 'optimizer sentinel: %s\n' "${CHAU7_CTO_OPTIM_ACTIVE:-unset}"
 printf 'probe output: %s\n' "$*"
 FAKE
 chmod 755 "$FAKE_BIN/cargo-probe"
@@ -104,11 +85,10 @@ run_diagnostic_probe() (
   local BUILD_MODE=diagnostic CARGO_BUILD_VERBOSE=1 CARGO_TARGET_DIR=''
   # This fixture intentionally isolates the caller's sentinel in its subshell.
   # shellcheck disable=SC2030
-  local CHAU7_CTO_OPTIM_ACTIVE=''
   local BUILD_LOG="$TMP_ROOT/logs/diagnostic-cargo.log"
   local CARGO_INCREMENTAL CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS
   unset CARGO_INCREMENTAL CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS
-  export BUILD_MODE CARGO_BUILD_VERBOSE BUILD_LOG CARGO_TARGET_DIR CHAU7_CTO_OPTIM_ACTIVE
+  export BUILD_MODE CARGO_BUILD_VERBOSE BUILD_LOG CARGO_TARGET_DIR
   # shellcheck source=apps/chau7-next/scripts/build-mode.sh
   source "$APP_ROOT/scripts/build-mode.sh"
   [[ "$CARGO_TARGET_DIR" == "$APP_ROOT/target/diagnostic" ]]
@@ -117,13 +97,11 @@ run_diagnostic_probe() (
   [[ "$CARGO_PROFILE_RELEASE_DEBUG" == 2 ]]
   [[ "$CARGO_PROFILE_RELEASE_STRIP" == none ]]
   [[ "$CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_DEBUG" == 2 ]]
-  [[ "$CHAU7_CTO_OPTIM_ACTIVE" == 1 ]]
   [[ -z "${CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS:-}" ]]
   [[ " ${CARGO_BUILD_ARGS[*]} " == *" -vv "* ]]
   run_cargo "$FAKE_BIN/cargo-probe" diagnostic-check
 )
 run_diagnostic_probe
-assert_file_contains "$TMP_ROOT/logs/diagnostic-cargo.log" 'optimizer sentinel: 1'
 assert_file_contains "$TMP_ROOT/logs/diagnostic-cargo.log" 'probe output: diagnostic-check'
 
 # An explicit diagnostic CARGO_TARGET_DIR wins over the isolated default.
@@ -189,7 +167,7 @@ case "$PWD" in
     products=(chau7-next chau7-next-mcp-bridge chau7-next-cli)
     ;;
   */crates)
-    products=(chau7-optim chau7-md)
+    products=(chau7-md)
     ;;
   *) exit 3 ;;
 esac
@@ -394,7 +372,7 @@ run_fake_bundle() {
   fi
   if [[ "$mode" != default ]]; then env_args+=("BUILD_MODE=$mode"); fi
   if [[ -n "$target_cache" ]]; then env_args+=("CARGO_TARGET_DIR=$target_cache"); fi
-  if [[ -n "$helper_cache" ]]; then env_args+=("OPTIM_TARGET_DIR=$helper_cache"); fi
+  if [[ -n "$helper_cache" ]]; then env_args+=("HELPER_TARGET_DIR=$helper_cache"); fi
   if [[ "$verbose" == 1 ]]; then
     env_args+=(CARGO_BUILD_VERBOSE=1 "BUILD_LOG=target/logs/$label.log")
   fi
@@ -450,7 +428,6 @@ expected = {
     app_name: f"Contents/MacOS/{app_name}",
     "chau7-next-mcp-bridge": "Contents/MacOS/chau7-next-mcp-bridge",
     "chau7-next-cli": "Contents/MacOS/chau7-next-cli",
-    "chau7-optim": "Contents/MacOS/chau7-optim",
     "chau7-md": "Contents/MacOS/chau7-md",
     "chau7-remote": "Contents/MacOS/chau7-remote",
     "chau7-proxy": "Contents/MacOS/chau7-proxy",
@@ -518,7 +495,7 @@ if channel == "production":
 assert manifest["cargoCommands"]["app"] == expected_command
 assert manifest["cargoCommands"]["sharedHelpers"] == [
     "cargo", "build", "--locked", "--release", *verbosity_args,
-    "--target", "aarch64-apple-darwin", "-p", "chau7_optim", "-p", "chau7_md",
+    "--target", "aarch64-apple-darwin", "-p", "chau7_md",
 ]
 assert set(manifest["artifacts"]) == set(expected)
 assert manifest["profile"]["optLevel"] == 3
@@ -558,7 +535,7 @@ for name, relative_path in expected.items():
     if name != app_name:
         assert (bundle / relative_path).resolve() in verified_paths, name
 assert bundle in verified_paths
-helper = (bundle / expected["chau7-optim"]).read_text()
+helper = (bundle / expected["chau7-md"]).read_text()
 actual_helper_target = helper.split("targetdir=", 1)[1].splitlines()[0]
 assert pathlib.Path(actual_helper_target).resolve() == pathlib.Path(helper_target_dir).resolve(), helper
 PY
@@ -600,10 +577,10 @@ fast_manifest="$(printf '%s\n' "$fast_paths" | sed -n '2p')"
 validate_bundle "$fast_bundle" "$fast_manifest" fast "$FIXTURE_APP/target" "$FIXTURE_APP/target" 0 ''
 assert_file_contains "$FAKE_STATE/go-args.log" '-s -w'
 [[ -f "$FIXTURE_APP/target/aarch64-apple-darwin/release/chau7-next" ]] || fail 'default main cache was not used'
-[[ -f "$FIXTURE_APP/target/aarch64-apple-darwin/release/chau7-optim" ]] || fail 'default shared helper cache was not used'
+[[ -f "$FIXTURE_APP/target/aarch64-apple-darwin/release/chau7-md" ]] || fail 'default shared helper cache was not used'
 
 # Diagnostic mode gets its own default app and helper cache, with package
-# evidence still checking the expected target and all seven signed artifacts.
+# evidence still checking the expected target and all declared signed artifacts.
 : > "$FAKE_STATE/go-args.log"
 : > "$FAKE_STATE/xcrun.log"
 diagnostic_default_paths="$(run_fake_bundle diagnostic diagnostic-default '' '' 0 '')"
@@ -615,18 +592,18 @@ validate_bundle "$diagnostic_default_bundle" "$diagnostic_default_manifest" diag
   "$FIXTURE_APP/target/diagnostic" "$FIXTURE_APP/target/diagnostic" 0 ''
 [[ -f "$FIXTURE_APP/target/diagnostic/aarch64-apple-darwin/release/chau7-next" ]] \
   || fail 'default diagnostic app cache was not used'
-[[ -f "$FIXTURE_APP/target/diagnostic/aarch64-apple-darwin/release/chau7-optim" ]] \
+[[ -f "$FIXTURE_APP/target/diagnostic/aarch64-apple-darwin/release/chau7-md" ]] \
   || fail 'default diagnostic helper cache was not used'
 
-# Explicit relative cache paths resolve from the app workspace. OPTIM_TARGET_DIR
+# Explicit relative cache paths resolve from the app workspace. HELPER_TARGET_DIR
 # wins for shared helpers even with CARGO_TARGET_DIR set; a stale default helper
 # is present to ensure the bundle uses the output from the selected cache.
 custom_main="cache/main-target"
 custom_helpers="cache/helper-target"
 stale_helpers="$FIXTURE_APP/target/aarch64-apple-darwin/release"
 mkdir -p "$stale_helpers"
-printf 'stale-helper\n' > "$stale_helpers/chau7-optim"
-chmod 755 "$stale_helpers/chau7-optim"
+printf 'stale-helper\n' > "$stale_helpers/chau7-md"
+chmod 755 "$stale_helpers/chau7-md"
 : > "$FAKE_STATE/go-args.log"
 custom_paths="$(run_fake_bundle diagnostic diagnostic "$custom_main" "$custom_helpers" 1 3)"
 custom_bundle="$(printf '%s\n' "$custom_paths" | sed -n '1p')"
@@ -634,9 +611,9 @@ custom_manifest="$(printf '%s\n' "$custom_paths" | sed -n '2p')"
 validate_bundle "$custom_bundle" "$custom_manifest" diagnostic \
   "$FIXTURE_APP/$custom_helpers" "$FIXTURE_APP/$custom_main" 1 3
 [[ -f "$FIXTURE_APP/$custom_main/aarch64-apple-darwin/release/chau7-next" ]] || fail 'explicit app CARGO_TARGET_DIR was ignored'
-[[ -f "$FIXTURE_APP/$custom_helpers/aarch64-apple-darwin/release/chau7-optim" ]] || fail 'explicit helper OPTIM_TARGET_DIR was ignored'
+[[ -f "$FIXTURE_APP/$custom_helpers/aarch64-apple-darwin/release/chau7-md" ]] || fail 'explicit helper HELPER_TARGET_DIR was ignored'
 custom_helpers_resolved="$(cd "$FIXTURE_APP/$custom_helpers" && pwd)"
-assert_file_contains "$custom_bundle/Contents/MacOS/chau7-optim" "$custom_helpers_resolved"
+assert_file_contains "$custom_bundle/Contents/MacOS/chau7-md" "$custom_helpers_resolved"
 assert_file_contains "$FIXTURE_APP/target/logs/diagnostic.log" 'fake cargo build'
 if grep -Fq -- '-s -w' "$FAKE_STATE/go-args.log"; then
   fail 'diagnostic Go build unexpectedly stripped symbols'

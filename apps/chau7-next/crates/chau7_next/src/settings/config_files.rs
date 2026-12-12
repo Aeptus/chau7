@@ -133,7 +133,6 @@ pub fn apply(cx: &mut App) {
     crate::l10n::settings_applied(cx);
     crate::apply_theme(cx);
     crate::history::apply_settings(cx);
-    crate::cto::settings_applied(cx);
     for (_, ws) in crate::workspace::AppData::live(cx) {
         ws.update(cx, |ws, cx| ws.reload_settings(cx));
     }

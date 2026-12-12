@@ -1,6 +1,6 @@
 //! Tabs (`TabsSettingsView.swift`): behavior (new tab position and
 //! directory, last tab close, close warnings, tab bar, idle tabs, repo
-//! groups) and tab display (custom title only, icons, path, git, CTO and
+//! groups) and tab display (custom title only, icons, path, git and
 //! broadcast indicators, last command badge).
 
 use chau7_next_core::config::RawValue;
@@ -105,10 +105,6 @@ pub struct TabsSettings {
     pub show_path: bool,
     /// `tabs.display.showGitIndicator`, default on.
     pub show_git_indicator: bool,
-    /// `tabs.display.showCTOIndicator`, default on (no UI in Swift).
-    pub show_cto_indicator: bool,
-    /// `tabs.display.allowCTOToggle`, default on.
-    pub allow_cto_toggle: bool,
     /// `tabs.display.showBroadcastIndicator`, default on.
     pub show_broadcast_indicator: bool,
     /// `tabs.display.showProviderHealthBorder`, default on.
@@ -137,8 +133,6 @@ impl Default for TabsSettings {
             auto_tab_theme: true,
             show_path: true,
             show_git_indicator: true,
-            show_cto_indicator: true,
-            allow_cto_toggle: true,
             show_broadcast_indicator: true,
             show_provider_health_border: true,
             last_command_badge: true,
@@ -160,7 +154,7 @@ impl TabsSettings {
     }
 
     /// The boolean `[next]` keys, with a getter and a setter each.
-    fn bools() -> [BoolField; 15] {
+    fn bools() -> [BoolField; 13] {
         [
             (
                 "new_tabs_use_current_directory",
@@ -208,16 +202,6 @@ impl TabsSettings {
                 "show_tab_git_indicator",
                 |s| s.show_git_indicator,
                 |s, v| s.show_git_indicator = v,
-            ),
-            (
-                "show_tab_cto_indicator",
-                |s| s.show_cto_indicator,
-                |s, v| s.show_cto_indicator = v,
-            ),
-            (
-                "allow_tab_cto_toggle",
-                |s| s.allow_cto_toggle,
-                |s, v| s.allow_cto_toggle = v,
             ),
             (
                 "show_tab_broadcast_indicator",
@@ -336,8 +320,6 @@ mod tests {
             auto_tab_theme: false,
             show_path: false,
             show_git_indicator: false,
-            show_cto_indicator: false,
-            allow_cto_toggle: false,
             show_broadcast_indicator: false,
             show_provider_health_border: false,
             last_command_badge: false,

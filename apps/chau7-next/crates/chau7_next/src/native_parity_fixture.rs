@@ -311,7 +311,6 @@ pub(crate) fn run_if_requested() -> Option<i32> {
         // Workspace activation otherwise lazily creates this service and its
         // child probe, even when ordinary permission startup is skipped.
         settings.general.full_disk_access_guard_enabled = false;
-        settings.cto.mode = chau7_next_core::token_optimization::TokenOptimizationMode::Off;
         if case == "accessibility" {
             settings.general.app_language =
                 crate::settings::AppLanguage::from_id(&fixture_locale).unwrap_or_default();

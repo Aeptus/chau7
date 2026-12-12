@@ -1,6 +1,5 @@
 //! Framework-independent saved restore schema; optional metadata remains backward compatible.
 use crate::session_restore::SavedSplitNode;
-use crate::token_optimization::TabTokenOptOverride;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -91,9 +90,6 @@ pub struct SavedTab {
     pub custom_title: Option<String>,
     pub color: Option<String>,
     pub repo_group_id: Option<String>,
-    /// Per-tab token optimization override (`tokenOptOverride`), absent for "default".
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub token_opt_override: Option<TabTokenOptOverride>,
     /// When the tab was created, Unix seconds (`createdAt`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub created_at: Option<f64>,

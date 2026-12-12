@@ -3,7 +3,7 @@
 Swift: `apps/chau7-macos/Sources/Chau7/Settings/` (40 files, 15,540 lines)
 Swift tests: `Settings/FeatureSettingsTests`, `Settings/KeybindingsManagerTests`, `Profiles/ProfileSwitchRuleTests`, `Utilities/ConfigFileParserTests` (Chau7Core), `Commands/DangerousCommandGuardTests`
 Wave: 1
-Depends on: none for the settings infrastructure. Rows that only toggle a feature (notifications, MCP, CTO, remote, proxy, editor, graphics, minimal mode, history) are done together with the module that owns that feature.
+Depends on: none for the settings infrastructure. Rows that only toggle a feature (notifications, MCP, remote, proxy, editor, graphics, minimal mode, history) are done together with the module that owns that feature.
 
 The Settings module holds every user preference (`FeatureSettings`, persisted in
 UserDefaults), the settings window panes (23 sections in 6 groups, shown by
@@ -94,14 +94,14 @@ UserDefaults keys (Swift) or `config.toml` keys (`[section] key`).
 | SET-053 | Show git branch indicator in tabs (`tabs.display.showGitIndicator`, Rust `[next] show_tab_git_indicator`) | `TabsSettingsView.swift` |  | chau7_next/src/settings/tabs.rs, chau7_next/src/settings_window/tabs.rs, chau7_next/src/workspace/tab_bar_view.rs | done |  |
 | SET-054 | Show broadcast indicator in tabs (`tabs.display.showBroadcastIndicator`, Rust `[next] show_tab_broadcast_indicator`) | `TabsSettingsView.swift` |  | chau7_next/src/settings/tabs.rs, chau7_next/src/settings_window/tabs.rs, chau7_next/src/workspace/tab_bar_view.rs | done |  |
 | SET-055 | Last command badge in tabs (`feature.lastCommandBadge`, Rust `[next] last_command_badge`) | `TabsSettingsView.swift` |  | chau7_next/src/settings/tabs.rs, chau7_next/src/settings_window/tabs.rs, chau7_next/src/workspace/tab_bar_view.rs | done |  |
-| SET-056 | CTO indicator in tabs (`tabs.display.showCTOIndicator`, no UI and nothing reads it in Swift) and Allow CTO Toggle in Hover Card (`tabs.display.allowCTOToggle`; Rust `[next] show_tab_cto_indicator`, `allow_tab_cto_toggle`) | `TabsSettingsView.swift` |  | chau7_next/src/settings/tabs.rs, chau7_next/src/settings_window/tabs.rs, chau7_next/src/workspace/hover_card.rs | done |  |
+| SET-056 | CTO indicator in tabs (`tabs.display.showCTOIndicator`, no UI and nothing reads it in Swift) and Allow CTO Toggle in Hover Card (`tabs.display.allowCTOToggle`; Rust `[next] show_tab_cto_indicator`, `allow_tab_cto_toggle`) | `TabsSettingsView.swift` |  |  | dropped |  |
 | SET-057 | Read-only list of tab keyboard shortcuts in the Tabs pane | `TabsSettingsView.swift` |  | chau7_next/src/settings_window/tabs.rs (TAB_SHORTCUTS) | done |  |
 
 ### Hover Card, Repositories, Minimal Mode
 
 | ID | Feature | Swift source | Tests | Rust | Status | macOS API |
 |---|---|---|---|---|---|---|
-| SET-058 | Hover card section toggles (13): directory, git branch, last command, AI session, repo stats, file conflicts, processes, dev server, notification state, token optimization, shell integration, broadcast, footer (`hoverCard.*`, Rust `[next] hover_card_show_*`) | `Settings/Views/HoverCardSettingsView.swift` |  | chau7_next/src/settings/hover_card.rs, chau7_next/src/settings_window/hover_card.rs | done |  |
+| SET-058 | Hover card section toggles (12): directory, git branch, last command, AI session, repo stats, file conflicts, processes, dev server, notification state, shell integration, broadcast, footer (`hoverCard.*`, Rust `[next] hover_card_show_*`) | `Settings/Views/HoverCardSettingsView.swift` |  | chau7_next/src/settings/hover_card.rs, chau7_next/src/settings_window/hover_card.rs | done |  |
 | SET-059 | Recent repositories list with a per-repo metadata editor: description, labels, favorite files (`feature.recentRepoRoots`, `RepoMetadataStore`; Rust keeps the list in `recent-repos.json` in its state folder and saves metadata edits to its own overlay, never to the repo) | `Settings/Views/RepositoriesSettingsView.swift` |  | chau7_next/src/settings_window/repositories.rs, chau7_next_core/src/repo_metadata.rs | done |  |
 | SET-060 | Minimal mode toggle (Cmd+Shift+M) with Hide Tab Bar, Hide Title Bar, Hide Status Bar, Hide Sidebar options and a status list (`feature.minimalMode`, `minimal.*`; Rust `[appearance] minimal_mode`, `[next] minimal_hide_*`). Rust has no status bar or sidebar yet, so those two options have nothing to hide | `Settings/Views/MinimalModeSettingsView.swift`, `Appearance/MinimalMode.swift` |  | chau7_next/src/settings/minimal_mode.rs, chau7_next/src/settings_window/minimal_mode.rs, chau7_next/src/workspace/tab_bar_view.rs (tab_bar_visible) | done |  |
 
@@ -182,18 +182,18 @@ UserDefaults keys (Swift) or `config.toml` keys (`[section] key`).
 |---|---|---|---|---|---|---|
 | SET-102 | Built-in editor settings: font size, tab size, use spaces, auto-indent, word wrap, line numbers, highlight current line, minimap, bracket matching, theme (Default, Dark, Light, Solarized, Monokai) (`editor.config`, JSON) | `Settings/Views/EditorSettingsView.swift`, `Settings/EditorConfig.swift` |  | chau7_next/src/settings/editor.rs,chau7_next/src/settings_window/editor.rs | done |  |
 
-### AI Detection, Token Optimization
+### AI Detection and retired settings
 
 | ID | Feature | Swift source | Tests | Rust | Status | macOS API |
 |---|---|---|---|---|---|---|
 | SET-103 | Custom AI detection rules: pattern, display name, tab color; add and remove (`ai.customDetectionRules`); the pane also lists the built-in detected CLIs | `Settings/Views/AIIntegrationSettingsView.swift` |  | chau7_next/src/settings/ai.rs, chau7_next/src/settings_window/ai.rs | done |  |
 | SET-104 | LLM provider: OpenAI, Anthropic, Ollama, Custom; API key, endpoint, model, max tokens, Test Connection | `Settings/Views/LLMSettingsView.swift` |  | chau7_next/src/settings/ai.rs, chau7_next/src/settings_window/ai.rs, chau7_next/src/ai/llm.rs | done | Keychain |
 | SET-105 | Enable "Explain This Error" (`feature.errorExplainEnabled`) | `LLMSettingsView.swift` |  | chau7_next/src/settings/ai.rs, chau7_next/src/settings_window/ai.rs | done |  |
-| SET-106 | Token optimization mode: Off, All Tabs, AI Only, Manual (`cto.mode`) | `Settings/Views/TokenOptimizationSettingsView.swift` |  | chau7_next/src/settings_window/token_optimization.rs | done |  |
-| SET-107 | CTO input prefix enable and text (`feature.ctoEnabled`, `feature.ctoPrefix`) | `TokenOptimizationSettingsView.swift` | `FeatureSettingsTests.testCTODefaultTabOverridesEmpty` | chau7_next/src/settings_window/token_optimization.rs | done |  |
-| SET-108 | Optimizer install status, wrapper script health check, Reinstall from Bundle | `TokenOptimizationSettingsView.swift` |  | chau7_next/src/settings_window/token_optimization.rs | done |  |
-| SET-109 | Per-tab CTO override control and optimized commands list (`feature.ctoTabOverrides`) | `TokenOptimizationSettingsView.swift` |  | chau7_next/src/settings_window/token_optimization.rs | done |  |
-| SET-110 | (dev) CTO runtime telemetry, recent optimizer commands, token savings stats | `TokenOptimizationSettingsView.swift` |  | chau7_next/src/settings_window/token_optimization.rs | done |  |
+| SET-106 | Token optimization mode: Off, All Tabs, AI Only, Manual (`cto.mode`) | `Settings/Views/TokenOptimizationSettingsView.swift` |  |  | dropped |  |
+| SET-107 | CTO input prefix enable and text (`feature.ctoEnabled`, `feature.ctoPrefix`) | `TokenOptimizationSettingsView.swift` | `FeatureSettingsTests.testCTODefaultTabOverridesEmpty` |  | dropped |  |
+| SET-108 | Optimizer install status, wrapper script health check, Reinstall from Bundle | `TokenOptimizationSettingsView.swift` |  |  | dropped |  |
+| SET-109 | Per-tab CTO override control and optimized commands list (`feature.ctoTabOverrides`) | `TokenOptimizationSettingsView.swift` |  |  | dropped |  |
+| SET-110 | (dev) CTO runtime telemetry, recent optimizer commands, token savings stats | `TokenOptimizationSettingsView.swift` |  |  | dropped |  |
 
 ### MCP, Remote Control, API Proxy
 
@@ -251,7 +251,7 @@ UserDefaults keys (Swift) or `config.toml` keys (`[section] key`).
   parser ignores: `option_as_meta`, `new_tab_position` ("end" or "after"),
   `idle_tab_minutes`, `group_idle_tabs`, `auto_repo_grouping`,
   `copy_on_select`, `warn_on_close_running`, `highlight_dangerous_commands`,
-  `clipboard_history_max`, `padding`. Tabs, hover card and minimal mode add `new_tabs_use_current_directory`, `last_tab_close_behavior`, `always_show_tab_bar`, `always_show_toolbar_in_fullscreen`, `repo_grouping_mode`, `custom_title_only`, `show_tab_icons`, `auto_tab_theme`, `show_tab_path`, `show_tab_git_indicator`, `show_tab_cto_indicator`, `allow_tab_cto_toggle`, `show_tab_broadcast_indicator`, `last_command_badge`, `hover_card_show_*` and `minimal_hide_*`; `[general] confirm_close` is "Always Warn Before Closing Tab" and `[appearance] minimal_mode` turns minimal mode on. Option as Meta, padding and line height
+  `clipboard_history_max`, `padding`. Tabs, hover card and minimal mode add `new_tabs_use_current_directory`, `last_tab_close_behavior`, `always_show_tab_bar`, `always_show_toolbar_in_fullscreen`, `repo_grouping_mode`, `custom_title_only`, `show_tab_icons`, `auto_tab_theme`, `show_tab_path`, `show_tab_git_indicator`, `show_tab_broadcast_indicator`, `last_command_badge`, `hover_card_show_*` and `minimal_hide_*`; `[general] confirm_close` is "Always Warn Before Closing Tab" and `[appearance] minimal_mode` turns minimal mode on. Option as Meta, padding and line height
   have no Swift setting.
 - Keys the Swift `ConfigFileWatcher.applyConfigToSettings` applies:
   `[general] startup_command, default_directory`, `[appearance] font_family,
@@ -285,7 +285,7 @@ UserDefaults keys (Swift) or `config.toml` keys (`[section] key`).
   not: font weight, ligatures, cursor blink rate and color, ambiguous width,
   bell visual and rate limit, repo grouping, idle tabs, menu bar only,
   floating window, mouse reporting, click to position, Metal, local echo,
-  smart scroll, API analytics, CTO mode, LLM settings, bug report contact,
+  smart scroll, API analytics, LLM settings, bug report contact,
   config file toggle.
 - SET-017 lists the legacy values with no current reader:
   `terminal.unicodeAmbiguousWidth`, `terminal.bellRateLimitSeconds`, and the old

@@ -53,7 +53,7 @@ Modules in the same wave are independent and can be ported in parallel.
 |---|---|---|
 | 1 | Daily terminal use | RustBackend, Rendering, Performance, Terminal, Keyboard, Appearance, Settings, Overlay, SplitPanes (terminal splits), Snippets, Commands, Profiles, App, Utilities |
 | 2 | AI CLI features | AI, Notifications, History, Monitoring, Repository, Events |
-| 3 | Services | MCP, Runtime, Scripting, Remote, Proxy, TokenOptimization, Telemetry, Analytics |
+| 3 | Services | MCP, Runtime, Scripting, Remote, Proxy, Telemetry, Analytics |
 | 4 | Extra panes | Editor, DataExplorer, SplitPanes (editor, diff, preview, runbook panes) |
 | 5 | macOS integration and shipping | StatusBar, Debug, Logging, Views, Localization, Migration; Developer ID signing, notarization, updates |
 
@@ -99,11 +99,6 @@ Found while inventorying; each must hold when the module is ported (see
   global prompt injection rules from `CHAU7_INJECTION_RULES` (default: the
   Swift app's `~/.chau7/prompt-rules.json`) and watches `CHAU7_PARENT_PID`:
   Chau7 Next passes both. `~/.chau7/pricing.json` is read only, by both.
-- TokenOptimization (TOK): `chau7-optim` strips `$HOME/.chau7/cto_bin` and every
-  folder in `CHAU7_CTO_BIN_DIR` from `PATH`; Chau7 Next's wrappers pass their
-  own folder there. The Swift wrappers also check `CHAU7_CTO_OPTIM_ACTIVE`
-  (set by `chau7-optim` for its children); porting that check is part of the
-  TOK delta.
 - Shells (TRM): a Chau7 Next started from a Chau7 tab inherits what the Swift
   shell wrappers export: `HISTFILE` in `~/.chau7/history/`, the Codex proxy
   wrapper folder on `PATH`, `BASH_ENV` and fish `XDG_CONFIG_HOME` in the Swift

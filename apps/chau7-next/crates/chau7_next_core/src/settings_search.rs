@@ -24,7 +24,6 @@ pub enum SettingsSection {
     Editor,
     MinimalMode,
     AiDetection,
-    TokenOptimization,
     McpControl,
     RemoteControl,
     SshProfiles,
@@ -90,7 +89,6 @@ impl SettingsGroup {
                 SettingsSection::AiDetection,
                 SettingsSection::McpControl,
                 SettingsSection::PromptInjection,
-                SettingsSection::TokenOptimization,
             ],
             Self::Automation => &[
                 SettingsSection::SnippetsTools,
@@ -111,7 +109,7 @@ impl SettingsGroup {
 }
 
 impl SettingsSection {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 27] = [
         Self::StartHere,
         Self::General,
         Self::ProfilesBackup,
@@ -131,7 +129,6 @@ impl SettingsSection {
         Self::Editor,
         Self::MinimalMode,
         Self::AiDetection,
-        Self::TokenOptimization,
         Self::McpControl,
         Self::RemoteControl,
         Self::SshProfiles,
@@ -162,7 +159,6 @@ impl SettingsSection {
             Self::Editor => "editor",
             Self::MinimalMode => "minimalMode",
             Self::AiDetection => "aiDetection",
-            Self::TokenOptimization => "tokenOptimization",
             Self::McpControl => "mcpControl",
             Self::RemoteControl => "remoteControl",
             Self::SshProfiles => "sshProfiles",
@@ -194,7 +190,6 @@ impl SettingsSection {
             Self::Editor => "Text Editor",
             Self::MinimalMode => "Minimal Mode",
             Self::AiDetection => "AI Detection",
-            Self::TokenOptimization => "Context Optimization",
             Self::McpControl => "Agent Control",
             Self::RemoteControl => "Remote Access",
             Self::SshProfiles => "SSH Profiles",
@@ -226,7 +221,6 @@ impl SettingsSection {
             Self::Editor => "doc.text",
             Self::MinimalMode => "rectangle.compress.vertical",
             Self::AiDetection => "sparkles",
-            Self::TokenOptimization => "bolt.horizontal.circle",
             Self::McpControl => "face.dashed",
             Self::RemoteControl => "antenna.radiowaves.left.and.right",
             Self::SshProfiles => "network",
@@ -258,7 +252,6 @@ impl SettingsSection {
             Self::Editor => "Built-in text editor font, indentation, and display",
             Self::MinimalMode => "Hide tab bar, title bar, and status elements",
             Self::AiDetection => "AI CLI detection, theming, and LLM provider",
-            Self::TokenOptimization => "Context optimization mode, per-tab control, and prefix",
             Self::McpControl => "Agent tab creation, limits, and approval",
             Self::RemoteControl => "Remote app access, relay, pairing, and devices",
             Self::SshProfiles => "Import, sync, and export SSH connection profiles",
@@ -283,10 +276,9 @@ impl SettingsSection {
             Self::Shell | Self::ScrollbackPerf | Self::Graphics | Self::KeyboardMouse => {
                 SettingsGroup::Terminal
             }
-            Self::AiDetection
-            | Self::McpControl
-            | Self::PromptInjection
-            | Self::TokenOptimization => SettingsGroup::AiWorkflows,
+            Self::AiDetection | Self::McpControl | Self::PromptInjection => {
+                SettingsGroup::AiWorkflows
+            }
             Self::SnippetsTools
             | Self::Editor
             | Self::Repositories
@@ -721,7 +713,7 @@ pub const SEARCHABLE_SETTINGS: &[SearchableSetting] = &[
         id: "tabDisplay",
         section: SettingsSection::Tabs,
         title: "Tab Display",
-        keywords: "tab,icons,path,git,cto,broadcast,custom title,indicator",
+        keywords: "tab,icons,path,git,broadcast,custom title,indicator",
         description: "Choose which tab indicators are visible",
         anchor_id: "tabDisplay",
         title_key: "settings.search.tabDisplay.title",
@@ -1090,39 +1082,6 @@ pub const SEARCHABLE_SETTINGS: &[SearchableSetting] = &[
         title_key: "settings.search.errorExplanation.title",
         keywords_key: "settings.search.errorExplanation.keywords",
         description_key: "settings.search.errorExplanation.description",
-    },
-    SearchableSetting {
-        id: "ctoMode",
-        section: SettingsSection::TokenOptimization,
-        title: "Context Mode",
-        keywords: "cto,token,optimization,mode,wrapper,all,ai,manual",
-        description: "Controls when context optimization is active",
-        anchor_id: "ctoMode",
-        title_key: "settings.search.ctoMode.title",
-        keywords_key: "settings.search.ctoMode.keywords",
-        description_key: "settings.search.ctoMode.description",
-    },
-    SearchableSetting {
-        id: "ctoPrefix",
-        section: SettingsSection::TokenOptimization,
-        title: "Context Prefix",
-        keywords: "cto,prefix,prepend,tab,override,integration",
-        description: "Prefix text prepended to terminal commands",
-        anchor_id: "ctoPrefix",
-        title_key: "settings.search.ctoPrefix.title",
-        keywords_key: "settings.search.ctoPrefix.keywords",
-        description_key: "settings.search.ctoPrefix.description",
-    },
-    SearchableSetting {
-        id: "ctoPerTab",
-        section: SettingsSection::TokenOptimization,
-        title: "Per-Tab Context Optimization",
-        keywords: "tab,override,force,enable,disable,bolt",
-        description: "Override context optimization per tab",
-        anchor_id: "ctoPerTab",
-        title_key: "settings.search.ctoPerTab.title",
-        keywords_key: "settings.search.ctoPerTab.keywords",
-        description_key: "settings.search.ctoPerTab.description",
     },
     SearchableSetting {
         id: "mcpServer",
@@ -1557,11 +1516,11 @@ mod tests {
 
     #[test]
     fn current_28_sections_in_6_groups_and_100_entries() {
-        assert_eq!(SettingsSection::ALL.len(), 28);
+        assert_eq!(SettingsSection::ALL.len(), 27);
         assert_eq!(SettingsGroup::ALL.len(), 6);
         let grouped: usize = SettingsGroup::ALL.iter().map(|g| g.sections().len()).sum();
-        assert_eq!(grouped, 28);
-        assert_eq!(SEARCHABLE_SETTINGS.len(), 100);
+        assert_eq!(grouped, 27);
+        assert_eq!(SEARCHABLE_SETTINGS.len(), 97);
         for section in SettingsSection::ALL {
             assert!(section.group().sections().contains(&section));
         }

@@ -1482,49 +1482,6 @@
 "debug.perfBytes" = "بايت";
 "debug.perfRecent" = "الأحداث الأخيرة";
 
-// MARK: - CTO Runtime Telemetry
-"cto.runtime.health" = "صحة وقت التشغيل";
-"cto.runtime.healthScore" = "درجة الصحة";
-"cto.runtime.healthSummaryHealthy" = "سليم";
-"cto.runtime.healthSummaryWarning" = "يحتاج مراجعة";
-"cto.runtime.healthSummaryCritical" = "يتطلب اهتمام";
-"cto.runtime.changeRate" = "معدل تغيير القرارات";
-"cto.runtime.deferredSkipRate" = "معدل تخطي المؤجل";
-"cto.runtime.deferredFlushRate" = "معدل تفريغ المؤجل";
-"cto.runtime.activeSessionRatio" = "نسبة الجلسات النشطة";
-"cto.runtime.lastDecisionAge" = "عمر آخر قرار";
-"cto.runtime.decisionIntervalAvg" = "فترة القرار (متوسط)";
-"cto.runtime.decisionIntervalMin" = "فترة القرار (أدنى)";
-"cto.runtime.decisionIntervalMax" = "فترة القرار (أقصى)";
-"cto.runtime.healthSignals" = "إشارات الصحة";
-"cto.runtime.noHealthSignals" = "لا توجد إشارات صحة";
-"cto.runtime.issue.lowChangeRate" = "معدل تغيير القرارات منخفض";
-"cto.runtime.issue.highDeferredSkips" = "عدد كبير من التخطيات المؤجلة";
-"cto.runtime.issue.lowDeferredFlushRate" = "التفريغات المؤجلة لا تُحل";
-"cto.runtime.issue.staleDecisions" = "لا توجد قرارات حديثة";
-"cto.runtime.issue.modeOffWithTrackedSessions" = "الوضع معطل بينما الجلسات متتبعة";
-"cto.runtime.issue.lowDecisionThroughput" = "لا توجد قرارات رغم وجود جلسات متتبعة نشطة";
-"cto.runtime.recalcCount" = "إعادة حساب القرارات";
-"cto.runtime.createdCount" = "علامات مُنشأة";
-"cto.runtime.removedCount" = "علامات محذوفة";
-"cto.runtime.unchangedCount" = "بدون تغيير";
-"cto.runtime.setupCount" = "إعدادات وقت التشغيل";
-"cto.runtime.teardownCount" = "إيقافات وقت التشغيل";
-"cto.runtime.modeChangeCount" = "تغييرات الوضع";
-"cto.runtime.uptime" = "وقت التشغيل";
-"cto.runtime.rate" = "قرارات/دقيقة";
-"cto.runtime.pendingDeferred" = "جلسات مؤجلة معلقة";
-"cto.runtime.deferredSet" = "مجموعات مؤجلة";
-"cto.runtime.deferredFlush" = "تفريغات مؤجلة";
-"cto.runtime.deferredSkip" = "تخطيات مؤجلة";
-"cto.runtime.deferredDelayCount" = "عينات تأخير مؤجل";
-"cto.runtime.deferredDelayMin" = "تأخير مؤجل (أدنى / أقصى / متوسط / آخر)";
-"cto.runtime.reasonBreakdown" = "أسباب القرارات";
-"cto.runtime.recentDecisions" = "القرارات الأخيرة";
-"cto.runtime.noRecentDecisions" = "لم تُسجل أي قرارات بعد";
-"cto.runtime.refresh" = "تحديث";
-"cto.runtime.reset" = "إعادة تعيين";
-"cto.runtime.trackedSessions" = "متتبعة";
 
 // MARK: - Alerts
 "alert.quit.title" = "إنهاء Chau7؟";
@@ -1927,65 +1884,6 @@
 "context.removeFromGroup" = "إزالة من المجموعة";
 "context.renameTab" = "إعادة تسمية علامة التبويب...";
 
-"cto.debug.noCommands" = "لا توجد أوامر بعد";
-"cto.health.allGood" = "كل شيء على ما يرام";
-"cto.health.issues" = "المشكلات";
-"cto.health.mdDesc" = "وصف Markdown";
-"cto.health.mdNotInstalled" = "Markdown غير مثبت";
-"cto.health.mdRenderer" = "عارض Markdown";
-"cto.health.missing" = "مفقود";
-"cto.health.notExecutable" = "غير قابل للتنفيذ";
-"cto.health.reinstall" = "إعادة التثبيت";
-"cto.hovercard.toggle" = "تبديل CTO";
-"cto.howItWorks.cleanup" = "التنظيف";
-"cto.howItWorks.flagDir" = "دليل الأعلام";
-"cto.howItWorks.flow" = "التدفق";
-"cto.howItWorks.optimizerTitle" = "المُحسِّن";
-"cto.howItWorks.wrappersTitle" = "الأغلفة";
-"cto.mode.aiOnly" = "أدوات الذكاء الاصطناعي فقط";
-"cto.mode.aiOnly.desc" = "يعمل CTO فقط عندما يكتشف Chau7 أداة ذكاء اصطناعي";
-"cto.mode.aiOnly.detail" = "هذا هو الوضع الموصى به. لا يؤثر في علامات التبويب العادية.";
-"cto.mode.allTabs" = "كل علامات التبويب";
-"cto.mode.allTabs.desc" = "يعمل CTO في كل علامات التبويب";
-"cto.mode.allTabs.detail" = "استخدم هذا فقط إذا كنت تريد إخراجًا مُحسَّنًا حتى خارج جلسات أدوات الذكاء الاصطناعي.";
-"cto.mode.manual" = "يدوي";
-"cto.mode.manual.desc" = "يتحكم كل تبويب في CTO يدويًا";
-"cto.mode.manual.detail" = "فعّل أو عطّل CTO لكل علامة تبويب على حدة.";
-"cto.mode.off" = "إيقاف";
-"cto.mode.off.desc" = "تعطيل CTO بالكامل";
-"cto.optimizer.installed" = "المُحسِّن مثبت";
-"cto.optimizer.notInstalled" = "المُحسِّن غير مثبت";
-"cto.optimizer.reinstall" = "إعادة تثبيت المُحسِّن";
-"cto.perTab.aiOnly.cycle" = "التبديل في وضع أدوات الذكاء الاصطناعي فقط";
-"cto.perTab.aiOnly.detected" = "مكتشف";
-"cto.perTab.allTabs.default" = "افتراضي";
-"cto.perTab.allTabs.optOut" = "إلغاء الاشتراك";
-"cto.perTab.manual.default" = "افتراضي";
-"cto.perTab.manual.optIn" = "اشتراك";
-"cto.savings.avgResponseTime" = "متوسط زمن الاستجابة";
-"cto.savings.avgSavings" = "متوسط التوفير";
-"cto.savings.inputTokens" = "رموز الإدخال";
-"cto.savings.loading" = "جارٍ التحميل";
-"cto.savings.noData" = "لا توجد بيانات";
-"cto.savings.outputTokens" = "رموز الإخراج";
-"cto.savings.refresh" = "تحديث";
-"cto.savings.savedTokens" = "الرموز الموفَّرة";
-"cto.savings.commands" = "الأوامر";
-"cto.savings.lifetimeSaved" = "إجمالي التوفير";
-"cto.savings.noRecentActivity" = "لا توجد أوامر مُحسّنة في آخر %d أيام.";
-"cto.savings.recentWindow" = "آخر %d أيام";
-"cto.settings.commandLog" = "أوامر المحسّن الأخيرة";
-"cto.settings.commands" = "الأوامر المحسّنة";
-"cto.settings.ctoRuntime" = "بيانات التشغيل";
-"cto.settings.howItWorks" = "كيف يعمل";
-"cto.settings.advanced" = "متقدم";
-"cto.settings.mode" = "وضع السياق";
-"cto.settings.mode.help" = "يتحكم في توقيت تفعيل مخرجات الأوامر المحسّنة للسياق";
-"cto.settings.mode.label" = "الوضع";
-"cto.settings.optimizer" = "المحسّن";
-"cto.settings.perTab" = "التحكم لكل علامة تبويب";
-"cto.settings.prefix" = "البادئة";
-"cto.settings.savings" = "توفير الرموز";
 
 "dangerousGuard.alert.alwaysAllow" = "السماح دائمًا";
 "dangerousGuard.alert.cancel" = "إلغاء";
@@ -2040,7 +1938,6 @@
 "debug.logCount" = "%d / %d إدخال";
 "debug.memoryUsage" = "الذاكرة: %.1f MB";
 "debug.monitoring" = "المراقبة";
-"debug.optimizer" = "محسّن الرموز";
 "debug.tabNumber" = "علامة التبويب %d";
 "debug.tabs" = "علامات التبويب";
 
@@ -2086,8 +1983,6 @@
 // MARK: - Context Menu
 "context.moveRepoToWindow" = "نقل \"%@\" إلى نافذة";
 
-// MARK: - CTO (Token Optimizer)
-"cto.debug.successRate" = "معدل النجاح: %@%%";
 
 // MARK: - Dangerous Command Guard
 "dangerousGuard.confirm.accessibility.command" = "أمر خطير: %@";
@@ -2108,8 +2003,6 @@
 "help.topic.technologyLicenses.title" = "التقنية والتراخيص والشكر";
 "help.topic.terminalFeatures.content" = "# ميزات الطرفية\n\n            ## ميزات الفأرة\n\n            - **Option+Click**: نقل المؤشر إلى الموضع الذي نُقر عليه\n            - **⌘+Click**: فتح مسار ملف أو رابط URL\n            - **تحديد النص**: يُنسخ تلقائيًا إذا كان خيار \"نسخ عند التحديد\" مفعّلًا\n\n            ## الصور المضمّنة\n\n            اعرض الصور مباشرة داخل الطرفية باستخدام بروتوكول imgcat:\n\n            ```bash\n            imgcat image.png\n            cat image.png | imgcat\n            ```\n\n            يمكنك تفعيلها أو تعطيلها من الإعدادات → الطرفية → الصور المضمّنة.\n\n            ## تمييز الصياغة\n\n            يوفّر Chau7 تمييزًا تلقائيًا للصياغة من أجل:\n            - مخرجات JSON\n            - عناوين URL\n            - مسارات الملفات\n            - رسائل الخطأ\n\n            ## الأجزاء المنقسمة\n\n            قسّم عرض الطرفية للعمل مع عدة طرفيات في الوقت نفسه:\n            - **⌘D**: تقسيم أفقي\n            - **⇧⌘D**: تقسيم عمودي\n\n            ## سجل التمرير\n\n            - الافتراضي: 10,000 سطر\n            - يمكن تعديله من الإعدادات → الطرفية → سجل التمرير\n            - **الانتقال إلى الأعلى**: متاح من لوحة الأوامر\n            - **الانتقال إلى الأسفل**: متاح من لوحة الأوامر";
 "help.topic.terminalFeatures.title" = "ميزات الطرفية";
-"help.topic.tokenOptimizer.content" = "# محسّن الرموز (CTO)\n\n            يعمل محسّن الرموز في Chau7 على تقليل عدد الرموز التي تستهلكها أدوات AI CLI من خلال ضغط مخرجات الأوامر قبل وصولها إلى النموذج. ويعمل ذلك بشفافية تامة؛ فالأوامر تُنفَّذ كالمعتاد، لكن تُعاد صياغة مخرجاتها في شكل أكثر كثافة مع الحفاظ على المعلومات المفيدة.\n\n            ## كيف يعمل\n\n            عندما يكون المحسّن مفعّلًا، يضيف Chau7 نصوصًا وسيطة خفيفة إلى PATH. \\n            تعترض هذه النصوص الأوامر المدعومة، وتوجّهها إلى الملف التنفيذي `chau7-optim`، \\n            ثم تنتج مخرجات مضغوطة. وإذا تعذر على المحسّن التعامل مع استدعاء معيّن، \\n            فإنه يمرّر التنفيذ مباشرة إلى الملف التنفيذي الحقيقي، لذا ستظل أوامرك تعمل دائمًا.\n\n            ```\n            you type: grep \"TODO\" src/\n                 ↓\n            wrapper intercepts\n                 ↓\n            chau7-optim grep \"TODO\" src/\n                 ↓\n            compact output → AI reads fewer tokens\n            ```\n\n            لا يكون المحسّن نشطًا إلا في علامات التبويب التي يُكتشف فيها AI CLI مثل Claude أو Codex أو Gemini وغيرها. أما الاستخدام العادي للطرفية فلا يتأثر مطلقًا.\n\n            ## تفعيل المحسّن\n\n            انتقل إلى **الإعدادات → تحسين الرموز** لتفعيل CTO. ويمكنك أيضًا تبديله لكل علامة تبويب على حدة من قائمة سياق علامة التبويب.\n\n            ## الأوامر المدعومة\n\n            يتعامل المحسّن مع أكثر من 30 أمرًا عبر عدة بيئات وأدوات. فيما يلي أمثلة توضّح الفرق بين المخرجات الأصلية والمخرجات المحسّنة.\n\n            ### grep — نتائج بحث مضغوطة\n\n            يجمع المطابقات حسب الملف، ويختصر الأسطر الطويلة، ويعرض ملخصًا للمطابقات.\n\n            ```\n            ── native grep ──────────────────────\n            src/auth/middleware.ts:12:  if (!session.token) {\n            src/auth/middleware.ts:45:  const token = req.headers.authorization;\n            src/auth/middleware.ts:89:  validateToken(token);\n            src/api/handler.ts:7:     const token = getToken();\n            src/api/handler.ts:23:    refreshToken(token);\n\n            ── optimized ────────────────────────\n            🔍 5 in 2F:\n\n            📄 src/auth/middleware.ts (3):\n              12: if (!session.token) {\n              45: const token = req.headers.authorization;\n              89: validateToken(token);\n\n            📄 src/api/handler.ts (2):\n               7: const token = getToken();\n              23: refreshToken(token);\n            ```\n\n            ### cat / read — قراءة ملفات مفلترة\n\n            يزيل الأسطر الفارغة والتعليقات والنصوص المكررة غير المهمة، ويعرض أرقام الأسطر لتوفير السياق.\n\n            ```\n            ── native cat ───────────────────────\n            // Copyright 2024 Acme Corp\n            // Licensed under MIT\n            //\n            // Main application entry point\n            //\n\n            import express from \"express\";\n\n            // Create app\n            const app = express();\n\n            // Start server\n            app.listen(3000);\n\n            ── optimized ────────────────────────\n               1│ import express from \"express\";\n               2│ const app = express();\n               3│ app.listen(3000);\n            ```\n\n            ### git status — حالة مضغوطة\n\n            يدمج التغييرات المرحّلة وغير المرحّلة في عرض واحد مع أيقونات لنوع التغيير.\n\n            ```\n            ── native git status ────────────────\n            On branch main\n            Your branch is up to date with 'origin/main'.\n\n            Changes to be committed:\n              (use \"git restore --staged...\" to unstage)\n                    modified:   src/index.ts\n                    new file:   src/utils.ts\n\n            Changes not staged for commit:\n              (use \"git add...\" to update)\n                    modified:   README.md\n\n            ── optimized ────────────────────────\n            main ≡ origin/main\n            M  src/index.ts\n            A  src/utils.ts\n            ?M README.md\n            ```\n\n            ### git diff — مقارنة مختصرة\n\n            يعرض فقط الأسطر المتغيرة مع أقل قدر من السياق، ويزيل ترويسات diff.\n\n            ```\n            ── native git diff ──────────────────\n            diff --git a/src/app.ts b/src/app.ts\n            index 1a2b3c4..5d6e7f8 100644\n            --- a/src/app.ts\n            +++ b/src/app.ts\n            @@ -10,7 +10,7 @@ export class App {\n               private db: Database;\n               private cache: Cache;\n\n            -  constructor() {\n            +  constructor(config: AppConfig) {\n                 this.db = new Database();\n\n            ── optimized ────────────────────────\n            src/app.ts:\n            -  constructor() {\n            +  constructor(config: AppConfig) {\n            ```\n\n            ### git log — سجل أحادي السطر\n\n            يضغط السجل إلى سطر واحد لكل التزام مع استخدام المعرفات المختصرة.\n\n            ```\n            ── native git log ───────────────────\n            commit a1b2c3d (HEAD -> main, origin/main)\n            Author: Jane Dev <jane@example.com>\n            Date:   Mon Mar 3 14:30:00 2026 +0100\n\n                Fix auth token refresh loop\n\n            commit e4f5g6h\n            Author: Jane Dev <jane@example.com>\n            Date:   Mon Mar 3 12:00:00 2026 +0100\n\n                Add rate limiting middleware\n\n            ── optimized ────────────────────────\n            a1b2c3d Fix auth token refresh loop\n            e4f5g6h Add rate limiting middleware\n            ```\n\n            ### cargo test — الإخفاقات فقط\n\n            يزيل كل الاختبارات الناجحة وتقدّم الترجمة، ويعرض الإخفاقات فقط.\n\n            ```\n            ── native cargo test ────────────────\n               Compiling serde v1.0.228\n               Compiling tokio v1.43.0\n               Compiling myapp v0.1.0\n                Finished test target(s) in 12.34s\n                 Running unittests src/lib.rs\n            running 47 tests\n            test auth::tests::login_success ... ok\n            test auth::tests::login_failure ... ok\n            test api::tests::handler_404 ... FAILED\n            test api::tests::handler_200 ... ok\n            ... (43 more ok lines)\n\n            ── optimized ────────────────────────\n            ✗ 1/47 failed (12.3s)\n\n            FAIL api::tests::handler_404\n              assert_eq!(status, 404)\n              left: 200, right: 404\n            ```\n\n            ### curl — مخطط JSON تلقائي\n\n            يكتشف الاستجابات بصيغة JSON ويعرض بنيتها دون القيم.\n\n            ```\n            ── native curl ──────────────────────\n            {\"users\":[{\"id\":1,\"name\":\"Alice\",\n            \"email\":\"alice@example.com\",\"role\":\"admin\",\n            \"created_at\":\"2026-01-15T10:30:00Z\"},\n            {\"id\":2,\"name\":\"Bob\",...}],\"total\":142,\n            \"page\":1,\"per_page\":20}\n\n            ── optimized ────────────────────────\n            {\n              users: [{id, name, email, role, created_at}],\n              total, page, per_page\n            }\n            ```\n\n            ### docker ps — حاويات مضغوطة\n\n            يزيل الحشو ويحاذي المخرجات بأقل عرض ممكن.\n\n            ```\n            ── native docker ps ─────────────────\n            CONTAINER ID   IMAGE          COMMAND       CREATED        STATUS        PORTS                    NAMES\n            a1b2c3d4e5f6   postgres:16    \"docker...\"   2 hours ago    Up 2 hours    0.0.0.0:5432->5432/tcp   db\n            f6e5d4c3b2a1   redis:7        \"docker...\"   2 hours ago    Up 2 hours    0.0.0.0:6379->6379/tcp   cache\n\n            ── optimized ────────────────────────\n            a1b2c3d4 postgres:16 Up 2h :5432 db\n            f6e5d4c3 redis:7    Up 2h :6379 cache\n            ```\n\n            ### tsc — أخطاء TypeScript مجمّعة\n\n            يجمع الأخطاء حسب الملف بدلًا من عرضها كسردٍ مسطّح.\n\n            ```\n            ── native tsc ───────────────────────\n            src/api.ts(12,5): error TS2345: Argument of\n              type 'string' is not assignable to 'number'.\n            src/api.ts(45,10): error TS2339: Property\n              'foo' does not exist on type 'Bar'.\n            src/utils.ts(8,3): error TS7006: Parameter\n              'x' implicitly has an 'any' type.\n\n            ── optimized ────────────────────────\n            3 errors in 2 files\n\n            src/api.ts (2):\n              12: TS2345 string ≠ number\n              45: TS2339 'foo' missing on Bar\n\n            src/utils.ts (1):\n               8: TS7006 implicit any\n            ```\n\n            ## المرجع الكامل للأوامر\n\n            ### أدوات أساسية\n            - **grep**: يجمع النتائج حسب الملف، ويختصر الأسطر، ويعرض عدد المطابقات\n            - **cat** (read): يزيل التعليقات والأسطر الفارغة ويعرض أرقام الأسطر\n            - **ls**: عرض مضغوط للدليل\n            - **tree**: عرض شجري موفّر للرموز\n            - **find**: بحث ملفات مضغوط مع إخراج شجري\n            - **wc**: يزيل الحشو والمسارات\n            - **diff**: يعرض الأسطر المتغيرة فقط من دون ترويسات\n            - **curl**: يكتشف JSON تلقائيًا ويعرض المخطط\n            - **wget**: يزيل أشرطة التقدّم\n\n            ### Git\n            - **git status**: سطر واحد لكل ملف مع معلومات الفرع\n            - **git diff**: مقارنة مختصرة مع أقل قدر من السياق\n            - **git log**: سطر واحد لكل التزام\n            - **git show**: ملخص الالتزام مع مقارنة مضغوطة\n            - **git branch**: تجميع الفروع الحالية والمحلية والبعيدة\n            - **git stash**: عرض مضغوط لقائمة stash\n\n            ### JavaScript / TypeScript\n            - **npm**: يزيل النصوص المكررة من npm run\n            - **npx**: يوجّه إلى فلاتر متخصصة مثل tsc و eslint و prisma\n            - **pnpm**: عرض شديد الاختصار للقائمة و outdated و install\n            - **vitest**: الإخفاقات فقط مع تقليل كبير للرموز\n            - **tsc**: الأخطاء مجمعة حسب الملف\n            - **lint** (ESLint): المخالفات مجمعة حسب القاعدة\n            - **prettier**: إخراج مختصر للتحقق من التنسيق\n            - **next**: مخرجات بناء Next.js مضغوطة\n            - **prisma**: يزيل ASCII art ويعرض migrations بشكل مضغوط\n            - **playwright**: نتائج E2E مضغوطة\n\n            ### Rust\n            - **cargo build**: يزيل أسطر Compiling ويحتفظ بالأخطاء\n            - **cargo test**: الإخفاقات فقط\n            - **cargo clippy**: التحذيرات مجمعة حسب قاعدة lint\n            - **cargo check**: يزيل أسطر Checking\n\n            ### Python\n            - **pytest**: نتائج اختبارات مضغوطة\n            - **ruff**: مخرجات مضغوطة للمدقق والمنسق\n            - **pip**: عرض مضغوط للحزم (مع اكتشاف uv تلقائيًا)\n\n            ### Go\n            - **go test**: الإخفاقات فقط عبر تدفق JSON\n            - **go build**: الأخطاء فقط\n            - **go vet**: مخرجات مضغوطة\n            - **golangci-lint**: مخرجات مضغوطة للمدقق\n\n            ### DevOps\n            - **docker**: عرض مضغوط لـ ps و images و logs\n            - **docker compose**: عرض مضغوط للخدمات والسجلات والبناء\n            - **kubectl**: عرض مضغوط لـ pods و services و logs\n            - **gh**: عرض مضغوط لـ PRs و issues و runs و repos\n\n            ## سلوك التمرير إلى الأصل\n\n            عندما يصادف المحسّن استدعاء أمر لا يستطيع التعامل معه، مثل العلامات غير المدعومة أو الإدخال عبر الأنابيب، فإنه يمرّر التنفيذ بشفافية إلى الملف التنفيذي الحقيقي. سيعمل أمرك دائمًا؛ فالمحسّن لا يمنع التنفيذ أبدًا.\n\n            العلامات مثل `-q` (هادئ) و `-c` (عدّاد) و `-l` (ملفات فقط) في grep لا تنتج مخرجات قابلة للبحث، لذا يمرّرها المحسّن عمدًا إلى التنفيذ الأصلي.\n\n            ## المراقبة\n\n            افتح **وحدة تصحيح الأخطاء** (⌥⌘L → تبويب محسّن الرموز) لرؤية:\n            - **معدل التحسين**: نسبة الأوامر التي جرى تحسينها بنجاح\n            - **الرموز الموفَّرة**: إجمالي التوفير في الرموز بفضل المحسّن\n            - **تفصيل لكل علامة تبويب**: إحصاءات لكل علامة تبويب طرفية\n            - **الأوامر الأخيرة**: سجل أوامر ملوّن (الأخضر = محسّن، البرتقالي = مرّر إلى الأصل)";
-"help.topic.tokenOptimizer.title" = "محسّن الرموز";
 "help.window.title" = "مساعدة Chau7";
 
 // MARK: - History
@@ -2132,7 +2025,6 @@
 "hovercard.processes" = "العمليات";
 "hovercard.rendering" = "العرض";
 "hovercard.suspended" = "معلق";
-"hovercard.tokenOptimization" = "تحسين الرموز";
 
 // MARK: - Inline Images
 "inlineImage.context.copy" = "نسخ الصورة";
@@ -2221,17 +2113,6 @@
 "settings.ai.add" = "إضافة";
 "settings.ai.addNewRule" = "إضافة قاعدة جديدة";
 "settings.ai.cliDetection" = "اكتشاف AI CLI المضمّن";
-"settings.ai.cto.applyAll" = "تطبيق على كل علامات التبويب المفتوحة";
-"settings.ai.cto.clearAllOverrides" = "استخدام الإعداد العام للجميع";
-"settings.ai.cto.clearOverride" = "استخدام الإعداد العام";
-"settings.ai.cto.disableAll" = "تعطيل الكل";
-"settings.ai.cto.enableAll" = "تفعيل الكل";
-"settings.ai.cto.enabled" = "تفعيل بادئة الإدخال";
-"settings.ai.cto.prefix" = "بادئة الإدخال";
-"settings.ai.cto.tabInherit" = "يستخدم إعداد التحسين العام.";
-"settings.ai.cto.tabOverride" = "يتجاوز إعداد التحسين العام لهذه العلامة.";
-"settings.ai.cto.tabsUnavailable" = "لا توجد علامات تبويب نشطة";
-"settings.ai.cto.waitForTabs" = "افتح علامة تبويب لتفعيل الإعدادات الخاصة بكل علامة.";
 "settings.ai.customDetectionRules" = "قواعد اكتشاف مخصصة";
 "settings.ai.customRulesDescription" = "أضف أنماط أوامر أو مخرجات لتمييز أدوات AI CLI المخصصة.";
 "settings.ai.detectionDescription" = "يكتشف Chau7 أدوات AI CLI هذه تلقائيًا ويطبّق التهيئة المناسبة لها:";
@@ -2422,8 +2303,6 @@
 "settings.hoverCard.sections.description" = "اختر أقسام المعلومات التي تظهر عند تمرير المؤشر فوق علامة تبويب.";
 "settings.hoverCard.shellIntegration" = "تكامل Shell";
 "settings.hoverCard.shellIntegration.help" = "إظهار ما إذا كان تكامل Shell نشطًا أو يعتمد على الاستدلال";
-"settings.hoverCard.tokenOptimization" = "تحسين السياق";
-"settings.hoverCard.tokenOptimization.help" = "إظهار حالة تحسين السياق ومفتاح التبديل";
 "settings.input.broadcastInput" = "بث الإدخال";
 "settings.input.broadcastInput.help" = "إرسال إدخال لوحة المفاتيح إلى كل علامات التبويب المفتوحة في الوقت نفسه (مفيد لأوامر عدة خوادم)";
 "settings.input.clickToPosition" = "انقر لوضع المؤشر";
@@ -2730,13 +2609,7 @@
 "settings.search.configFile.title" = "ملف الإعدادات";
 "settings.search.copyOnSelect.description" = "نسخ النص عند تحديده";
 "settings.search.copyOnSelect.title" = "نسخ عند التحديد";
-"settings.search.ctoMode.description" = "يتحكم في توقيت تفعيل تحسين السياق";
-"settings.search.ctoMode.title" = "وضع السياق";
 "settings.search.debugConsole.description" = "فتح وحدة تحكم تشخيص وقت التشغيل في Chau7";
-"settings.search.ctoPerTab.description" = "تجاوز تحسين السياق لكل علامة تبويب";
-"settings.search.ctoPerTab.title" = "تحسين السياق لكل علامة تبويب";
-"settings.search.ctoPrefix.description" = "نص بادئة يُضاف قبل أوامر الطرفية";
-"settings.search.ctoPrefix.title" = "بادئة السياق";
 "settings.search.cursor.description" = "مظهر مؤشر الطرفية";
 "settings.search.cursor.title" = "نمط المؤشر";
 "settings.search.cursorBlink.description" = "تحريك المؤشر عبر الوميض";
@@ -2845,7 +2718,6 @@
 "settings.ssh.entries" = "إدخالات إعدادات SSH";
 "settings.ssh.fileWatch" = "مراقبة الملف";
 "settings.ssh.sync" = "مزامنة إعدادات SSH";
-"settings.tabs.allowCTOToggle" = "السماح بتبديل تحسين السياق في بطاقة التلميح";
 "settings.tabs.alwaysWarnOnClose" = "تحذير دائم قبل إغلاق بطاقة";
 "settings.tabs.alwaysWarnOnClose.help" = "إظهار مربع حوار تأكيد قبل إغلاق أي بطاقة";
 "settings.tabs.customTitleOnly" = "العنوان المخصص فقط";
@@ -2904,8 +2776,6 @@
 "settings.terminal.suspendBackgroundRendering" = "إيقاف العرض في الخلفية مؤقتًا";
 "settings.terminal.suspendDelay" = "مدة الإيقاف المؤقت (بالثواني)";
 "settings.terminal.suspendDelay.help" = "عدد الثواني بعد مغادرة البطاقة قبل إيقاف العرض مؤقتًا. القيم الأعلى تبقي البطاقات أكثر استجابة لفترة أطول.";
-"settings.tokenOptimization" = "تحسين السياق";
-"settings.tokenOptimization.description" = "وضع تحسين السياق، والتحكم لكل بطاقة، والبادئة";
 "settings.windows.alwaysShowToolbar" = "إظهار شريط الأدوات دائمًا في وضع ملء الشاشة";
 "settings.windows.alwaysShowToolbar.help" = "إبقاء شريط الأدوات ظاهرًا عندما تكون النافذة في وضع ملء الشاشة";
 "settings.windows.appMode" = "وضع نافذة التطبيق";

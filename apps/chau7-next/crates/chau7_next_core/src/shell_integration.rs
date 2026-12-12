@@ -53,9 +53,6 @@ path=("${(s/:/)PATH}")
 for _chau7_next_bin in "$HOME/.volta/tools/image/node/"*"/bin"(N); do
   [ -x "$_chau7_next_bin/codex" ] && path=($_chau7_next_bin $path)
 done
-if [ -n "$CHAU7_CTO_BIN_DIR" ] && [[ ${path[(Ie)$CHAU7_CTO_BIN_DIR]} -gt 0 ]]; then
-  path=("$CHAU7_CTO_BIN_DIR" $path)
-fi
 if [ -n "$CHAU7_NEXT_CODEX_PROXY_WRAPPER_DIR" ] && [ -x "$CHAU7_NEXT_CODEX_PROXY_WRAPPER_DIR/codex" ]; then
   path=("$CHAU7_NEXT_CODEX_PROXY_WRAPPER_DIR" $path)
 fi
@@ -145,9 +142,6 @@ if [ "$_chau7_next_history_owned" = "1" ]; then
 fi
 unset _chau7_next_history_owned _chau7_next_history_file
 export CHAU7_TAB_ID=""
-if [ -n "$CHAU7_CTO_BIN_DIR" ]; then
- case ":$PATH:" in *":$CHAU7_CTO_BIN_DIR:"*) export PATH="$CHAU7_CTO_BIN_DIR:$PATH" ;; esac
-fi
 if [ -n "$CHAU7_NEXT_CODEX_PROXY_WRAPPER_DIR" ] && [ -x "$CHAU7_NEXT_CODEX_PROXY_WRAPPER_DIR/codex" ]; then
  export PATH="$CHAU7_NEXT_CODEX_PROXY_WRAPPER_DIR:$PATH"
 fi
@@ -214,9 +208,6 @@ end
 set -l _cfg (test -n "$XDG_CONFIG_HOME"; and echo $XDG_CONFIG_HOME; or echo $HOME/.config)
 test -f "$_cfg/fish/config.fish"; and source "$_cfg/fish/config.fish"
 set -gx CHAU7_TAB_ID ""
-if test -n "$CHAU7_CTO_BIN_DIR"; and contains -- "$CHAU7_CTO_BIN_DIR" $PATH
- set -gx PATH "$CHAU7_CTO_BIN_DIR" $PATH
-end
 if test -n "$CHAU7_NEXT_CODEX_PROXY_WRAPPER_DIR"; and test -x "$CHAU7_NEXT_CODEX_PROXY_WRAPPER_DIR/codex"
  set -gx PATH "$CHAU7_NEXT_CODEX_PROXY_WRAPPER_DIR" $PATH
 end

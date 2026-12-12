@@ -32,7 +32,7 @@ use super::run::{TelemetryRun, TelemetryRunFilter};
 use super::token_metrics::TelemetryMetricState;
 use super::turn::{TelemetryToolCall, TelemetryTurn, ToolCallStatus};
 use crate::debug_console::DailyRunCost;
-use crate::token_optimization::{ProviderConsumptionStats, TabTokenConsumption};
+use crate::telemetry::consumption::{ProviderConsumptionStats, TabTokenConsumption};
 
 /// `std::sync::Mutex` without poisoning noise.
 mod parking_lot_free {
