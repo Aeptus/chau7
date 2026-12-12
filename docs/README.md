@@ -39,3 +39,9 @@ Working assessments, planning notes, and TODO-style documents should not live in
 
 - [MAGI removal](magi-removal.md): removed command compatibility and preserved artifacts
 - [Archived MAGI protocol](magi-rfc.md): historical specification only
+
+## Historical references
+
+The [June 2026 audit](https://github.com/Aeptus/chau7/blob/208c34f7548a208ba6086994a006aeeb3b33ecf4/docs/repo-audit-2026-06-20.md) and its [remediation plan](https://github.com/Aeptus/chau7/blob/208c34f7548a208ba6086994a006aeeb3b33ecf4/docs/repo-audit-2026-06-20-plan.md) describe the former Swift desktop app. For current build and test commands, see the [contributor guide](../CONTRIBUTING.md).
+
+The [GPUI tab bar proposal](https://github.com/Aeptus/chau7/blob/208c34f7548a208ba6086994a006aeeb3b33ecf4/spikes/gpui-tabbar/SPEC.md) predates the Rust workspace. The [tab bar implementation](../apps/chau7-next/crates/chau7_next/src/workspace/tab_bar_view.rs) and [parity inventory](rust-port/PARITY.md) describe the shipped behavior.
