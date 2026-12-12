@@ -18,6 +18,7 @@ export function readSources() {
     // The attestation writer is also used to build test fixtures.
     "scripts/quality/tests/cache.test.mjs",
     "services/chau7-relay/package.json", "services/chau7-issues/package.json",
+    "services/chau7-proxy/baseline.go", "services/chau7-proxy/proxy.go", "services/chau7-proxy/db.go",
     "services/chau7-relay/tsconfig.json",
     "services/chau7-proxy/ipc.go", "services/chau7-proxy/streaming_rate.go",
   ]) read(file);
@@ -57,6 +58,10 @@ export function audit(sources) {
       const lock = progress.indexOf("n.mu.TryLock()");
       if (lock < 0 || progress.indexOf("go func()") < lock || !progress.includes("n.closed") ||
           !text.includes("n.closed = true")) fail(file, "bound progress before spawning and honor close");
+    }
+    if (/^services\/chau7-proxy\/.*\.go$/.test(file) &&
+        /\b(?:ModelOutputStats|UpdateModelOutputStats|BaselineEstimator|EstimateBaseline|EstimateMessageTokens|BaselineMethodHistoricalAvg)\b|func \([^)]*\) (?:NotifyAPICall|NotifyTaskAssessment|GetTask|InsertTaskAssessment)\(/.test(text)) {
+      fail(file, "retired proxy helper or speculative baseline");
     }
     if (file.endsWith("/streaming_rate.go") &&
         (!text.includes("< streamRateSampleInterval") || text.includes("append([]streamRateSample(nil)"))) {

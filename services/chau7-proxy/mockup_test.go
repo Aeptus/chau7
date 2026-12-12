@@ -123,7 +123,7 @@ func TestMockupClient_SendAPICallEvent(t *testing.T) {
 		InputTokens:  1500,
 		OutputTokens: 800,
 		TotalTokens:  2300,
-		Method:       BaselineMethodHistoricalAvg,
+		Method:       BaselineMethodContextPack,
 		Version:      BaselineVersion,
 		TokensSaved:  800,
 	}

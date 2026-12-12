@@ -59,7 +59,7 @@ type Config struct {
 	// MockupAPIKey is the API key for Mockup authentication (optional)
 	MockupAPIKey string
 
-	// EnableBaseline enables baseline estimation for token savings calculation
+	// EnableBaseline allows explicit Aethyme context pack savings
 	EnableBaseline bool
 
 	// InjectionRulesPath is the path to the prompt injection rules JSON file.

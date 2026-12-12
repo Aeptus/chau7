@@ -416,12 +416,15 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 	_ = tm.ipc.NotifyTaskAssessmentWithBaseline(task, assessment, baselineMetrics)
 
 	// v1.2: Forward to Mockup analytics
-	if tm.mockup != nil && baselineMetrics != nil {
-		// Convert TaskBaselineMetrics to BaselineEstimate for Mockup
-		baseline := &BaselineEstimate{
-			TotalTokens: baselineMetrics.BaselineTotalTokens,
-			TokensSaved: baselineMetrics.TokensSaved,
-			Method:      BaselineMethodHistoricalAvg, // aggregated from multiple calls
+	if tm.mockup != nil {
+		var baseline *BaselineEstimate
+		if baselineMetrics != nil && baselineMetrics.BaselineCallCount > 0 {
+			baseline = &BaselineEstimate{
+				TotalTokens: baselineMetrics.BaselineTotalTokens,
+				TokensSaved: baselineMetrics.TokensSaved,
+				Method:      BaselineMethodContextPack,
+				Version:     BaselineVersion,
+			}
 		}
 		// Construct correlation headers from task
 		headers := &CorrelationHeaders{

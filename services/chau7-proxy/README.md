@@ -67,7 +67,7 @@ build/
 | `CHAU7_LOG_PROMPTS` | Log prompt previews: 0 or 1 | `0` |
 | `CHAU7_TLS_PORT` | HTTPS port, distinct from HTTP | HTTP port + 1 |
 | `CHAU7_PARENT_PID` | Expected parent process ID greater than 1 | Current parent |
-| `CHAU7_ENABLE_BASELINE` | Estimate token savings, 0 or 1 | `1` |
+| `CHAU7_ENABLE_BASELINE` | Report Aethyme context pack savings when available, 0 or 1 | `1` |
 | `CHAU7_IDLE_TIMEOUT` | Positive whole minutes | `30` |
 | `CHAU7_CANDIDATE_GRACE_PERIOD` | Positive whole seconds | `5` |
 
