@@ -114,7 +114,12 @@ final class DiagnosticsLog {
         let previousForegroundMarker = UserDefaults.standard.object(
             forKey: AppSettings.diagnosticsForegroundMarkerKey
         ) as? Bool
-        UserDefaults.standard.set(true, forKey: AppSettings.diagnosticsForegroundMarkerKey)
+        // A notification can start the process without any active scene.
+        // Consume the old marker once and arm it only for a real foreground.
+        UserDefaults.standard.removeObject(forKey: AppSettings.diagnosticsForegroundMarkerKey)
+        if UIApplication.shared.applicationState == .active {
+            markForegroundActive()
+        }
         record(.info, .lifecycle, "Diagnostics log initialized", [
             "retained": String(entries.count),
             "device": UIDevice.current.model,

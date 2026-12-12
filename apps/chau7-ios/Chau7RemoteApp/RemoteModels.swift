@@ -667,6 +667,21 @@ struct ApprovalsNavigationRequest: Equatable {
     }
 }
 
+/// Keep only the identity and deadline. The client owns the latest state and
+/// clears it when the session changes, so a deferred card cannot replay a prompt.
+struct DeferredLiveActivity {
+    let activityID: String
+    let staleDate: Date
+
+    func canResume(id: String, status: RemoteActivityStatus, now: Date) -> Bool {
+        guard id == activityID, now < staleDate else { return false }
+        switch status {
+        case .running, .approvalRequired, .waitingInput: return true
+        case .idle, .completed, .failed: return false
+        }
+    }
+}
+
 enum RemoteLiveActivityPolicy {
     /// `.stale` only means no update arrived before the stale date; the
     /// activity is still on screen. Updating it in place matters: requesting

@@ -43,11 +43,18 @@ const (
 	// Relay HTTP work waiting behind a slow relay; beyond this it is dropped.
 	relayWorkBacklog    = 256
 	relayRequestTimeout = 10 * time.Second
+	// An idle Mac may wait hours for a phone. WebSocket control frames
+	// keep that hop open without waking the phone or consuming a session sequence.
+	relayPingInterval = 10 * time.Minute
+	relayPongTimeout  = 30 * time.Second
 	// How long a claimed iOS identity stays provisional, waiting for the peer to
 	// prove it holds the matching private key by completing the encrypted
 	// handshake. Short: a real phone completes it in well under a second.
 	pendingPairTTL = 60 * time.Second
 )
+
+// The Mac host routes helper stdout to debug and stderr to warnings.
+var lifecycleLog = log.New(os.Stdout, "", log.LstdFlags)
 
 // pendingPair is an iOS identity claimed by a pair request but not yet proven.
 // It becomes trusted only when the peer completes the encrypted handshake.
@@ -485,6 +492,9 @@ func (a *Agent) ipcLoop(ctx context.Context) {
 		a.ipcMu.Lock()
 		a.ipcConn = nil
 		a.ipcMu.Unlock()
+		if ctx.Err() != nil {
+			return
+		}
 		log.Printf("ipc disconnected, reconnecting in %v", time.Second)
 		select {
 		case <-time.After(time.Second):
@@ -510,7 +520,7 @@ func (a *Agent) announceIPCConnection() {
 		status = "ready"
 	}
 	a.sendSessionStatus(status)
-	log.Printf("ipc connected: replayed relay and session status %s", status)
+	lifecycleLog.Printf("ipc connected: replayed relay and session status %s", status)
 }
 
 func (a *Agent) readIPC(ctx context.Context, conn *net.UnixConn) {
@@ -535,9 +545,7 @@ func (a *Agent) readIPC(ctx context.Context, conn *net.UnixConn) {
 		}
 		frame, err := readIPCFrame(reader)
 		if err != nil {
-			if ctx.Err() != nil {
-				log.Printf("ipc read: shutting down")
-			} else {
+			if ctx.Err() == nil {
 				log.Printf("ipc read: %v", err)
 			}
 			return
@@ -556,14 +564,28 @@ func (a *Agent) relayLoop(ctx context.Context) {
 		url := a.relayConnectURL()
 		options, err := a.relayDialOptions()
 		var conn *websocket.Conn
+		var response *http.Response
 		if err == nil {
-			conn, _, err = websocket.Dial(ctx, url, options) //nolint:bodyclose // coder/websocket Dial explicitly owns resp.Body
+			conn, response, err = websocket.Dial(ctx, url, options) //nolint:bodyclose // coder/websocket Dial explicitly owns resp.Body
 		} else {
 			a.sendCredentialError(err)
 		}
 		if err != nil {
+			if ctx.Err() != nil {
+				return
+			}
 			a.updateRelayStatus("reconnecting", backoff)
-			log.Printf("relay connect: %v (retry in %v)", err, backoff)
+			status := 0
+			if response != nil {
+				status = response.StatusCode
+			}
+			kind := relayDisconnectKind(err)
+			if options == nil {
+				kind = "configuration"
+			} else if status != 0 {
+				kind = "handshake"
+			}
+			log.Printf("relay connect: kind=%s http_status=%d (retry in %v)", kind, status, backoff)
 			select {
 			case <-time.After(backoff):
 			case <-ctx.Done():
@@ -597,12 +619,15 @@ func (a *Agent) relayLoop(ctx context.Context) {
 			a.sendToRelay(ctx, share)
 		}
 		connectedAt := time.Now()
-		readErr := a.readRelay(ctx, conn)
+		readErr := a.readRelay(ctx, conn, relayPingInterval, relayPongTimeout)
 		a.wsMu.Lock()
 		a.wsConn = nil
 		a.wsMu.Unlock()
-		a.updateRelayStatus("reconnecting", 2*time.Second)
 		a.resetSession()
+		if ctx.Err() != nil {
+			return
+		}
+		a.updateRelayStatus("reconnecting", 2*time.Second)
 		a.dispatchViewerFrames(ctx, a.viewerHub().relayLost())
 		a.sendSessionStatus("disconnected")
 		log.Printf("relay disconnected: kind=%s close_code=%d connected_for=%v; reconnecting in %v", relayDisconnectKind(readErr), websocket.CloseStatus(readErr), time.Since(connectedAt).Round(time.Second), 2*time.Second)
@@ -631,13 +656,51 @@ func relayDisconnectKind(err error) string {
 	if errors.As(err, &networkError) && networkError.Timeout() {
 		return "timeout"
 	}
-	return "transport_error"
+	var dnsError *net.DNSError
+	switch {
+	case errors.As(err, &dnsError):
+		return "dns"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "eof"
+	default:
+		return "transport_error"
+	}
 }
 
-func (a *Agent) readRelay(ctx context.Context, conn *websocket.Conn) error {
+func (a *Agent) readRelay(parent context.Context, conn *websocket.Conn, interval, timeout time.Duration) error {
+	// Ping waits for Read to process the pong. Tie the two to this connection
+	// only, and join the ticker before the next connection can be installed.
+	ctx, cancel := context.WithCancelCause(parent)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				pingCtx, stop := context.WithTimeout(ctx, timeout)
+				err := conn.Ping(pingCtx)
+				stop()
+				if err != nil {
+					cancel(err)
+					return
+				}
+			}
+		}
+	}()
+	defer func() {
+		cancel(nil)
+		<-done
+	}()
 	for {
 		_, data, err := conn.Read(ctx)
 		if err != nil {
+			if cause := context.Cause(ctx); cause != nil {
+				return cause
+			}
 			return err
 		}
 		frame, err := protocol.DecodeFrame(data)
@@ -790,7 +853,7 @@ func (a *Agent) handleRelayFrame(ctx context.Context, frame *protocol.Frame) {
 		a.sessionMu.Lock()
 		a.sessionReady = true
 		a.sessionMu.Unlock()
-		log.Printf("session ready: encrypted epoch confirmed by iOS")
+		lifecycleLog.Printf("session ready: encrypted epoch confirmed by iOS")
 		a.sendToIPC(&protocol.Frame{
 			Version: 1,
 			Type:    protocol.TypeSessionReady,
@@ -1266,7 +1329,7 @@ func (a *Agent) handleHello(ctx context.Context, payload []byte) {
 	if hadCrypto && !sameNonce {
 		a.resetSessionEpochState()
 		a.sendSessionStatus("disconnected")
-		log.Printf("session rekey: accepted fresh iOS HELLO nonce")
+		lifecycleLog.Printf("session rekey: accepted fresh iOS HELLO nonce")
 	}
 
 	var helloErr error

@@ -242,6 +242,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - On iOS, sending an issue locks the submit button immediately. Changing Macs clears the previous approval history. Diagnostics writes and clears now run in order.
 
+- iOS and Mac Remote now defer new Live Activities until the app is active, distinguish background launches from interrupted sessions, accept pending-state telemetry, and measure terminal output transit for compatible phones. The Mac helper checks idle relay connections and separates routine session messages from warnings.
 - iOS: keep the diagnostics log out of device backups, clear old diagnostic exports before each new one, stop pre-filling the pairing secret in the Re-pair sheet, reject pairing codes whose expiry cannot be read, and always stop the camera when the QR scanner closes.
 - iOS: the Live Activity's Approve and Deny buttons are replaced by Review, which opens the approval in the app instead of answering it from a link.
 - iOS: update a stale Live Activity in place instead of adding a duplicate, and end it on Disconnect or when the pairing changes.
