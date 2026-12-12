@@ -9,6 +9,9 @@ const changelog = "CHANGELOG.md";
 const failures = [];
 for (const file of files.filter((file) => file.endsWith(".md"))) {
   const content = read(file);
+  if (/\]\((?:\.{1,2}\/)*(?:(?:docs\/)?repo-audit-2026-06-20(?:-plan)?|spikes\/gpui-tabbar\/SPEC)\.md(?:#.*?)?\)/.test(content)) {
+    failures.push(file + ": use the archived link in docs/README.md");
+  }
   if (/\]\(\/(?:Users|home)\//.test(content)) failures.push(`${file}: absolute filesystem link`);
   if (content.includes("github.com/schiste/Chau7")) failures.push(`${file}: stale GitHub URL`);
   if (/\]\([^)]*docs\/remote-control\//.test(content)) failures.push(`${file}: moved documentation link`);
