@@ -24,6 +24,16 @@ const reserved = new Set([
 const declarations = [];
 for (const [i, path] of files.entries()) {
   if (!path.startsWith(core)) continue;
+  // Reuse the source pass for named lifecycle fields. Independent flags
+  // (visibility, focus, feature settings) are deliberately outside the rule.
+  for (const match of sources[i].matchAll(/\bstruct\s+(\w+)[^;({]*\{([^{}]*)\}/g)) {
+    const flags = match[2].match(/\b(?:(?:is|has)_)?(?:pending|persisted|loading|loaded|running|started|processing|processed|failed|cancelled|completed|finished|stopped|closed|closing|ready|error|success)\s*:\s*(?:bool|AtomicBool)\b/g) ?? [];
+    if (flags.length >= 3 || (match[1] === "BufferEntry" && flags.length >= 2)) {
+      const line = sources[i].slice(0, match.index).split("\n").length;
+      console.error('crates/' + path + ':' + line + ' model lifecycle flags with an enum in ' + match[1]);
+      process.exitCode = 1;
+    }
+  }
   const pattern = /^pub (?:(?:(?:async|const) )?fn|const|struct|enum|trait|type) (\w+)\b/gm;
   for (const match of sources[i].matchAll(pattern)) {
     const name = match[1];
