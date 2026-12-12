@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Manual snippet cleanup reports errors and keeps each file at its original path, even when its ID matches another snippet.
+
 - Startup now keeps legacy snippets when reading or migration fails. A retry preserves newer edits to already migrated files.
 
 - Opening a second preview no longer lets a delayed line jump from the previous file move the selection. Failed previews show the requested filename without a stale image badge.

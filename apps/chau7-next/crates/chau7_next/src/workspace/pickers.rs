@@ -50,12 +50,24 @@ pub(super) fn register_picker_actions(
             this.refilter_picker(cx);
             log::info!("snippets: reloaded");
         }))
-        .on_action(cx.listener(|this, _: &MigrateSnippets, _, cx| {
+        .on_action(cx.listener(|this, _: &MigrateSnippets, window, cx| {
             let root = cx.global::<AppData>().root.clone();
             let settings = Settings::get(cx).productivity.clone();
             let repos = this.snippet_repo_roots(cx);
-            let migrated = snippets::migrate_to_clean_json(&root, &settings, &repos);
-            log::info!("snippets: migrated to clean JSON: {migrated:?}");
+            match snippets::migrate_to_clean_json(&root, &settings, &repos) {
+                Ok(count) => log::info!("snippets: rewrote {count} files"),
+                Err(error) => {
+                    log::error!("snippets: manual migration failed: {error}");
+                    drop(crate::l10n::prompt(
+                        window,
+                        gpui::PromptLevel::Warning,
+                        "Snippet migration stopped",
+                        Some("Some files may already have changed. Check the snippet JSON files and folder permissions before retrying."),
+                        &["OK"],
+                        cx,
+                    ));
+                }
+            }
             this.refilter_picker(cx);
         }));
     extras::register(div, cx)
