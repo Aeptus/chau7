@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
 use chau7_next_core::bug_report::{
-    BugReportError, Draft, StateSnapshot, curl_args, parse_curl_output, prefilled_issue_url,
-    report_file_name, submit_body, success_text, validate_endpoint,
+    BugReportError, Draft, StateSnapshot, curl_args, parse_curl_output, report_file_name,
+    submit_body, success_text, validate_endpoint,
 };
 use chau7_next_core::debug_console::Tone;
 use chau7_next_core::issue_privacy as privacy;
@@ -901,10 +901,4 @@ impl Render for ReportView {
             .when_some(saved, |d, bar| d.child(bar))
             .child(action_bar)
     }
-}
-
-/// The prefilled GitHub issue, used when the dialog cannot open.
-#[allow(dead_code)]
-pub fn fallback_url(snapshot: &StateSnapshot, report: &str) -> String {
-    prefilled_issue_url(&snapshot.issue_title("Chau7"), report)
 }

@@ -51,16 +51,6 @@ pub fn tabs(cx: &App) -> Vec<TabDebugInfo> {
         .unwrap_or_default()
 }
 
-/// Tabs of every window (Health tab).
-#[allow(dead_code)]
-pub fn all_tabs(cx: &App) -> Vec<TabDebugInfo> {
-    AppData::live(cx)
-        .iter()
-        .enumerate()
-        .flat_map(|(index, (_, workspace))| workspace.read(cx).debug_tabs(index, cx))
-        .collect()
-}
-
 /// Version text, as the About page shows it.
 pub fn app_version() -> String {
     let short = system::bundle_string("CFBundleShortVersionString");

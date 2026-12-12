@@ -61,39 +61,6 @@ fn entries_of(items: &[PickerItem]) -> Vec<&SnippetEntry> {
 impl Workspace {
     /// Git root of the focused terminal (what "active repo" follows).
     pub(crate) fn active_git_root(&self, cx: &gpui::App) -> Option<PathBuf> {
-        self.focused_git_root(cx)
-    }
-
-    /// Insert a snippet by id, for automation (`SNP-037`): select `tab`
-    /// first when given. Input variables are not asked for.
-    #[allow(dead_code)]
-    pub(crate) fn insert_snippet_by_id(
-        &mut self,
-        id: &str,
-        tab: Option<crate::tab_bar::TabId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let root = cx.global::<AppData>().root.clone();
-        let settings = Settings::get(cx).productivity.clone();
-        if let Some(tab) = tab {
-            if !self.entries.contains_key(&tab) {
-                return false;
-            }
-            self.select_tab(tab, window, cx);
-        }
-        let git_root = self.focused_git_root(cx);
-        let Some(entry) = snippets::load_entries(&root, &settings, git_root.as_deref())
-            .into_iter()
-            .find(|e| e.snippet.id == id)
-        else {
-            return false;
-        };
-        self.insert_snippet_text(&entry.snippet.body, None, cx);
-        true
-    }
-
-    fn focused_git_root(&self, cx: &gpui::App) -> Option<PathBuf> {
         self.selected_panes()
             .and_then(|p| p.read(cx).focused_session(cx))
             .and_then(|s| s.read(cx).git_root.clone())
@@ -102,7 +69,7 @@ impl Workspace {
     /// The repo whose snippets show now (see `snippets::active_repo`).
     fn snippet_repo(&self, cx: &gpui::App) -> Option<PathBuf> {
         let settings = &Settings::get(cx).productivity;
-        snippets::active_repo(settings, self.focused_git_root(cx).as_deref())
+        snippets::active_repo(settings, self.active_git_root(cx).as_deref())
     }
 
     fn refocus_snippet_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {

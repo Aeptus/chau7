@@ -19,9 +19,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chau7_next_core::env_vars;
 use chau7_next_core::file_tailer::{FileTailer, TailerConfig, TailerHandle};
-use chau7_next_core::history_events::{
-    HistoryEntry, HistorySessionState, parse_entry, sanitize_summary,
-};
+use chau7_next_core::history_events::{HistoryEntry, parse_entry, sanitize_summary};
 use chau7_next_core::history_monitor::{
     HistoryIdleTracker, SessionStatus, SessionStatuses, TrackerOutput,
 };
@@ -75,7 +73,6 @@ enum Msg {
 
 struct HistoryFollower {
     tool: &'static str,
-    path: PathBuf,
     tracker: HistoryIdleTracker,
     _handle: TailerHandle,
 }
@@ -259,7 +256,6 @@ impl HistoryMonitors {
             });
             self.followers.push(HistoryFollower {
                 tool: TOOLS[index],
-                path: path.clone(),
                 tracker: HistoryIdleTracker::new(),
                 _handle: handle,
             });
@@ -602,26 +598,10 @@ pub fn clear_terminal_logs(cx: &mut App) {
     cx.refresh_windows();
 }
 
-/// For the settings window: the paths being followed.
-#[allow(dead_code)]
-pub fn followed_history_paths(cx: &App) -> Vec<(String, PathBuf)> {
-    cx.try_global::<HistoryMonitors>()
-        .map(|m| {
-            m.followers
-                .iter()
-                .map(|f| (f.tool.to_string(), f.path.clone()))
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-#[allow(dead_code)]
-fn _state_names(_: HistorySessionState) {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chau7_next_core::history_events::HistoryEntryActivityKind;
+    use chau7_next_core::history_events::{HistoryEntryActivityKind, HistorySessionState};
 
     #[test]
     fn home_is_expanded() {

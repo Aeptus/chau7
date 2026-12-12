@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Removed unused snippet and diagnostic helpers, stopped duplicating watched history paths, and added a check for disconnected GPUI modules.
+
 - Removed unused internal macOS helpers and added a check for unreferenced core exports. The app keeps the same configuration names and defaults.
 
 - Dragging across a full-screen terminal app reuses unchanged rows and stops taking selection snapshots after an ambiguous redraw.
