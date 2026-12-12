@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Compact snippet rows limit preview text and share the full snippet across actions. Quick Commands retain only titles and IDs.
 
+- Quick session actions rank only the visible five. Snippet sorting normalizes each title once per refresh.
+
 - Historical latency rebuilds now read timing data once per page and skip transcript bodies.
 
 - Copying a filename repeatedly refreshes one “Copied” indicator. Switching files clears it immediately.

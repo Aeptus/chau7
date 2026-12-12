@@ -831,20 +831,29 @@ pub fn menu_status_description(sessions: &[SessionSummary], lang: crate::l10n::L
 }
 
 pub fn prioritized_action_sessions(sessions: &[SessionSummary]) -> Vec<SessionSummary> {
-    let mut sessions = sessions.to_vec();
     let priority = |state| match state {
         SessionState::ApprovalRequired => 0,
         SessionState::WaitingInput => 1,
         SessionState::Running => 2,
         SessionState::Stuck => 3,
     };
-    sessions.sort_by(|a, b| {
-        priority(a.state)
-            .cmp(&priority(b.state))
-            .then_with(|| b.last_activity.total_cmp(&a.last_activity))
-    });
-    sessions.truncate(MAX_LIVE_SESSIONS);
-    sessions
+    // Insert after equal keys to preserve the input order across refreshes.
+    let mut top: Vec<&SessionSummary> = Vec::with_capacity(MAX_LIVE_SESSIONS);
+    for candidate in sessions {
+        let rank = top.partition_point(|other| {
+            priority(other.state)
+                .cmp(&priority(candidate.state))
+                .then_with(|| candidate.last_activity.total_cmp(&other.last_activity))
+                .is_le()
+        });
+        if rank < MAX_LIVE_SESSIONS {
+            if top.len() == MAX_LIVE_SESSIONS {
+                top.pop();
+            }
+            top.insert(rank, candidate);
+        }
+    }
+    top.into_iter().cloned().collect()
 }
 
 fn hero_status(sessions: &[SessionSummary], monitoring: bool, lang: crate::l10n::Lang) -> Hero {
@@ -1101,6 +1110,21 @@ mod tests {
             version: "1.2.3",
             now: Utc::now(),
         }
+    }
+
+    #[test]
+    fn action_cutoff_preserves_ties_and_admits_late_priority_sessions() {
+        let mut sessions: Vec<_> = (0..1000)
+            .map(|n| summary(&n.to_string(), SessionState::Running, 10.0))
+            .collect();
+        sessions.push(summary("new", SessionState::Running, 11.0));
+        sessions.push(summary("waiting", SessionState::WaitingInput, 1.0));
+        sessions.push(summary("approval", SessionState::ApprovalRequired, 0.0));
+        let top = prioritized_action_sessions(&sessions);
+        assert_eq!(
+            top.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+            ["approval", "waiting", "new", "0", "1"]
+        );
     }
 
     #[test]

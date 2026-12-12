@@ -103,3 +103,10 @@ if not budget or int(budget[1]) > 512:
 for path in [manager, app / "workspace/pickers/snippets_ui.rs"]:
     if not re.search(r"preview\(&entry\.snippet\.body\)", path.read_text()):
         sys.exit(f"{path}: bound snippet body previews")
+
+merge = snippet_source.split("pub fn merge_entries(", 1)[1].split("\n}", 1)[0]
+if re.search(r"\.sort(?:_unstable)?_by(?:_key)?\s*\([^;]*?\.to_lowercase\(", merge):
+    sys.exit(f"{store}: normalize snippet sort keys once per entry")
+actions = panel.read_text().split("pub fn prioritized_action_sessions(", 1)[1].split("\n}", 1)[0]
+if re.search(r"sessions\s*\.\s*(?:to_vec|sort\w*)\s*\(", actions) or "MAX_LIVE_SESSIONS" not in actions:
+    sys.exit(f"{panel}: bound session ranking before cloning")
