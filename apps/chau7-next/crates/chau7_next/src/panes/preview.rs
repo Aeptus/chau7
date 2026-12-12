@@ -6,7 +6,6 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
 
 use chau7_next_core::editor::output_highlight::OutputHighlightOptions;
 use chau7_next_core::editor::text as edtext;
@@ -24,12 +23,38 @@ use super::{SidePaneEvent, header, header_button, loading, placeholder};
 use crate::settings::Settings;
 use crate::theme::Chrome;
 
+enum Preview {
+    Empty,
+    Loading(PathBuf),
+    Text(PathBuf),
+    Image(PathBuf),
+    Failed(PathBuf, String),
+}
+
+enum Loaded {
+    Text(String, Option<usize>),
+    Image,
+}
+
+fn read_preview(path: &Path, line: Option<usize>) -> Result<Loaded, String> {
+    if edtext::is_image_path(&path.to_string_lossy()) {
+        // GPUI decodes the path. Don't read the whole image twice.
+        return std::fs::File::open(path)
+            .map(|_| Loaded::Image)
+            .map_err(|err| format!("Failed to load image: {err}"));
+    }
+    let bytes = std::fs::read(path).map_err(|err| format!("Failed to load file: {err}"))?;
+    let text = String::from_utf8(bytes)
+        .map_err(|_| "Failed to load file: the file is not valid UTF-8 text.".to_owned())?;
+    let offset = line
+        .filter(|line| *line > 0)
+        .map(|line| edtext::line_start_offset(&text, line));
+    Ok(Loaded::Text(text, offset))
+}
+
 pub struct PreviewPane {
     state: Entity<EditorState>,
-    path: Option<PathBuf>,
-    is_image: bool,
-    loading: bool,
-    error: Option<String>,
+    preview: Preview,
     /// File type icon of the shown file (`NSWorkspace.icon(for:)`).
     icon: Option<Arc<Image>>,
     palette: Palette,
@@ -76,10 +101,7 @@ impl PreviewPane {
         })];
         Self {
             state,
-            path: None,
-            is_image: false,
-            loading: false,
-            error: None,
+            preview: Preview::Empty,
             icon: None,
             palette,
             options,
@@ -91,11 +113,17 @@ impl PreviewPane {
     }
 
     pub fn path(&self) -> Option<&Path> {
-        self.path.as_deref()
+        match &self.preview {
+            Preview::Empty => None,
+            Preview::Loading(path)
+            | Preview::Text(path)
+            | Preview::Image(path)
+            | Preview::Failed(path, _) => Some(path),
+        }
     }
 
     pub fn file_name(&self) -> String {
-        edtext::preview_file_name(self.path.as_deref().and_then(Path::to_str))
+        edtext::preview_file_name(self.path().and_then(Path::to_str))
     }
 
     pub fn apply_settings(&mut self, cx: &mut Context<Self>) {
@@ -121,53 +149,23 @@ impl PreviewPane {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.load_token += 1;
+        self.load_token = self.load_token.wrapping_add(1);
         let token = self.load_token;
-        self.loading = true;
-        self.error = None;
+        self.preview = Preview::Loading(path.clone());
+        self.icon = None;
         cx.notify();
-        let image = edtext::is_image_path(&path.to_string_lossy());
-        let read_path = path.clone();
         let task = cx.background_spawn(async move {
-            let bytes = std::fs::read(&read_path);
-            let icon = crate::platform::workspace::file_icon_png(&read_path, 14.0);
-            (bytes, icon)
+            let result = read_preview(&path, line);
+            let icon = crate::platform::workspace::file_icon_png(&path, 14.0);
+            (path, result, icon)
         });
         self.load_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let (bytes, icon) = task.await;
+            let (path, result, icon) = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.load_token != token {
                     return;
                 }
-                this.loading = false;
-                match bytes {
-                    Err(err) => {
-                        let what = if image { "image" } else { "file" };
-                        this.error = Some(format!("Failed to load {what}: {err}"));
-                    }
-                    Ok(_) if image => {
-                        this.is_image = true;
-                        this.path = Some(path.clone());
-                        this.set_text(String::new(), window, cx);
-                        log::info!("Loaded image preview: {}", path.display());
-                    }
-                    Ok(bytes) => match String::from_utf8(bytes) {
-                        Ok(text) => {
-                            this.is_image = false;
-                            this.path = Some(path.clone());
-                            this.set_text(text.clone(), window, cx);
-                            if let Some(line) = line.filter(|l| *l > 0) {
-                                this.scroll_to_line(&text, line, cx);
-                            }
-                            log::info!("Loaded file preview: {}", path.display());
-                        }
-                        Err(_) => {
-                            this.error = Some(
-                                "Failed to load file: the file is not valid UTF-8 text.".into(),
-                            );
-                        }
-                    },
-                }
+                this.display(path, result, window, cx);
                 this.icon = icon.map(|png| Arc::new(Image::from_bytes(ImageFormat::Png, png)));
                 cx.emit(SidePaneEvent::Changed);
                 cx.notify();
@@ -175,20 +173,27 @@ impl PreviewPane {
         }));
     }
 
-    fn set_text(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.state.update(cx, |s, cx| s.set_value(text, window, cx));
-    }
-
-    fn scroll_to_line(&mut self, text: &str, line: usize, cx: &mut Context<Self>) {
-        let offset = edtext::line_start_offset(text, line);
-        let state = self.state.clone();
-        cx.spawn(async move |_, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(30))
-                .await;
-            state.update(cx, |s, cx| s.set_selected_range(offset..offset, cx));
-        })
-        .detach();
+    fn display(
+        &mut self,
+        path: PathBuf,
+        result: Result<Loaded, String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (preview, text, offset) = match result {
+            Err(error) => (Preview::Failed(path, error), String::new(), None),
+            Ok(Loaded::Image) => (Preview::Image(path), String::new(), None),
+            Ok(Loaded::Text(text, offset)) => (Preview::Text(path), text, offset),
+        };
+        self.preview = preview;
+        self.state.update(cx, |state, cx| {
+            state.set_value(text, window, cx);
+            // EditorState reveals the selection after layout. A timer here
+            // could move the selection in the next file or after a click.
+            if let Some(offset) = offset {
+                state.set_selected_range(offset..offset, cx);
+            }
+        });
     }
 
     fn render_header(&self, chrome: Chrome, cx: &mut Context<Self>) -> gpui::Div {
@@ -198,7 +203,7 @@ impl PreviewPane {
                     .size(px(12.0))
                     .text_color(chrome.text_muted),
             )
-            .when(self.path.is_some(), |d| match &self.icon {
+            .when(self.path().is_some(), |d| match &self.icon {
                 Some(icon) => d.child(img(icon.clone()).size(px(14.0))),
                 None => d.child(
                     Icon::new(IconName::File)
@@ -213,7 +218,7 @@ impl PreviewPane {
                     .truncate()
                     .child(self.file_name()),
             )
-            .when(self.is_image, |d| {
+            .when(matches!(self.preview, Preview::Image(_)), |d| {
                 d.child(
                     div()
                         .px_1()
@@ -288,7 +293,7 @@ fn image_view(path: PathBuf, chrome: Chrome) -> impl IntoElement {
 
 impl Focusable for PreviewPane {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        if self.path.is_some() && !self.is_image {
+        if matches!(self.preview, Preview::Text(_)) {
             self.state.read(cx).focus_handle(cx)
         } else {
             self.focus_handle.clone()
@@ -300,35 +305,34 @@ impl Render for PreviewPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let chrome = Chrome::get(cx);
         let header = self.render_header(chrome, cx);
-        let body = if self.loading {
-            loading(chrome).into_any_element()
-        } else if let Some(error) = &self.error {
-            placeholder(IconName::TriangleAlert, None, error.clone(), None, chrome)
-                .into_any_element()
-        } else if self.is_image
-            && let Some(path) = self.path.clone()
-        {
-            image_view(path, chrome).into_any_element()
-        } else if self.path.is_none() {
-            placeholder(IconName::File, None, "No file selected", None, chrome).into_any_element()
-        } else {
-            let style = super::editor_style(self.palette, false, cx);
-            let font_size = Settings::get(cx).appearance.zoomed_font_size();
-            let editor = Editor::new(&self.state)
-                .appearance(false)
-                .readonly(true)
-                .h_full()
-                .font_family(super::mono_family(window, cx))
-                .text_size(px(font_size));
-            div()
-                .size_full()
-                .bg(super::text_background(self.palette, cx))
-                .child(super::style_override::with_style(
-                    editor,
-                    &self.state,
-                    style,
-                ))
-                .into_any_element()
+        let body = match &self.preview {
+            Preview::Loading(_) => loading(chrome).into_any_element(),
+            Preview::Failed(_, error) => {
+                placeholder(IconName::TriangleAlert, None, error.clone(), None, chrome)
+                    .into_any_element()
+            }
+            Preview::Image(path) => image_view(path.clone(), chrome).into_any_element(),
+            Preview::Empty => placeholder(IconName::File, None, "No file selected", None, chrome)
+                .into_any_element(),
+            Preview::Text(_) => {
+                let style = super::editor_style(self.palette, false, cx);
+                let font_size = Settings::get(cx).appearance.zoomed_font_size();
+                let editor = Editor::new(&self.state)
+                    .appearance(false)
+                    .readonly(true)
+                    .h_full()
+                    .font_family(super::mono_family(window, cx))
+                    .text_size(px(font_size));
+                div()
+                    .size_full()
+                    .bg(super::text_background(self.palette, cx))
+                    .child(super::style_override::with_style(
+                        editor,
+                        &self.state,
+                        style,
+                    ))
+                    .into_any_element()
+            }
         };
         div()
             .id("preview-pane")
@@ -339,5 +343,45 @@ impl Render for PreviewPane {
             .on_any_mouse_down(cx.listener(|_, _, _, cx| cx.emit(SidePaneEvent::Focused)))
             .child(header)
             .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{AppContext, TestAppContext, WindowOptions};
+
+    #[gpui::test]
+    fn preview_switches_selection_and_error_identity_together(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_kit::init(cx);
+            cx.set_global(Settings::default());
+        });
+        let (handle, pane) = cx.update(|cx| {
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| PreviewPane::new(window, cx))
+            })
+            .unwrap()
+        });
+        cx.update_window(handle, |_, window, cx| {
+            pane.update(cx, |pane, cx| {
+                let text = "café😀\nnext";
+                let offset = edtext::line_start_offset(text, 2);
+                pane.display(
+                    "a.txt".into(),
+                    Ok(Loaded::Text(text.into(), Some(offset))),
+                    window,
+                    cx,
+                );
+                assert_eq!(pane.state.read(cx).selected_range(), offset..offset);
+                pane.display("b.png".into(), Ok(Loaded::Image), window, cx);
+                assert!(matches!(pane.preview, Preview::Image(_)));
+                pane.display("c.txt".into(), Err("missing".into()), window, cx);
+                assert!(matches!(pane.preview, Preview::Failed(_, _)));
+                assert_eq!(pane.file_name(), "c.txt");
+                assert!(pane.state.read(cx).value().is_empty());
+            });
+        })
+        .unwrap();
     }
 }
