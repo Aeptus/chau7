@@ -560,7 +560,7 @@ test("Go audit visits both modules live and fails closed on scanner errors", asy
 
 for (const [id, cwd, checks] of [
   ["relay-typecheck-test-build", "services/chau7-relay", [["run", "typecheck"], ["test"], ["run", "build"]]],
-  ["issues-worker-build", "services/chau7-issues", [["run", "build"]]],
+  ["issues-worker-build", "services/chau7-issues", [["test"], ["run", "build"]]],
 ]) {
   test(`${id} validates a fresh checkout using locked local dependencies`, async () => {
     let installed = false;

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- CI now runs issue worker tests when shared relay code changes and rejects expired or mismatched cached checks.
+
 - Window opacity now shows the same percentage in the stepper and settings summary, including after repeated adjustments.
 
 - Telemetry skips unreadable turn positions and continues latency and cost backfills past malformed runs.

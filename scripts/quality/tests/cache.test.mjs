@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { acceptedAttestation, buildCacheKey, cacheDisabled, writeAttestation } from "../cache.mjs";
+import { acceptedAttestation, buildCacheKey, cacheDisabled, cacheResultPath, pruneOldLogs, readCacheEntry, writeCacheEntry, writeAttestation } from "../cache.mjs";
 
 function makeRepo() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "chau7-quality-cache-"));
@@ -104,4 +104,25 @@ test("attestation acceptance and rejection depend on matching fingerprints", () 
   writeAttestation("order66-full-rebuild-all", ctx, ["expensive-gate"]);
   assert.equal(acceptedAttestation(gate, ctx)?.name, "order66-full-rebuild-all");
   assert.equal(acceptedAttestation(gate, { ...ctx, registryFingerprint: "changed" }), null);
+});
+
+test("cache accepts only current successful results and prunes old owned files", () => {
+  const root = makeRepo();
+  const ctx = context(root);
+  const key = buildCacheKey(gate, ctx);
+  const file = cacheResultPath(key, root);
+  writeCacheEntry(gate, ctx, { status: "passed" }, key);
+  assert.equal(readCacheEntry(gate, ctx).hit, true);
+  const entry = JSON.parse(fs.readFileSync(file, "utf8"));
+  for (const override of [{ schema: "old" }, { key: "wrong" }, { mode: "staged" },
+    { gate: "other" }, { writtenAt: "invalid" }, { writtenAt: new Date(0).toISOString() }]) {
+    fs.writeFileSync(file, JSON.stringify({ ...entry, ...override }));
+    assert.equal(readCacheEntry(gate, ctx).hit, false);
+  }
+  const other = path.join(path.dirname(file), "preserve.json");
+  fs.writeFileSync(other, "{}");
+  for (const target of [file, other]) fs.utimesSync(target, 1, 1);
+  pruneOldLogs(root);
+  assert.equal(fs.existsSync(file), false);
+  assert.equal(fs.existsSync(other), true);
 });

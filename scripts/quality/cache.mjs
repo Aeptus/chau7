@@ -14,6 +14,7 @@ import {
   toolVersion,
 } from "./helpers.mjs";
 
+const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 const CACHE_DISABLE_ENVS = ["AEPTUS_QUALITY_DISABLE_CACHE", "AEPTUS_PREPUSH_DISABLE_CACHE"];
 const RUNNER_INPUTS = [
   "scripts/quality/runner.mjs",
@@ -46,10 +47,6 @@ export function outputLogPath(gateId, timestamp, root = repoRoot()) {
   return path.join(cacheRoot(root), "outputs", `${gateId}-${timestamp}.log`);
 }
 
-export function artifactRoot(root = repoRoot()) {
-  return path.join(cacheRoot(root), "artifacts");
-}
-
 export function attestationsRoot(root = repoRoot()) {
   return path.join(cacheRoot(root), "attestations");
 }
@@ -57,7 +54,6 @@ export function attestationsRoot(root = repoRoot()) {
 export function initCache(root = repoRoot()) {
   ensureDir(path.join(cacheRoot(root), "results"));
   ensureDir(path.join(cacheRoot(root), "outputs"));
-  ensureDir(path.join(cacheRoot(root), "artifacts"));
   ensureDir(attestationsRoot(root));
 }
 
@@ -138,7 +134,10 @@ export function readCacheEntry(gate, context) {
   }
   try {
     const entry = JSON.parse(fs.readFileSync(file, "utf8"));
-    if (entry?.status !== "passed") return { hit: false, key };
+    const age = Date.now() - Date.parse(entry?.writtenAt);
+    if (entry?.status !== "passed" || entry.schema !== CACHE_SCHEMA_VERSION ||
+        entry.gate !== gate.id || entry.mode !== context.mode || entry.key !== key ||
+        !Number.isFinite(age) || age < 0 || age >= RETENTION_MS) return { hit: false, key };
     return { hit: true, key, entry };
   } catch {
     return { hit: false, key };
@@ -149,6 +148,7 @@ export function writeCacheEntry(gate, context, result, key) {
   if (!gate.cacheable || cacheDisabled() || result.status !== "passed") return;
   initCache(context.root);
   const entry = {
+    key,
     schema: CACHE_SCHEMA_VERSION,
     gate: gate.id,
     mode: context.mode,
@@ -181,13 +181,15 @@ export function clearCache(root = repoRoot()) {
 export function pruneOldLogs(root = repoRoot(), now = Date.now()) {
   const logsDir = path.join(root, "logs");
   const outputDir = path.join(cacheRoot(root), "outputs");
-  const cutoff = now - 7 * 24 * 60 * 60 * 1000;
-  for (const dir of [logsDir, outputDir]) {
+  const resultsDir = path.join(cacheRoot(root), "results");
+  const cutoff = now - RETENTION_MS;
+  for (const dir of [logsDir, outputDir, resultsDir]) {
     if (!fs.existsSync(dir)) continue;
     for (const entry of fs.readdirSync(dir)) {
+      if (dir === resultsDir && !/^[a-f0-9]{64}\.json$/.test(entry)) continue;
       const absolute = path.join(dir, entry);
-      const stat = fs.statSync(absolute);
-      if (stat.mtimeMs < cutoff) fs.rmSync(absolute, { force: true });
+      const stat = fs.lstatSync(absolute, { throwIfNoEntry: false });
+      if (stat?.isFile() && stat.mtimeMs <= cutoff) fs.rmSync(absolute, { force: true });
     }
   }
 }
