@@ -125,3 +125,11 @@ if "self.paths.len() >= PATH_LIMIT" not in lookup or "self.paths.remove(" not in
     sys.exit(f"{repository}: bound repository path hints before inserting")
 if repos.count("self.paths.insert(") != 1 or "hit.expires > now" not in repos.split("fn resolve_at(", 1)[1]:
     sys.exit(f"{repository}: route repository hints through expiration and eviction")
+
+telemetry = app / "telemetry.rs"
+repair = telemetry.read_text().split("rebuild_transcript_derived_runs(REPAIR_LIMIT)", 1)[1].split("})),", 1)[0]
+if not all(f"{view}.invalidate_all()" in repair for view in ("hover", "analytics")):
+    sys.exit(f"{telemetry}: invalidate both views after repairing metrics")
+tickets = app / "telemetry/cache.rs"
+if "self.next_generation.fetch_add(" not in tickets.read_text():
+    sys.exit(f"{tickets}: allocate refresh generations across cache clears")

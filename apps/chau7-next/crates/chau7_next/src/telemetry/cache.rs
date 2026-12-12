@@ -2,6 +2,7 @@
 //! SQLite/files run on background workers, coalesced per key, without a timer.
 use std::collections::HashMap;
 use std::hash::Hash;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -72,12 +73,15 @@ pub(super) struct Snapshot<V> {
 }
 pub(super) struct Cache<K, V> {
     entries: Mutex<HashMap<K, Entry<V>>>,
+    // Never reuse a generation when invalidation recreates the same key.
+    next_generation: AtomicU64,
     work: Arc<Activity>,
 }
 impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
     pub(super) fn new() -> Self {
         Self {
             entries: Mutex::new(HashMap::new()),
+            next_generation: AtomicU64::new(1),
             work: Activity::new(MAX_IN_FLIGHT),
         }
     }
@@ -126,7 +130,7 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
             self.work.begin().map(|guard| {
                 entry.refreshing = true;
                 entry.attempted_at = now;
-                entry.generation = entry.generation.wrapping_add(1);
+                entry.generation = self.next_generation.fetch_add(1, Ordering::Relaxed);
                 Ticket {
                     cache: Arc::downgrade(self),
                     key,
@@ -146,6 +150,13 @@ impl<K: Eq + Hash + Clone, V: Clone> Cache<K, V> {
             ticket,
         )
     }
+    pub(super) fn invalidate_all(&self) {
+        self.entries
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clear();
+    }
+
     /// Stop demand admission synchronously; await producer completion off UI.
     pub(super) fn stop(&self) -> Drain {
         self.work.stop()
@@ -223,6 +234,34 @@ impl Drain {
 mod tests {
     use super::*;
     use chau7_next_core::telemetry::{run::TelemetryRun, store::TelemetryStore};
+    #[test]
+    fn invalidation_rejects_late_results_and_cancellation_for_the_same_key() {
+        let cache = Arc::new(Cache::<(), u64>::new());
+        cache.begin(()).1.unwrap().apply(Ok(7));
+        assert_eq!(cache.begin(()).0.value, Some(7));
+        cache.invalidate_all();
+        let (empty, old) = cache.begin(());
+        assert!(empty.value.is_none());
+        cache.invalidate_all();
+        let newer = cache.begin(()).1.unwrap();
+        old.unwrap().apply(Ok(1));
+        let (waiting, duplicate) = cache.begin(());
+        assert!(waiting.pending && waiting.value.is_none() && !waiting.error);
+        assert!(duplicate.is_none());
+        cache.invalidate_all();
+        let fresh = cache.begin(()).1.unwrap();
+        drop(newer);
+        let (waiting, _) = cache.begin(());
+        assert!(waiting.pending && !waiting.error);
+        fresh.apply(Ok(2));
+        cache.stop().finish();
+        let (snapshot, next) = cache.begin(());
+        assert!(next.is_none());
+        assert_eq!(snapshot.value, Some(2));
+        assert!(!snapshot.pending);
+        assert_eq!(cache.diagnostics()["activity"]["in_flight"], 0);
+    }
+
     #[test]
     fn stale_generation_cannot_overwrite_a_newer_observation_or_retain_work() {
         let cache = Arc::new(Cache::<(), u64>::new());

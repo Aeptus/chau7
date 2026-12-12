@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Rebuilding transcript metrics refreshes analytics and tab hover cards. Older reads can no longer restore pre-repair figures.
+
 - Repository path lookups now expire and refresh when a nested repository appears. Eviction preserves unsaved edits.
 
 - The snippet manager refreshes files in the background and keeps selection tied to the saved source and repository.
