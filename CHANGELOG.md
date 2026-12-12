@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Window opacity now shows the same percentage in the stepper and settings summary, including after repeated adjustments.
+
 - Telemetry skips unreadable turn positions and continues latency and cost backfills past malformed runs.
 
 - Oversized editor settings now stay within the visible control ranges. Importing a disabled clipboard history setting without a size preserves the remembered capacity.
