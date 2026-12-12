@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The analytics proxy reports invalid startup options before opening its database. Chau7 stops retrying invalid settings and still restarts the proxy after a crash.
+
 - Tabs and hover cards now load only the logo they need and share identical artwork.
 
 - The token optimizer now initializes regexes with the Rust standard library and only uses temporary-file fixtures in tests.

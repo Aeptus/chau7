@@ -65,6 +65,16 @@ build/
 | `CHAU7_IPC_SOCKET` | Unix socket for IPC notifications | (disabled) |
 | `CHAU7_LOG_LEVEL` | Log level: debug, info, warn, error | `info` |
 | `CHAU7_LOG_PROMPTS` | Log prompt previews: 0 or 1 | `0` |
+| `CHAU7_TLS_PORT` | HTTPS port, distinct from HTTP | HTTP port + 1 |
+| `CHAU7_PARENT_PID` | Expected parent process ID greater than 1 | Current parent |
+| `CHAU7_ENABLE_BASELINE` | Estimate token savings, 0 or 1 | `1` |
+| `CHAU7_IDLE_TIMEOUT` | Positive whole minutes | `30` |
+| `CHAU7_CANDIDATE_GRACE_PERIOD` | Positive whole seconds | `5` |
+
+An empty optional setting uses its default. Both ports must be in 1–65535.
+Set an explicit HTTPS port when using HTTP port 65535. Invalid startup
+settings exit with status 78 before the database opens. Correct the named
+setting before restarting the proxy.
 
 ### Running Standalone
 
