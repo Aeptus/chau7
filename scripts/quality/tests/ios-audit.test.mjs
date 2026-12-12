@@ -5,7 +5,7 @@ import { gates } from "../registry.mjs";
 
 const inputs = readInputs();
 function check(source, overrides = {}) {
-  return audit({ images: [], resources: {}, project: "", sources: { "Chau7RemoteApp/Other.swift": 'let status = "abandoned"', "Chau7RemoteApp/Fixture.swift": source }, ...overrides });
+  return audit({ images: [], resources: {}, project: "", sources: { "Chau7RemoteApp/Other.swift": 'let status = "abandoned"', "Chau7RemoteApp/FixtureView.swift": source }, ...overrides });
 }
 
 test("iOS audit runs before native work in affected and full CI", () => {
@@ -29,4 +29,14 @@ test("reject test dependencies, fixed SDK paths and oversized catalogs", () => {
   assert.match(check("import XCTest").join(), /test module/);
   assert.match(check("", { project: "/SDKs/iPhoneOS18.0.sdk/System/" }).join(), /SDKROOT/);
   assert.match(check("", { resources: { Chau7RemoteWidget: 20481 } }).join(), /catalog exceeds/);
+});
+
+test("UI boundaries reject unchecked decoding, environment reads and direct HTTP", () => {
+  for (const source of ["let x = data as! String", "let x = try! decode()", "JSONSerialization.jsonObject(with: data)"]) {
+    assert.match(check(source).join(), /typed decoding/);
+  }
+  assert.deepEqual(check("if let title = value as? String {}"), []);
+  assert.match(check("ProcessInfo.processInfo.environment").join(), /launch configuration/);
+  assert.match(check("URLSession.shared.data(for: request)").join(), /network access/);
+  assert.match(check('let base = "https://example.test"').join(), /network access/);
 });

@@ -857,6 +857,35 @@ final class DiagnosticsRetentionPolicyTests: XCTestCase {
     }
 }
 
+final class RemoteIssueServiceTests: XCTestCase {
+    private func receipt(_ json: String, status: Int = 200) throws -> Int? {
+        let url = try XCTUnwrap(URL(string: "https://example.test"))
+        let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+        return try RemoteIssueService.receipt(data: Data(json.utf8), response: response)
+    }
+
+    func testWorkerReceipts() throws {
+        XCTAssertEqual(try receipt(#"{"ok":true,"issue_number":42}"#, status: 201), 42)
+        XCTAssertNil(try receipt(#"{"ok":true,"issue_number":0}"#))
+        for value in ["{}", "not JSON", #"{"ok":false,"issue_number":12}"#,
+                      #"{"ok":true,"issue_number":true}"#, #"{"ok":true,"issue_number":-1}"#] {
+            XCTAssertThrowsError(try receipt(value)) {
+                XCTAssertEqual($0 as? IssueReportSubmissionError, .invalidResponse)
+            }
+        }
+        XCTAssertThrowsError(try receipt("{}", status: 429)) {
+            XCTAssertEqual($0 as? IssueReportSubmissionError, .rateLimited)
+        }
+    }
+
+    func testOversizedReportFailsBeforeSending() {
+        XCTAssertNoThrow(try RemoteIssueService.validateSize(String(repeating: "a", count: 65_535)))
+        XCTAssertThrowsError(try RemoteIssueService.validateSize(String(repeating: "📱", count: 32_768))) {
+            XCTAssertEqual($0 as? IssueReportSubmissionError, .tooLong)
+        }
+    }
+}
+
 final class RemoteIssueReportComposerTests: XCTestCase {
     private let context = RemoteIssueReportContext(
         appVersion: "1.2.3 (45)",
@@ -1734,6 +1763,23 @@ final class PairingPayloadValidatorTests: XCTestCase {
         "pairing_code":"123456","expires_at":"\(expiresAt)",\
         "relay_secret":"\(secret)","relay_key_id":"key1"}
         """
+    }
+
+    func testTypedDecodeRejectsIncompletePairingFields() {
+        let valid = payload(expiresAt: "2026-10-23T12:10:00Z")
+        for (original, replacement, hint) in [
+            (#""device_id":"device-1","#, "", "device ID"),
+            (#""device-1""#, "null", "device ID"),
+            (#""123456""#, "123456", "pairing code"),
+            ("AAAA", "  ", "Mac key"),
+            ("wss://relay.example", "wss:///connect", "Relay URL")
+        ] {
+            let code = valid.replacingOccurrences(of: original, with: replacement)
+            guard case let .failure(message) = PairingPayloadValidator.validate(code, now: now) else {
+                return XCTFail("Expected failure for \(hint)")
+            }
+            XCTAssertTrue(message.contains(hint))
+        }
     }
 
     func testFreshPayloadIsAccepted() {

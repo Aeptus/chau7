@@ -28,6 +28,7 @@
 		07C488E2F7DE512EF0FF2E13 /* ApprovalCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03E6A0C2ED2794AA74FE8FE3 /* ApprovalCoordinator.swift */; };
 		1F7EE7F1364B8A481F1996E6 /* RemoteSessionController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D864F8C560873AF51AA1BACA /* RemoteSessionController.swift */; };
 		2545ABCB46112B59A3E4184C /* RemoteModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D77131F2A00100A1B001 /* RemoteModels.swift */; };
+		7B61DD14ED40A3F2B761CA01 /* RemoteIssueService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B61DD14ED40A3F2B761CA00 /* RemoteIssueService.swift */; };
 		3444751E8047E3029A044EF4 /* RemotePairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD2F8E828F4FF717280653F /* RemotePairingStore.swift */; };
 		4A94D77231F2A00100A1B001 /* RemoteModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D77131F2A00100A1B001 /* RemoteModels.swift */; };
 		4A94D77431F2A00100A1B001 /* TerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D77331F2A00100A1B001 /* TerminalView.swift */; };
@@ -50,6 +51,7 @@
 		84B3034F2F3107BB00A7D19E /* PairingSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84B3034A2F3107BB00A7D19E /* PairingSheetView.swift */; };
 		84B303502F3107BB00A7D19E /* Chau7RemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84B303482F3107BB00A7D19E /* Chau7RemoteApp.swift */; };
 		84B303512F3107BB00A7D19E /* RemoteClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84B3034B2F3107BB00A7D19E /* RemoteClient.swift */; };
+		7B61DD14ED40A3F2B761CA02 /* RemoteIssueService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B61DD14ED40A3F2B761CA00 /* RemoteIssueService.swift */; };
 		AB4EBE57EAE8A9F53826866D /* RemotePairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD2F8E828F4FF717280653F /* RemotePairingStore.swift */; };
 		AFB28EFD06FD3AC670A01E92 /* RemoteTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF25AD1B07A6E0D52C51D94E /* RemoteTransport.swift */; };
 		D1A6D1A6D1A6D1A6D1A60002 /* DiagnosticsLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1A6D1A6D1A6D1A6D1A60001 /* DiagnosticsLog.swift */; };
@@ -100,6 +102,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		7B61DD14ED40A3F2B761CA00 /* RemoteIssueService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteIssueService.swift; sourceTree = "<group>"; };
 		F1A4001431F2A00100A1B001 /* WidgetAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = WidgetAssets.xcassets; sourceTree = "<group>"; };
 		C7A196000000000000000001 /* RemoteTerminalCellMetrics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalCellMetrics.swift; sourceTree = "<group>"; };
 		C7A196000000000000000004 /* RemoteTerminalCellMetricsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalCellMetricsTests.swift; sourceTree = "<group>"; };
@@ -230,6 +233,7 @@
 				D0CB472EB9A0B02432B4270F /* BackgroundKeepalive.swift */,
 				EE2493E228956C501D26B32E /* RemoteConnectionStatus.swift */,
 				A39EFFF0102C0B5A1397EA93 /* RemoteNotificationScheduler.swift */,
+				7B61DD14ED40A3F2B761CA00 /* RemoteIssueService.swift */,
 				8BD2F8E828F4FF717280653F /* RemotePairingStore.swift */,
 				BF25AD1B07A6E0D52C51D94E /* RemoteTransport.swift */,
 				D864F8C560873AF51AA1BACA /* RemoteSessionController.swift */,
@@ -467,6 +471,7 @@
 				E570863FEAD1BF0245EC079F /* RemoteSessionController.swift in Sources */,
 				58B00A5CA2C678BDB76285BD /* RemoteConnectionStatus.swift in Sources */,
 				65E060C5E28959F2B6FA70E9 /* ApprovalCoordinator.swift in Sources */,
+				7B61DD14ED40A3F2B761CA01 /* RemoteIssueService.swift in Sources */,
 				3444751E8047E3029A044EF4 /* RemotePairingStore.swift in Sources */,
 				FC59CDC1416B270F8A34386F /* KeychainStore.swift in Sources */,
 				2545ABCB46112B59A3E4184C /* RemoteModels.swift in Sources */,
@@ -504,6 +509,7 @@
 				72AC6A6715100B2F9E7E96D0 /* BackgroundKeepalive.swift in Sources */,
 				58B00A5CA2C678BDB76285BD /* RemoteConnectionStatus.swift in Sources */,
 				D86299BBE48E13196F964AD2 /* RemoteNotificationScheduler.swift in Sources */,
+				7B61DD14ED40A3F2B761CA02 /* RemoteIssueService.swift in Sources */,
 				AB4EBE57EAE8A9F53826866D /* RemotePairingStore.swift in Sources */,
 				001E223890DB19BD80601C0F /* RemoteTransport.swift in Sources */,
 				1F7EE7F1364B8A481F1996E6 /* RemoteSessionController.swift in Sources */,

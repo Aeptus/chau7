@@ -145,24 +145,23 @@ enum PairingPayloadValidator {
         guard !trimmed.isEmpty else {
             return .failure("Scan the pairing code shown on your Mac.")
         }
-        guard let data = trimmed.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        let info: PairingInfo
+        do {
+            info = try JSONDecoder().decode(PairingInfo.self, from: Data(trimmed.utf8))
+        } catch DecodingError.keyNotFound(let key, _) {
+            return missingField(key.stringValue)
+        } catch DecodingError.valueNotFound(_, let context), DecodingError.typeMismatch(_, let context) {
+            if let key = context.codingPath.last { return missingField(key.stringValue) }
+            return .failure("Scan a fresh pairing code from the Remote panel on your Mac.")
+        } catch {
             return .failure("That doesn't look like a Chau7 pairing code. Scan a fresh secure QR from the Remote panel on your Mac.")
         }
 
-        let requiredFields: [(key: String, label: String)] = [
-            ("relay_url", "relay URL"),
-            ("device_id", "device ID"),
-            ("mac_pub", "Mac key"),
-            ("pairing_code", "pairing code"),
-            ("expires_at", "expiry")
-        ]
-        for field in requiredFields where (object[field.key] as? String)?.isEmpty ?? true {
-            return .failure("The pairing code is missing its \(field.label). Generate a fresh code on your Mac.")
-        }
-
-        guard let info = try? JSONDecoder().decode(PairingInfo.self, from: data) else {
-            return .failure("The pairing code couldn't be read. Generate a fresh code on your Mac.")
+        for (value, key) in [
+            (info.relayURL, "relay_url"), (info.deviceID, "device_id"), (info.macPub, "mac_pub"),
+            (info.pairingCode, "pairing_code"), (info.expiresAt, "expires_at")
+        ] where value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return missingField(key)
         }
 
         // Fail closed: an expiry that cannot be read must not pass as valid.
@@ -173,7 +172,8 @@ enum PairingPayloadValidator {
             return .failure("This pairing code has expired. Generate a new one on your Mac.")
         }
 
-        guard URLComponents(string: info.relayURL)?.scheme?.lowercased() == "wss" else {
+        guard let relay = URLComponents(string: info.relayURL), relay.scheme?.lowercased() == "wss",
+              let host = relay.host, !host.isEmpty, relay.url != nil else {
             return .failure("Relay URL must use wss:// (encrypted transport). Generate a fresh code on your Mac.")
         }
 
@@ -181,6 +181,17 @@ enum PairingPayloadValidator {
             return .failure("This pairing needs a provisioned relay credential. Scan a fresh QR code from your Mac.")
         }
         return .success(info)
+    }
+
+    private static func missingField(_ key: String) -> PairingValidationResult {
+        let labels = [
+            "relay_url": "relay URL", "device_id": "device ID", "mac_pub": "Mac key",
+            "pairing_code": "pairing code", "expires_at": "expiry"
+        ]
+        guard let label = labels[key] else {
+            return .failure("The pairing code couldn't be read. Generate a fresh code on your Mac.")
+        }
+        return .failure("The pairing code is missing its \(label). Generate a fresh code on your Mac.")
     }
 
     private static func parseDate(_ value: String) -> Date? {

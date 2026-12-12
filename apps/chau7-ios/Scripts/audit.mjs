@@ -47,6 +47,11 @@ export function audit({ sources, images, resources, project }) {
         const references = /\b(?:fileprivate|private)\b/.test(line) ? local : mentions;
         candidates.push({ at, name: declaration[1], references });
       }
+      if (/\b(?:as!|try!)\s|JSONSerialization\.jsonObject/.test(line)) failures.push(at + " use typed decoding");
+      if (/\bProcessInfo\.processInfo\.environment\b/.test(line)) failures.push(at + " keep environment in launch configuration");
+      if (file.endsWith("View.swift") && /\b(?:URLSession|URLRequest|https?:\/\/)/.test(line)) {
+        failures.push(at + " put network access in a service");
+      }
       if (/^\s*import (?:XCTest|Testing)\b/.test(line)) failures.push(at + " test module in production");
       if (/(?:paste .*pairing|paste or scan)/i.test(line)) failures.push(at + " pairing is QR only");
     }

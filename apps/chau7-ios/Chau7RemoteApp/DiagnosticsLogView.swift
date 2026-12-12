@@ -8,8 +8,6 @@ import Chau7Core
 @MainActor
 @Observable
 final class IssueReportDraft {
-    private nonisolated static let endpoint = "https://issues.chau7.sh"
-
     /// Retained rather than snapshotted: `submit()` must read `pairingInfo` at
     /// submit time, not at view-construction time, because the user can open
     /// this sheet before pairing completes and expect it to work once paired.
@@ -38,7 +36,7 @@ final class IssueReportDraft {
             tabCount: client.tabs.count
         )
         contact = UserDefaults.standard.string(forKey: AppSettings.issueReportContactKey) ?? ""
-        saveContact = UserDefaults.standard.object(forKey: AppSettings.issueReportSaveContactKey) as? Bool ?? false
+        saveContact = UserDefaults.standard.bool(forKey: AppSettings.issueReportSaveContactKey)
     }
 
     var canSubmit: Bool {
@@ -66,7 +64,7 @@ final class IssueReportDraft {
             else {
                 throw IssueReportSubmissionError.authenticationUnavailable
             }
-            submittedIssueNumber = try await Self.post(
+            submittedIssueNumber = try await RemoteIssueService.post(
                 markdownReport,
                 appVersion: context.appVersion,
                 deviceID: pairing.deviceID,
@@ -99,65 +97,6 @@ final class IssueReportDraft {
     private func persistContactPreference() {
         UserDefaults.standard.set(saveContact, forKey: AppSettings.issueReportSaveContactKey)
         UserDefaults.standard.set(saveContact ? contact : "", forKey: AppSettings.issueReportContactKey)
-    }
-
-    private nonisolated static func post(
-        _ report: String,
-        appVersion: String,
-        deviceID: String,
-        token: String
-    ) async throws -> Int? {
-        guard let url = URL(string: endpoint), url.scheme == "https" else {
-            throw IssueReportSubmissionError.invalidEndpoint
-        }
-        let payload = [
-            "title": "iOS issue report from Chau7 Remote \(appVersion)",
-            "body": report,
-        ]
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(deviceID, forHTTPHeaderField: "X-Chau7-Device-ID")
-        request.setValue("ios", forHTTPHeaderField: "X-Chau7-Role")
-        request.httpBody = try JSONEncoder().encode(payload)
-        request.timeoutInterval = 15
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw IssueReportSubmissionError.invalidResponse
-        }
-        guard httpResponse.statusCode == 200 || httpResponse.statusCode == 201 else {
-            if httpResponse.statusCode == 429 {
-                throw IssueReportSubmissionError.rateLimited
-            }
-            throw IssueReportSubmissionError.server(status: httpResponse.statusCode)
-        }
-        let responseBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return responseBody?["issue_number"] as? Int
-    }
-}
-
-private enum IssueReportSubmissionError: LocalizedError {
-    case invalidEndpoint
-    case invalidResponse
-    case rateLimited
-    case authenticationUnavailable
-    case server(status: Int)
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidEndpoint:
-            return "Issue reporting is not configured correctly."
-        case .invalidResponse:
-            return "The issue service returned an invalid response."
-        case .rateLimited:
-            return "Too many reports were submitted recently. Please try again later."
-        case .authenticationUnavailable:
-            return "Issue reporting requires a valid Mac pairing. Export the report and try again after reconnecting."
-        case let .server(status):
-            return "The issue service returned HTTP \(status)."
-        }
     }
 }
 
