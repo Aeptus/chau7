@@ -40,5 +40,6 @@ tokio = { version = "1", features = ["rt", "net", "io-util", "sync", "time", "ma
 windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
+rusqlite = { workspace = true, features = ["trace"] }
 parking_lot.workspace = true
 resvg = "=0.50.0"
