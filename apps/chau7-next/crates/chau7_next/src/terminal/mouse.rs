@@ -40,13 +40,12 @@ pub(super) struct MouseState {
     /// Option was held on mouse down: a click moves the cursor (when
     /// `option_click_cursor` is on), a drag selects a block.
     down_alt: bool,
-    dragged: bool,
     /// Auto-scroll direction (-1 up into history, 1 down) and distance past the edge.
     scroll_dir: i32,
     scroll_distance: f32,
-    /// Last pointer position from the active selection drag. Auto-scroll ticks
-    /// use it to preserve the pointer's column while extending at a row edge.
-    scroll_position: Option<Point<Pixels>>,
+    /// Last handled position, used for stationary edge scrolling and to
+    /// avoid replaying a release already handled by a move.
+    last_position: Option<Point<Pixels>>,
     wheel_scroll: ScrollLineAccumulator,
     auto_scroll: Option<Task<()>>,
     copy_task: Option<Task<()>>,
@@ -110,8 +109,6 @@ impl TerminalView {
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_other_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_right_mouse_down))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::on_other_mouse_up))
             .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::on_other_mouse_up))
             .on_scroll_wheel(cx.listener(Self::on_scroll))
@@ -205,7 +202,6 @@ impl TerminalView {
         }
         self.input.mouse.down = None;
         self.input.mouse.down_alt = false;
-        self.input.mouse.dragged = false;
         self.selecting = false;
         if self.reports_mouse(event.modifiers, cx) {
             self.reporting_button = Some(MouseButtonCode::Left);
@@ -223,8 +219,8 @@ impl TerminalView {
         };
         let state = &mut self.input.mouse;
         state.down = Some(event.position);
+        state.last_position = Some(event.position);
         state.down_alt = event.modifiers.alt;
-        state.dragged = false;
         self.selecting = false;
 
         // Cmd-click (Ctrl-click off macOS) opens hyperlinks, URLs and file
@@ -269,7 +265,7 @@ impl TerminalView {
             }
             _ => session.selection_clear(),
         }
-        self.session.update(cx, |s, cx| s.refresh(cx));
+        self.redraw_selection(cx);
         self.publish_selection(window, cx);
     }
 
@@ -343,6 +339,12 @@ impl TerminalView {
         self.show_context_menu(event.position, window, cx);
     }
 
+    pub(super) fn owns_left_gesture(&self) -> bool {
+        self.input.mouse.down.is_some()
+            || self.selecting
+            || matches!(self.reporting_button, Some(MouseButtonCode::Left))
+    }
+
     pub(super) fn has_active_mouse_gesture(&self) -> bool {
         self.input.mouse.down.is_some() || self.selecting || self.reporting_button.is_some()
     }
@@ -371,7 +373,6 @@ impl TerminalView {
             let down_alt = std::mem::take(&mut self.input.mouse.down_alt);
             let was_selecting = std::mem::take(&mut self.selecting);
             if had_mouse_down || was_selecting || had_reporting_button {
-                self.input.mouse.dragged = false;
                 self.stop_auto_scroll();
                 if was_selecting {
                     self.publish_selection(window, cx);
@@ -426,41 +427,51 @@ impl TerminalView {
         if event.pressed_button != Some(MouseButton::Left) {
             return;
         }
-        let Some(down) = self.input.mouse.down else {
-            if self.selecting {
-                self.extend_selection_to(event.position, cx);
-                self.update_auto_scroll(event.position, cx);
-            }
-            return;
-        };
-        let moved = (event.position.x - down.x).abs() > px(DRAG_THRESHOLD)
-            || (event.position.y - down.y).abs() > px(DRAG_THRESHOLD);
-        if !moved {
-            return;
-        }
-        if !self.input.mouse.dragged {
-            self.input.mouse.dragged = true;
-            if let Some((col, row)) = self.cell_at(down, cx) {
-                // Option-drag selects a rectangular block.
-                let kind = if self.input.mouse.down_alt {
-                    SelectionKind::Block
-                } else {
-                    SelectionKind::Simple
-                };
-                let line = self.grid_line(row, cx);
-                self.session.read(cx).selection_start(col, line, kind);
-                self.selecting = true;
-                self.start_alt_screen_selection(col, row, matches!(kind, SelectionKind::Block), cx);
-            }
-        }
-        if self.selecting {
-            self.extend_selection_to(event.position, cx);
+        if self.drag_to(event.position, cx) {
             self.update_auto_scroll(event.position, cx);
+        } else {
+            self.stop_auto_scroll();
         }
+    }
+
+    /// The threshold distinguishes a click from a drag only once. Returning
+    /// to the anchor during a drag must shrink the selection again.
+    fn drag_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
+        if let Some(down) = self.input.mouse.down {
+            if (position.x - down.x).abs() <= px(DRAG_THRESHOLD)
+                && (position.y - down.y).abs() <= px(DRAG_THRESHOLD)
+            {
+                return false;
+            }
+            let Some((col, row)) = self.cell_at(down, cx) else {
+                return false;
+            };
+            self.input.mouse.down = None;
+            let block = self.input.mouse.down_alt;
+            let kind = if block {
+                SelectionKind::Block
+            } else {
+                SelectionKind::Simple
+            };
+            let line = self.grid_line(row, cx);
+            self.session.read(cx).selection_start(col, line, kind);
+            self.selecting = true;
+            self.start_alt_screen_selection(col, row, block, cx);
+        }
+        self.selecting && self.extend_selection_to(position, cx)
+    }
+
+    /// Selection state changes immediately in the backend. Only capture
+    /// the cells once at prepaint, even if several moves arrive in a burst.
+    fn redraw_selection(&mut self, cx: &mut Context<Self>) {
+        self.session
+            .update(cx, |session, _| session.invalidate_grid());
+        cx.notify();
     }
 
     fn extend_selection_to(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) -> bool {
         if let Some((col, row)) = self.cell_at(position, cx) {
+            self.input.mouse.last_position = Some(position);
             if self.input.mouse.alt_selection.is_some() {
                 let Some(_) = self.observe_alt_screen_at(row as usize, col as usize, cx) else {
                     self.stop_auto_scroll();
@@ -471,7 +482,7 @@ impl TerminalView {
             }
             let line = self.grid_line(row, cx);
             self.session.read(cx).selection_update(col, line);
-            self.session.update(cx, |s, cx| s.refresh(cx));
+            self.redraw_selection(cx);
             true
         } else {
             false
@@ -485,7 +496,6 @@ impl TerminalView {
             return;
         };
         let state = &mut self.input.mouse;
-        state.scroll_position = Some(position);
         let top = bounds.top() + px(EDGE_INSET);
         let bottom = bounds.bottom() - px(EDGE_INSET);
         if position.y < top {
@@ -529,7 +539,7 @@ impl TerminalView {
             self.stop_auto_scroll();
             return false;
         }
-        let Some(position) = self.input.mouse.scroll_position else {
+        let Some(position) = self.input.mouse.last_position else {
             self.stop_auto_scroll();
             return false;
         };
@@ -549,12 +559,16 @@ impl TerminalView {
         }
         let speed = ((self.input.mouse.scroll_distance / 20.0) as i32 + 1).clamp(1, 10);
         // Positive lines scroll up into the history.
+        let previous = session.display_offset();
         session.scroll_lines(-dir * speed);
-        // Extend to the pointer's clamped grid cell, even when the scroll was
-        // a no-op. This keeps the horizontal endpoint where the user dragged.
-        let offset = session.display_offset() as i32;
-        session.selection_update(col, row - offset);
-        self.session.update(cx, |s, cx| s.refresh(cx));
+        // Pointer moves already updated the endpoint. At a scroll limit
+        // the timer has no new cells to select or repaint.
+        let offset = session.display_offset();
+        if previous == offset {
+            return true;
+        }
+        session.selection_update(col, row - offset as i32);
+        self.redraw_selection(cx);
         true
     }
 
@@ -573,41 +587,18 @@ impl TerminalView {
             self.cancel_alternate_screen_selection(cx);
             return false;
         }
-        let screen = self.session.read(cx).visible_styled_screen();
-        let observed = self
-            .input
-            .mouse
-            .alt_selection
-            .as_mut()
-            .is_some_and(|selection| selection.observe(screen));
-        if !observed {
+        let Some(selection) = self.input.mouse.alt_selection.as_mut() else {
+            self.stop_auto_scroll();
+            return false;
+        };
+        if !selection.can_send_wheel()
+            || !selection.observe(self.session.read(cx).visible_styled_screen())
+            || selection.set_endpoint(col as usize, row as usize).is_none()
+        {
             self.stop_auto_scroll();
             return false;
         }
-        let can_send = self
-            .input
-            .mouse
-            .alt_selection
-            .as_ref()
-            .is_some_and(AltScreenSelection::can_send_wheel);
-        let endpoint_set = self
-            .input
-            .mouse
-            .alt_selection
-            .as_mut()
-            .and_then(|selection| selection.set_endpoint(col as usize, row as usize))
-            .is_some();
-        let wheel_target = self
-            .input
-            .mouse
-            .alt_selection
-            .as_ref()
-            .and_then(AltScreenSelection::wheel_target);
-        if !can_send || !endpoint_set {
-            self.stop_auto_scroll();
-            return false;
-        }
-        let Some((wheel_col, wheel_row)) = wheel_target else {
+        let Some((wheel_col, wheel_row)) = selection.wheel_target() else {
             self.stop_auto_scroll();
             return false;
         };
@@ -675,9 +666,10 @@ impl TerminalView {
         column: usize,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
-        let screen = self.session.read(cx).visible_styled_screen();
         let selection = self.input.mouse.alt_selection.as_mut()?;
-        if !selection.observe(screen) {
+        if selection.is_frozen()
+            || !selection.observe(self.session.read(cx).visible_styled_screen())
+        {
             return None;
         }
         selection.set_endpoint(column, row)
@@ -703,7 +695,7 @@ impl TerminalView {
         let session = self.session.read(cx);
         session.selection_start(visible.anchor_column as i32, anchor_line, kind);
         session.selection_update(visible.endpoint_column as i32, endpoint_line);
-        self.session.update(cx, |session, cx| session.refresh(cx));
+        self.redraw_selection(cx);
     }
 
     /// Retained TUI rows remain the copy source after a redraw clears the
@@ -747,13 +739,11 @@ impl TerminalView {
         self.input.mouse.alt_selection = None;
         self.input.mouse.down = None;
         self.input.mouse.down_alt = false;
-        self.input.mouse.dragged = false;
         self.input.mouse.copy_task = None;
         self.selecting = false;
         self.stop_auto_scroll();
         self.session.read(cx).selection_clear();
-        self.session.update(cx, |session, cx| session.refresh(cx));
-        cx.notify();
+        self.redraw_selection(cx);
     }
 
     pub(super) fn clear_accumulated_selection(&mut self) {
@@ -764,7 +754,6 @@ impl TerminalView {
         let state = &mut self.input.mouse;
         state.scroll_dir = 0;
         state.scroll_distance = 0.0;
-        state.scroll_position = None;
         state.auto_scroll = None;
     }
 
@@ -778,7 +767,6 @@ impl TerminalView {
         let down_alt = std::mem::take(&mut self.input.mouse.down_alt);
         let was_selecting = std::mem::take(&mut self.selecting);
         self.input.mouse.down = None;
-        self.input.mouse.dragged = false;
         self.stop_auto_scroll();
         if was_selecting {
             self.publish_selection(window, cx);
@@ -786,10 +774,20 @@ impl TerminalView {
         }
     }
 
-    fn on_mouse_up(&mut self, event: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn on_mouse_up(
+        &mut self,
+        event: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Under load the release may be the only event at the final cell,
+        // or the only event after the press. Resolve it before copying.
+        if self.reporting_button.is_none() && self.input.mouse.last_position != Some(event.position)
+        {
+            self.drag_to(event.position, cx);
+        }
         let down = self.input.mouse.down.take();
         let down_alt = std::mem::take(&mut self.input.mouse.down_alt);
-        let dragged = std::mem::take(&mut self.input.mouse.dragged);
         let was_selecting = std::mem::take(&mut self.selecting);
         self.stop_auto_scroll();
         self.publish_selection(window, cx);
@@ -805,7 +803,6 @@ impl TerminalView {
         }
         let inside = self.bounds.is_some_and(|b| b.contains(&event.position));
         if let Some(down) = down
-            && !dragged
             && inside
         {
             let input = &Settings::get(cx).input;
