@@ -147,9 +147,7 @@ fn shell_name(s: &crate::settings::Settings, compact: &impl Fn(&str) -> String) 
 }
 fn ssh_sync(stamp: Option<chrono::NaiveDateTime>) -> String {
     stamp
-        .map(|date| {
-            chau7_next_core::l10n::formatters::date_time(chau7_next_core::l10n::current(), date)
-        })
+        .map(crate::l10n::local_date_time)
         .unwrap_or_else(|| l("status.never", "Never"))
 }
 fn items(section: SettingsSection, ctx: &SectionContext) -> Vec<Card> {

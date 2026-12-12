@@ -468,11 +468,7 @@ impl Workspace {
             .map(|(index, meta)| {
                 let id = meta.id;
                 let opened = panel.open.as_ref().is_some_and(|o| o.meta.id == id);
-                let when = meta
-                    .start_time
-                    .with_timezone(&chrono::Local)
-                    .format("%Y-%m-%d %H:%M")
-                    .to_string();
+                let when = crate::l10n::date_time(meta.start_time);
                 div()
                     .id(("timeline-row", index))
                     .flex()
@@ -500,11 +496,19 @@ impl Workspace {
                                     .text_ellipsis()
                                     .child(meta.title.clone()),
                             )
-                            .child(div().text_xs().text_color(chrome.text_muted).child(format!(
-                                "{when} \u{b7} {} frames \u{b7} {}",
-                                meta.frame_count,
-                                crate::history::format_bytes(meta.total_bytes.max(0) as u64)
-                            ))),
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(chrome.text_muted)
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(format!(
+                                        "{when} \u{b7} {} frames \u{b7} {}",
+                                        meta.frame_count,
+                                        crate::history::format_bytes(meta.total_bytes.max(0) as u64)
+                                    )),
+                            ),
                     )
                     .child(
                         chip(

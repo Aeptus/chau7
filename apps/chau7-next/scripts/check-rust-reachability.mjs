@@ -28,6 +28,11 @@ for (const [i, path] of files.entries()) {
     console.error(path + " apply preview selection with the loaded document");
     process.exitCode = 1;
   }
+  if (path.startsWith("chau7_next/src/") && path !== "chau7_next/src/l10n.rs"
+      && /\.format\s*\(\s*"%Y-%m-%d %H:%M"|formatters::date_time\s*\(/.test(sources[i])) {
+    console.error(path + " use crate::l10n for local date and time labels");
+    process.exitCode = 1;
+  }
   // Reuse the source pass for named lifecycle fields. Independent flags
   // (visibility, focus, feature settings) are deliberately outside the rule.
   for (const match of sources[i].matchAll(/\bstruct\s+(\w+)[^;({]*\{([^{}]*)\}/g)) {

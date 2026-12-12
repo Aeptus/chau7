@@ -453,10 +453,7 @@ fn render(cx: &mut App) -> AnyElement {
             }
             if let Some(reset) = window.resets_at {
                 group = group.child(ui::caption(
-                    format!(
-                        "Resets {}",
-                        reset.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
-                    ),
+                    format!("Resets {}", crate::l10n::date_time(reset)),
                     chrome,
                 ));
             }
@@ -479,11 +476,7 @@ fn render(cx: &mut App) -> AnyElement {
             format!(
                 "Source: {} · Captured {}",
                 provider.snapshot.source,
-                provider
-                    .snapshot
-                    .captured_at
-                    .with_timezone(&chrono::Local)
-                    .format("%Y-%m-%d %H:%M")
+                crate::l10n::date_time(provider.snapshot.captured_at)
             ),
             chrome,
         ));

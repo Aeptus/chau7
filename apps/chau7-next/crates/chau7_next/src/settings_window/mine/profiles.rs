@@ -691,8 +691,7 @@ pub(in super::super) fn ssh_sync(ctx: &SectionContext) -> gpui::Div {
         chrome,
     ));
     if let Some(date) = pane.ssh_last_sync_local() {
-        let formatted =
-            chau7_next_core::l10n::formatters::date_time(chau7_next_core::l10n::current(), date);
+        let formatted = crate::l10n::local_date_time(date);
         section = section.child(hint_owned(
             crate::l10n::lf("ssh.lastSync", "Last sync: %@", &[formatted.into()]),
             chrome,

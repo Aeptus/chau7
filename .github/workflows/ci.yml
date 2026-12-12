@@ -92,6 +92,10 @@ jobs:
           jscpd --format rust --min-tokens 60 --threshold 2 telemetry/store.rs
           jscpd --format rust --min-tokens 60 --threshold 2 .
 
+      - name: Check macOS UI duplication
+        working-directory: apps/chau7-next/crates/chau7_next/src
+        run: jscpd --format rust --min-tokens 60 --threshold 2 .
+
       - name: Verify full-suite audit tooling
         run: |
           cargo deny --version
