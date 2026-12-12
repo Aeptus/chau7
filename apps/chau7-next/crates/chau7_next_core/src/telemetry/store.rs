@@ -49,6 +49,39 @@ mod parking_lot_free {
     }
 }
 
+// Detail and repair callers reconstruct the complete run. Summary queries
+// have narrower projections so their temporary tables never hold metadata.
+const RUN_COLUMNS: &str = "run_id, session_id, tab_id, provider, model, cwd, repo_path,
+    started_at, ended_at, duration_ms, exit_status, total_input_tokens,
+    total_cached_input_tokens, total_cache_creation_input_tokens,
+    total_cache_read_input_tokens, total_output_tokens, total_reasoning_output_tokens,
+    cost_usd, token_usage_source, token_usage_state, cost_source, cost_state, turn_count,
+    tags, metadata, raw_transcript_ref, parent_run_id, error_message";
+
+/// External databases evolve independently. Only caller-supplied literal
+/// column names enter SQL, never names discovered in the external schema.
+pub(crate) fn optional_columns(
+    conn: &Connection,
+    table: &str,
+    names: &[&'static str],
+) -> rusqlite::Result<String> {
+    let mut stmt = conn.prepare("SELECT name FROM pragma_table_info(?1)")?;
+    let available = stmt
+        .query_map([table], |row| row.get::<_, String>(0))?
+        .collect::<rusqlite::Result<std::collections::HashSet<_>>>()?;
+    Ok(names
+        .iter()
+        .map(|&name| {
+            if available.contains(name) {
+                name.to_owned()
+            } else {
+                format!("NULL AS {name}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", "))
+}
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS runs (
     run_id TEXT PRIMARY KEY,
@@ -408,7 +441,7 @@ fn reconcile_proxy_window(conn: &Connection, at: DateTime<Utc>) -> rusqlite::Res
         start: DateTime<Utc>,
         end: DateTime<Utc>,
     ) -> rusqlite::Result<Vec<TelemetryRun>> {
-        let mut stmt=conn.prepare("SELECT * FROM runs WHERE julianday(started_at)<=julianday(?1) AND (ended_at IS NULL OR julianday(ended_at)>=julianday(?2)) LIMIT 501")?;
+        let mut stmt=conn.prepare(&format!("SELECT {RUN_COLUMNS} FROM runs WHERE julianday(started_at)<=julianday(?1) AND (ended_at IS NULL OR julianday(ended_at)>=julianday(?2)) LIMIT 501"))?;
         let rows = stmt.query_map(
             params![
                 iso(&(end + chrono::Duration::seconds(1))),
@@ -957,12 +990,12 @@ impl TelemetryStore {
                 )
                 .optional()?;
             let page = {
-                let mut stmt = tx.prepare(
-                    "SELECT runs.*, started_at || '|' || run_id AS page_key FROM runs
+                let mut stmt = tx.prepare(&format!(
+                    "SELECT {RUN_COLUMNS}, started_at || '|' || run_id AS page_key FROM runs
                      WHERE ended_at IS NOT NULL AND run_id IS NOT NULL
                        AND (?1 IS NULL OR started_at || '|' || run_id > ?1)
-                     ORDER BY started_at, run_id LIMIT ?2",
-                )?;
+                     ORDER BY started_at, run_id LIMIT ?2"
+                ))?;
                 stmt.query_map(params![cursor, limit.clamp(1, 500)], |row| {
                     Ok((row.get::<_, String>("page_key")?, parse_run(row)))
                 })?
@@ -1030,7 +1063,7 @@ impl TelemetryStore {
         after: Option<DateTime<Utc>>,
     ) -> Vec<super::latency::LatencySample> {
         self.with(vec![], |conn| {
-            let mut statement = conn.prepare("SELECT * FROM provider_latency_samples WHERE (?1 IS NULL OR observed_at >= ?1) ORDER BY observed_at, ingest_seq")?;
+            let mut statement = conn.prepare("SELECT sample_id, provider, metric_kind, latency_ms, model, session_id, run_id, round_index, project_path, source_kind, observed_at FROM provider_latency_samples WHERE (?1 IS NULL OR observed_at >= ?1) ORDER BY observed_at, ingest_seq")?;
             let rows = statement.query_map([after.as_ref().map(iso)], |row| {
                 let metric: String = row.get("metric_kind")?;
                 let timestamp: String = row.get("observed_at")?;
@@ -1185,7 +1218,7 @@ impl TelemetryStore {
                 WHERE run_id = ?",
                 params![reason, run_id],
             )?;
-            let run:Option<TelemetryRun>=tx.query_row("SELECT * FROM runs WHERE run_id=?1",[run_id],|row|Ok(parse_run(row))).optional()?.flatten();
+            let run:Option<TelemetryRun>=tx.query_row(&format!("SELECT {RUN_COLUMNS} FROM runs WHERE run_id=?1"),[run_id],|row|Ok(parse_run(row))).optional()?.flatten();
             if let Some(run)=run {insert_evidence(&tx,&super::evidence::UsageEvidence::run_summary(&run))?;tx.execute("DELETE FROM proxy_run_baselines WHERE run_id=?1",[run_id])?;}
             tx.commit()
         })
@@ -1226,9 +1259,11 @@ impl TelemetryStore {
                 params![session_id, run_id],
             )?;
             let run: Option<TelemetryRun> = tx
-                .query_row("SELECT * FROM runs WHERE run_id=?1", [run_id], |row| {
-                    Ok(parse_run(row))
-                })
+                .query_row(
+                    &format!("SELECT {RUN_COLUMNS} FROM runs WHERE run_id=?1"),
+                    [run_id],
+                    |row| Ok(parse_run(row)),
+                )
                 .optional()?
                 .flatten();
             if let Some(run) = run {
@@ -1294,7 +1329,7 @@ impl TelemetryStore {
     pub fn list_remote_client_events(&self, limit: usize) -> Vec<RemoteClientTelemetryEvent> {
         self.with(Vec::new(), |c| {
             let mut stmt =
-                c.prepare("SELECT * FROM remote_client_events ORDER BY timestamp DESC LIMIT ?")?;
+                c.prepare("SELECT event_id, source, app_version, event_type, timestamp, device_id, device_name, session_id, status, tab_id, tab_title, message, metadata FROM remote_client_events ORDER BY timestamp DESC LIMIT ?")?;
             let rows = stmt.query_map([limit], |row| Ok(parse_remote_event(row)))?;
             Ok(rows.filter_map(|r| r.ok().flatten()).collect())
         })
@@ -1304,9 +1339,11 @@ impl TelemetryStore {
 
     pub fn get_run(&self, run_id: &str) -> Option<TelemetryRun> {
         self.with(None, |c| {
-            c.query_row("SELECT * FROM runs WHERE run_id = ?", [run_id], |row| {
-                Ok(parse_run(row))
-            })
+            c.query_row(
+                &format!("SELECT {RUN_COLUMNS} FROM runs WHERE run_id = ?"),
+                [run_id],
+                |row| Ok(parse_run(row)),
+            )
             .optional()
             .map(Option::flatten)
         })
@@ -1341,7 +1378,7 @@ impl TelemetryStore {
             clauses.push("started_at <= ?");
             values.push(iso(v));
         }
-        let mut sql = "SELECT * FROM runs".to_string();
+        let mut sql = format!("SELECT {RUN_COLUMNS} FROM runs");
         if !clauses.is_empty() {
             sql.push_str(" WHERE ");
             sql.push_str(&clauses.join(" AND "));
@@ -1362,7 +1399,7 @@ impl TelemetryStore {
 
     pub fn get_turns(&self, run_id: &str) -> Vec<TelemetryTurn> {
         self.with(Vec::new(), |c| {
-            let mut stmt = c.prepare("SELECT * FROM turns WHERE run_id = ? ORDER BY turn_index")?;
+            let mut stmt = c.prepare("SELECT turn_id, run_id, turn_index, role, content, input_tokens, cached_input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens, reasoning_output_tokens, tool_calls, timestamp, duration_ms FROM turns WHERE run_id = ? ORDER BY turn_index")?;
             let rows = stmt.query_map([run_id], |row| Ok(parse_turn(row)))?;
             Ok(rows.filter_map(|r| r.ok().flatten()).collect())
         })
@@ -1371,7 +1408,7 @@ impl TelemetryStore {
     pub fn get_tool_calls(&self, run_id: &str) -> Vec<TelemetryToolCall> {
         self.with(Vec::new(), |c| {
             let mut stmt =
-                c.prepare("SELECT * FROM tool_calls WHERE run_id = ? ORDER BY call_index")?;
+                c.prepare("SELECT call_id, run_id, turn_id, tool_name, arguments, result, status, duration_ms, call_index FROM tool_calls WHERE run_id = ? ORDER BY call_index")?;
             let mut rows = stmt.query([run_id])?;
             let mut calls = Vec::new();
             while let Some(row) = rows.next()? {
@@ -1449,7 +1486,7 @@ impl TelemetryStore {
         repo_path: &str,
         provider: Option<&str>,
     ) -> Option<TelemetryRun> {
-        let mut sql = "SELECT * FROM runs WHERE repo_path = ?".to_string();
+        let mut sql = format!("SELECT {RUN_COLUMNS} FROM runs WHERE repo_path = ?");
         let mut values = vec![repo_path.to_string()];
         if let Some(p) = provider {
             sql.push_str(" AND provider = ?");
@@ -1469,7 +1506,7 @@ impl TelemetryStore {
     /// last activity, most recent first (`listSessions`).
     pub fn list_sessions(&self, repo_path: Option<&str>) -> Vec<Map<String, Value>> {
         let mut sql = "WITH filtered_runs AS (
-                SELECT * FROM runs WHERE session_id IS NOT NULL"
+                SELECT session_id, started_at, created_at, provider, repo_path FROM runs WHERE session_id IS NOT NULL"
             .to_string();
         let mut values = Vec::new();
         if let Some(rp) = repo_path {
@@ -1528,8 +1565,10 @@ impl TelemetryStore {
     /// Token use per tab, most tokens first (`tokenUsagePerTab`).
     pub fn token_usage_per_tab(&self, after: Option<DateTime<Utc>>) -> Vec<TabTokenConsumption> {
         let mut sql = "WITH filtered_runs AS (
-                SELECT * FROM runs
-                WHERE tab_id IS NOT NULL
+                SELECT tab_id, run_id, started_at, created_at, provider, repo_path, cwd,
+                       cost_state, cost_usd, total_input_tokens, total_cached_input_tokens,
+                       total_output_tokens, total_reasoning_output_tokens
+                FROM runs WHERE tab_id IS NOT NULL
                   AND COALESCE(token_usage_state, 'missing') != 'invalid'"
             .to_string();
         if after.is_some() {
@@ -1857,6 +1896,25 @@ mod tests {
         run.repo_path = repo.map(str::to_string);
         run.tab_id = tab.map(str::to_string);
         run
+    }
+
+    #[test]
+    fn legacy_projection_omits_unrequested_payload_and_preserves_nulls() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE threads(id TEXT, tokens_used INTEGER, payload BLOB);
+            INSERT INTO threads VALUES ('one', 42, zeroblob(1048576));",
+        )
+        .unwrap();
+        let columns = optional_columns(&conn, "threads", &["tokens_used", "rollout_path"]).unwrap();
+        let mut stmt = conn
+            .prepare(&format!("SELECT {columns} FROM threads"))
+            .unwrap();
+        assert_eq!(stmt.column_names(), ["tokens_used", "rollout_path"]);
+        let values: (i64, Option<String>) = stmt
+            .query_row([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap();
+        assert_eq!(values, (42, None));
     }
 
     #[test]

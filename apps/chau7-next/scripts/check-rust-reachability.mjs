@@ -51,6 +51,11 @@ for (const [i, path] of files.entries()) {
     }
   }
   if (!path.startsWith(core)) continue;
+  for (const match of sources[i].matchAll(/\bselect\s+(?:distinct\s+)?(?:\w+\s*\.\s*)?\*\s*(?=,|from\b)/gi)) {
+    const line = sources[i].slice(0, match.index).split("\n").length;
+    console.error('crates/' + path + ':' + line + ' name SQL result columns explicitly');
+    process.exitCode = 1;
+  }
   const pattern = /^pub (?:(?:(?:async|const) )?fn|const|struct|enum|trait|type) (\w+)\b/gm;
   for (const match of sources[i].matchAll(pattern)) {
     const name = match[1];

@@ -16,6 +16,13 @@ try {
   writeFileSync(join(app, "main.rs"), "// mod panel;\n");
   const run = () => spawnSync(process.execPath, [script], { encoding: "utf8" });
   writeFileSync(join(core, "lib.rs"), "// stray_export\npub fn stray_export() {}\n");
+  writeFileSync(join(core, "query.rs"), 'const SQL: &str = "SeLeCt runs.*, count(*) FROM runs";');
+  const sqlStart = performance.now();
+  const wildcard = run();
+  assert.equal(wildcard.status, 1, wildcard.stderr);
+  assert.match(wildcard.stderr, /query\.rs:1 name SQL result columns/);
+  process.stdout.write("Rejected wildcard projection in " + (performance.now() - sqlStart).toFixed(1) + " ms\n");
+  writeFileSync(join(core, "query.rs"), 'const SQL: &str = "SELECT count(*) FROM runs";');
   const started = performance.now();
   const bad = run();
   const ms = performance.now() - started;
