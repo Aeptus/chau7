@@ -10,26 +10,17 @@
 //!
 //! These spawn the built binary; Cargo provides its path via CARGO_BIN_EXE_*.
 
-use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
 use std::process::Command;
 
 fn optim() -> &'static str {
     env!("CARGO_BIN_EXE_chau7-optim")
 }
 
-/// Writes `contents` to a uniquely named temp file and returns its path.
-/// Avoids a tempfile dev-dependency; caller need not clean up (temp dir).
-fn temp_file(tag: &str, contents: &str) -> PathBuf {
-    let path = std::env::temp_dir().join(format!(
-        "chau7_optim_exit_contract_{}_{}.txt",
-        tag,
-        std::process::id()
-    ));
-    let mut f = fs::File::create(&path).expect("create temp file");
-    f.write_all(contents.as_bytes()).expect("write temp file");
-    path
+fn temp_file(contents: &str) -> tempfile::TempPath {
+    let mut file = tempfile::Builder::new().suffix(".txt").tempfile().unwrap();
+    file.write_all(contents.as_bytes()).unwrap();
+    file.into_temp_path()
 }
 
 fn run(args: &[&str]) -> Option<i32> {
@@ -55,7 +46,7 @@ fn internal_error_falls_through_with_exit_3() {
 
 #[test]
 fn successful_optimization_exits_zero() {
-    let file = temp_file("ok", "hello\nworld\n");
+    let file = temp_file("hello\nworld\n");
     let code = run(&["read", file.to_str().unwrap()]);
     assert_eq!(code, Some(0), "a clean read must report success (0)");
 }
@@ -75,7 +66,7 @@ fn passthrough_python_invocation_skips_with_exit_3() {
 fn deliberate_grep_no_match_code_is_preserved() {
     // grep no-match is a *deliberate* exit 1 after real output — it must NOT be
     // remapped to the fall-through code, or the wrapper would double-run grep.
-    let file = temp_file("grep", "alpha\nbeta\n");
+    let file = temp_file("alpha\nbeta\n");
     let code = run(&["grep", "zzz_no_such_token", file.to_str().unwrap()]);
     assert_eq!(
         code,
