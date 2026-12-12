@@ -5,7 +5,7 @@ Swift tests: none
 Wave: 5 (see README.md)
 Depends on: Logging, Overlay, Terminal, Settings, Telemetry, Proxy, Analytics, Repository, Notifications, Performance (FeatureProfiler), SplitPanes (diff viewer, file preview)
 
-The Debug Console is a separate window with nine tabs that shows live app state, AI events, input/output lag spikes, per-feature timings, the log file with filters, bug report and snapshot actions, usage analytics and a health dashboard. The module also holds the last-command badge model shown on tabs and the Changed Files panel listing files an AI command touched.
+The Debug Console is a separate window with eight built-in tabs and additional registered panels. It shows live app state, AI events, input/output lag spikes, per-feature timings, the log file with filters, bug report and snapshot actions, usage analytics and a health dashboard. The module also holds the last-command badge model shown on tabs and the Changed Files panel listing files an AI command touched.
 
 ## Features
 
