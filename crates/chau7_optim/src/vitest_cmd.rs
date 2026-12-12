@@ -120,9 +120,6 @@ fn extract_failures_from_json(json: &VitestJsonOutput) -> Vec<TestFailure> {
 
 /// Tier 2: Extract test statistics using regex (degraded mode)
 fn extract_stats_regex(output: &str) -> Option<TestResult> {
-    static TEST_FILES_RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"Test Files\s+(?:(\d+)\s+failed\s+\|\s+)?(\d+)\s+passed").unwrap()
-    });
     static TESTS_RE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"Tests\s+(?:(\d+)\s+failed\s+\|\s+)?(\d+)\s+passed").unwrap());
     static DURATION_RE: LazyLock<Regex> =
