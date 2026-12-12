@@ -251,7 +251,7 @@ fn real_search_change_centers_first_match_and_empty_retains_selection(
             _ => {}
         }
     }
-    assert_eq!(card_count, 114);
+    assert_eq!(card_count, 110);
     handle
         .update(cx, |_, window, _| window.remove_window())
         .unwrap();

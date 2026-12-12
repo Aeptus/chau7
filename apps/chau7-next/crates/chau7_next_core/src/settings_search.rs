@@ -1515,7 +1515,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn current_28_sections_in_6_groups_and_100_entries() {
+    fn grouped_sections_and_search_catalog_match_the_sidebar() {
         assert_eq!(SettingsSection::ALL.len(), 27);
         assert_eq!(SettingsGroup::ALL.len(), 6);
         let grouped: usize = SettingsGroup::ALL.iter().map(|g| g.sections().len()).sum();
