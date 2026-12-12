@@ -171,6 +171,7 @@ mod tests {
                 &[
                     "let initializing =",
                     "pub fn hover_summary",
+                    "rebuild: Some(",
                     "fn analytics_data",
                 ][..],
             ),

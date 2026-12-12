@@ -881,27 +881,40 @@ pub fn connect(cx: &mut App) {
         crate::debug::AnalyticsSource {
             data: std::rc::Rc::new(analytics_data),
             rebuild: Some(std::rc::Rc::new(move |cx: &mut App| {
-                let Some(active) = cx
-                    .try_global::<ReadSnapshots>()
-                    .and_then(|s| s.repairs.begin())
-                else {
+                let Some(snapshots) = cx.try_global::<ReadSnapshots>() else {
+                    return;
+                };
+                let Some(active) = snapshots.repairs.begin() else {
                     log::warn!("Telemetry repair busy or stopped; request was not accepted");
                     return;
                 };
                 let recorder = rebuild_recorder.clone();
-                cx.background_executor()
-                    .spawn(async move {
-                        let _active=active;
-                        let report = recorder.rebuild_transcript_derived_runs(REPAIR_LIMIT);
-                        log::info!(
-                            "Telemetry repair: inspected={} rebuilt={} invalidated={} skipped={} failed={}",
-                            report.inspected_runs,
-                            report.rebuilt_runs,
-                            report.invalidated_runs,
-                            report.skipped_runs,report.failed_runs
-                        );
-                    })
-                    .detach();
+                let analytics = snapshots.analytics.clone();
+                let hover = snapshots.hover.clone();
+                let observed = admission::background_observation(cx, async move {
+                    let _active = active;
+                    let report = recorder.rebuild_transcript_derived_runs(REPAIR_LIMIT);
+                    let changed = report.rebuilt_runs > 0 || report.invalidated_runs > 0;
+                    if changed {
+                        analytics.invalidate_all();
+                        hover.invalidate_all();
+                    }
+                    log::info!(
+                        "Telemetry repair: inspected={} rebuilt={} invalidated={} skipped={} failed={}",
+                        report.inspected_runs,
+                        report.rebuilt_runs,
+                        report.invalidated_runs,
+                        report.skipped_runs,
+                        report.failed_runs
+                    );
+                    changed
+                });
+                cx.spawn(async move |cx| {
+                    if let Ok(true) = observed.await {
+                        cx.update(|cx| cx.refresh_windows());
+                    }
+                })
+                .detach();
             })),
         },
     );
