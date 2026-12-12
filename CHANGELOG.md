@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Startup now keeps legacy snippets when reading or migration fails. A retry preserves newer edits to already migrated files.
+
 - Opening a second preview no longer lets a delayed line jump from the previous file move the selection. Failed previews show the requested filename without a stale image badge.
 
 - Restore writes now release invalidated history slots while protecting newer terminal captures and pending deletions from late acknowledgements.
