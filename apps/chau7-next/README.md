@@ -67,16 +67,13 @@ The default keeps `opt-level=3`, turns LTO off, uses 64 codegen units and
 incremental compilation for repeat local builds. The higher codegen-unit count
 favors build parallelism and can trade away some runtime optimization; no timing
 or runtime-performance claim is made without measurements. CI's explicit
-`CARGO_INCREMENTAL=0` remains in force. Fast mode shares this worktree's
-`target` directory across both Rust workspaces by default; diagnostic mode uses
-`target/diagnostic` so symbol-rich artifacts stay separate. Set
-`HELPER_TARGET_DIR` to give the helpers a separate cache; an explicit
-`CARGO_TARGET_DIR` selects the cache for both workspaces in either mode.
-`CARGO_BUILD_JOBS`
+`CARGO_INCREMENTAL=0` remains in force. Fast mode uses the worktree's `target` directory.
+Diagnostic mode uses `target/diagnostic` for symbol-rich artifacts.
+`CARGO_TARGET_DIR` overrides either default. `CARGO_BUILD_JOBS`
 passes through unchanged if you want to set a worker limit. Run one integrated
 Cargo gate at a time against its frozen source revision; Cargo can parallelize
 compilation within that invocation. For concurrent worktrees, keep each
-writable `CARGO_TARGET_DIR` and `HELPER_TARGET_DIR` private to its worktree.
+writable `CARGO_TARGET_DIR` private to its worktree.
 
 If the fast build fails, request a single symbol-rich release rebuild:
 
@@ -96,7 +93,7 @@ symbol tools. It runs only when explicitly requested. `CARGO_BUILD_VERBOSE=1 BUI
 Cargo commands and captures their output. After a successful package build,
 `target/bundle/Chau7-Next-<target>-<mode>.json` records the source revision,
 working-tree status, compiler versions, compile settings and SHA-256 values for
-the six expected executables. Missing optional local helpers are recorded as
+the five expected executables. Missing optional local helpers are recorded as
 `null`; CI requires and verifies all six. The sidecar is outside the signed
 bundle. Set `BUILD_METADATA_DIR` to put it elsewhere.
 

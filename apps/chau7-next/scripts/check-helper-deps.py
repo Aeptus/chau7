@@ -48,6 +48,19 @@ def check_controls(root):
             sys.exit(f"{path}: reuse the shared switch track")
 
 
+def check_bundle_tools(root):
+    release = root.parents[1] / "scripts/release"
+    for path in (
+        root / "scripts/bundle-macos.sh",
+        root / "scripts/update-macos-production.command",
+        root / "scripts/upgrade-macos-production.command",
+        release / "sign-rust-production.sh",
+        release / "refresh-rust-manifest.py",
+    ):
+        if re.search(r"\bchau7[-_]md\b|HELPER_TARGET_DIR", path.read_text()):
+            sys.exit(f"{path}: keep the standalone Markdown CLI out of the app bundle")
+
+
 def check_retired_optimizer(root):
     shared = root.parents[1] / "crates"
     ui = root / "crates/chau7_next/src"
@@ -88,3 +101,4 @@ if __name__ == "__main__":
     check_layers(root)
     check_controls(root)
     check_retired_optimizer(root)
+    check_bundle_tools(root)

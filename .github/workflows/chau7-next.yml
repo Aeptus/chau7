@@ -169,7 +169,6 @@ jobs:
           test -x "target/bundle/Chau7 Next.app/Contents/MacOS/chau7-next-cli"
           test -x "target/bundle/Chau7 Next.app/Contents/MacOS/chau7-remote"
           test -x "target/bundle/Chau7 Next.app/Contents/MacOS/chau7-proxy"
-          test -x "target/bundle/Chau7 Next.app/Contents/MacOS/chau7-md"
           python3 - <<'PY'
           import hashlib
           import json
@@ -183,7 +182,6 @@ jobs:
               "Chau7 Next": "Contents/MacOS/Chau7 Next",
               "chau7-next-mcp-bridge": "Contents/MacOS/chau7-next-mcp-bridge",
               "chau7-next-cli": "Contents/MacOS/chau7-next-cli",
-              "chau7-md": "Contents/MacOS/chau7-md",
               "chau7-remote": "Contents/MacOS/chau7-remote",
               "chau7-proxy": "Contents/MacOS/chau7-proxy",
           }
@@ -201,10 +199,8 @@ jobs:
               "aarch64-apple-darwin", "--bin", "chau7-next",
               "--bin", "chau7-next-mcp-bridge", "--bin", "chau7-next-cli",
           ]
-          assert manifest["cargoCommands"]["sharedHelpers"] == [
-              "cargo", "build", "--locked", "--release", "--target",
-              "aarch64-apple-darwin", "-p", "chau7_md",
-          ]
+          assert set(manifest["cargoCommands"]) == {"app"}
+          assert not (bundle / "Contents/MacOS/chau7-md").exists()
           assert set(manifest["artifacts"]) == set(expected)
           for name, relative_path in expected.items():
               entry = manifest["artifacts"][name]

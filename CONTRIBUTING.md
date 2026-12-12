@@ -39,7 +39,7 @@ workspaces (`apps/chau7-next` and `crates/`) additionally enforce their own
 `rust-toolchain.toml`. Xcode 26.6 must be installed and selected separately
 (`sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer`).
 Rust and Go binaries are generated, ignored artifacts and do not ship in a clean
-clone. `bundle-macos.sh` builds the app, the `chau7-md` renderer and, when Go is installed, the proxy and remote helpers.
+clone. `bundle-macos.sh` builds the app, its CLI and MCP bridge and, when Go is installed, the proxy and remote helpers.
 
 `pnpm setup:check` checks pinned mandatory tools, real author identity and hooks;
 it does not build, install, launch or terminate Chau7. `pnpm hooks:check` detects
