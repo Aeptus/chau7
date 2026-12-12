@@ -8,6 +8,12 @@ crates = Path(__file__).resolve().parents[1] / "crates"
 core = crates / "chau7_next_core/src"
 app = crates / "chau7_next/src"
 rules = [
+    (
+        core / "telemetry/store.rs",
+        r'col\(\s*row\s*,\s*"(?:turn|call)_index"\s*\)\s*\.\s*(?:unwrap_or\w*|or_else|or)\b',
+        "reject missing telemetry indices",
+    ),
+    (core / "telemetry/store.rs", r"\.last\(\)\s*\.unwrap\(", "bind the last record once"),
     (core / "telemetry/store.rs", r"\bas\s+[iu](?:8|16|32|64|size)\b", "use checked SQLite conversions"),
     (core / "telemetry/store.rs", r"unwrap_or\(\s*ToolCallStatus::Success", "preserve unknown tool status"),
     (
