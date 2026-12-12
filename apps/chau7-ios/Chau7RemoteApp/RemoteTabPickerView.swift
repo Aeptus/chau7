@@ -29,11 +29,12 @@ struct RemoteTabPickerView: View, Equatable {
         NavigationStack {
             ScrollViewReader { proxy in
                 ScrollView {
+                    let visibleGroups = groups
                     LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                        if groups.isEmpty {
+                        if visibleGroups.isEmpty {
                             emptyState
                         }
-                        ForEach(groups) { group in
+                        ForEach(visibleGroups) { group in
                             Section {
                                 ForEach(group.rows) { row in
                                     sessionRow(row)
@@ -54,6 +55,7 @@ struct RemoteTabPickerView: View, Equatable {
                     // onAppear precedes the first navigation/scroll layout.
                     // Yield so the selected row has an anchor before scrolling.
                     await Task.yield()
+                    guard !Task.isCancelled else { return }
                     focusSelection(using: proxy)
                 }
                 .onChange(of: snapshot.tabIDs) { _, _ in focusSelection(using: proxy) }

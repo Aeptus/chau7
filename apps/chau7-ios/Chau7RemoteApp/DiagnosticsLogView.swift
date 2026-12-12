@@ -8,8 +8,6 @@ import Chau7Core
 @MainActor
 @Observable
 final class IssueReportDraft {
-    private nonisolated static let endpoint = "https://issues.chau7.sh"
-
     /// Retained rather than snapshotted: `submit()` must read `pairingInfo` at
     /// submit time, not at view-construction time, because the user can open
     /// this sheet before pairing completes and expect it to work once paired.
@@ -22,10 +20,8 @@ final class IssueReportDraft {
     var contact: String
     var saveContact: Bool
     var includeDiagnostics = false
-    var isSubmitting = false
-    var submitError: String?
-    var submittedIssueNumber: Int?
-    var didSubmit = false
+    private(set) var submission = IssueSubmission.editing
+    var exportError: String?
 
     init(client: RemoteClient) {
         self.client = client
@@ -38,11 +34,11 @@ final class IssueReportDraft {
             tabCount: client.tabs.count
         )
         contact = UserDefaults.standard.string(forKey: AppSettings.issueReportContactKey) ?? ""
-        saveContact = UserDefaults.standard.object(forKey: AppSettings.issueReportSaveContactKey) as? Bool ?? false
+        saveContact = UserDefaults.standard.bool(forKey: AppSettings.issueReportSaveContactKey)
     }
 
     var canSubmit: Bool {
-        !userDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSubmitting
+        !userDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && submission.canStart
     }
 
     var markdownReport: String {
@@ -54,32 +50,40 @@ final class IssueReportDraft {
         )
     }
 
-    func submit() async {
+    func beginSubmission() {
         guard canSubmit else { return }
-        isSubmitting = true
-        submitError = nil
-        defer { isSubmitting = false }
+        exportError = nil
+        submission.begin()
+    }
 
+    func cancelSubmission() {
+        submission.cancel()
+    }
+
+    func submit(id: UUID) async {
+        guard !Task.isCancelled, submission.activeID == id else { return }
         do {
             guard let pairing = client.pairingInfo,
                   let token = RelayToken.make(pairing: pairing, role: "ios", scope: "issues")
             else {
                 throw IssueReportSubmissionError.authenticationUnavailable
             }
-            submittedIssueNumber = try await Self.post(
+            let number = try await RemoteIssueService.post(
                 markdownReport,
                 appVersion: context.appVersion,
                 deviceID: pairing.deviceID,
                 token: token
             )
-            didSubmit = true
+            guard !Task.isCancelled, submission.activeID == id else { return }
+            submission.finish(id, result: .success(number))
             persistContactPreference()
             DiagnosticsLog.shared.info(.network, "Issue report submitted", [
-                "issue_number": submittedIssueNumber.map(String.init) ?? "unknown",
+                "issue_number": number.map(String.init) ?? "unknown",
                 "diagnostics_included": includeDiagnostics ? "true" : "false",
             ])
         } catch {
-            submitError = error.localizedDescription
+            guard !Task.isCancelled, submission.activeID == id else { return }
+            submission.finish(id, result: .failure(error))
             DiagnosticsLog.shared.error(.network, "Issue report submission failed", [
                 "error": error.localizedDescription,
             ])
@@ -87,11 +91,12 @@ final class IssueReportDraft {
     }
 
     func exportFile() -> URL? {
+        exportError = nil
         persistContactPreference()
         do {
             return try DiagnosticsExportFile.write(markdownReport, prefix: "chau7-ios-issue", fileExtension: "md")
         } catch {
-            submitError = "Could not prepare the report for sharing: \(error.localizedDescription)"
+            exportError = "Could not prepare the report for sharing: \(error.localizedDescription)"
             return nil
         }
     }
@@ -99,65 +104,6 @@ final class IssueReportDraft {
     private func persistContactPreference() {
         UserDefaults.standard.set(saveContact, forKey: AppSettings.issueReportSaveContactKey)
         UserDefaults.standard.set(saveContact ? contact : "", forKey: AppSettings.issueReportContactKey)
-    }
-
-    private nonisolated static func post(
-        _ report: String,
-        appVersion: String,
-        deviceID: String,
-        token: String
-    ) async throws -> Int? {
-        guard let url = URL(string: endpoint), url.scheme == "https" else {
-            throw IssueReportSubmissionError.invalidEndpoint
-        }
-        let payload = [
-            "title": "iOS issue report from Chau7 Remote \(appVersion)",
-            "body": report,
-        ]
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.setValue(deviceID, forHTTPHeaderField: "X-Chau7-Device-ID")
-        request.setValue("ios", forHTTPHeaderField: "X-Chau7-Role")
-        request.httpBody = try JSONEncoder().encode(payload)
-        request.timeoutInterval = 15
-
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            throw IssueReportSubmissionError.invalidResponse
-        }
-        guard httpResponse.statusCode == 200 || httpResponse.statusCode == 201 else {
-            if httpResponse.statusCode == 429 {
-                throw IssueReportSubmissionError.rateLimited
-            }
-            throw IssueReportSubmissionError.server(status: httpResponse.statusCode)
-        }
-        let responseBody = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        return responseBody?["issue_number"] as? Int
-    }
-}
-
-private enum IssueReportSubmissionError: LocalizedError {
-    case invalidEndpoint
-    case invalidResponse
-    case rateLimited
-    case authenticationUnavailable
-    case server(status: Int)
-
-    var errorDescription: String? {
-        switch self {
-        case .invalidEndpoint:
-            return "Issue reporting is not configured correctly."
-        case .invalidResponse:
-            return "The issue service returned an invalid response."
-        case .rateLimited:
-            return "Too many reports were submitted recently. Please try again later."
-        case .authenticationUnavailable:
-            return "Issue reporting requires a valid Mac pairing. Export the report and try again after reconnecting."
-        case let .server(status):
-            return "The issue service returned HTTP \(status)."
-        }
     }
 }
 
@@ -174,6 +120,7 @@ struct IssueReportView: View {
         Form {
             Section {
                 TextEditor(text: $draft.userDescription)
+                    .disabled(!draft.submission.canStart)
                     .frame(minHeight: 150)
                     .accessibilityLabel("Issue description")
             } header: {
@@ -188,9 +135,11 @@ struct IssueReportView: View {
                     .autocorrectionDisabled()
                 Toggle("Remember contact", isOn: $draft.saveContact)
             }
+            .disabled(!draft.submission.canStart)
 
             Section {
                 Toggle("Include recent diagnostics", isOn: $draft.includeDiagnostics)
+                    .disabled(!draft.submission.canStart)
             } header: {
                 Text("Diagnostics")
             } footer: {
@@ -210,12 +159,12 @@ struct IssueReportView: View {
 
             Section {
                 Button {
-                    Task { await draft.submit() }
+                    draft.beginSubmission()
                 } label: {
                     HStack {
                         Label("Create Issue", systemImage: "paperplane")
                         Spacer()
-                        if draft.isSubmitting {
+                        if draft.submission.activeID != nil {
                             ProgressView()
                         }
                     }
@@ -231,25 +180,35 @@ struct IssueReportView: View {
                 }
             }
 
-            if draft.didSubmit {
+            switch draft.submission {
+            case .editing, .sending:
+                EmptyView()
+            case let .submitted(number):
                 Section {
                     Label(
-                        draft.submittedIssueNumber.map { "Issue #\($0) was created." } ?? "Issue was created.",
+                        number.map { "Issue #\($0) was created." } ?? "Issue was created.",
                         systemImage: "checkmark.circle.fill"
                     )
                     .foregroundStyle(.green)
                 }
-            }
-
-            if let error = draft.submitError {
+            case let .failed(message):
                 Section {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                    Label(message, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
                 } footer: {
                     Text("You can still share the prepared Markdown report.")
                 }
             }
+            if let error = draft.exportError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            }
         }
+        .disabled(draft.submission.activeID != nil)
+        .task(id: draft.submission.activeID) { [id = draft.submission.activeID] in
+            if let id { await draft.submit(id: id) }
+        }
+        .onDisappear { draft.cancelSubmission() }
         .navigationTitle("Report an Issue")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $exportItem) { item in

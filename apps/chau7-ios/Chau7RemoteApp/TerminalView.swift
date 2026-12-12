@@ -113,10 +113,17 @@ struct TerminalView: View {
         } message: {
             Text(pendingProtectedSend?.message ?? "")
         }
+        .task(id: sendCount) {
+            guard justSent else { return }
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            withAnimation { justSent = false }
+        }
         .onChange(of: client.pairingInfo) { oldPairing, newPairing in
             guard oldPairing != newPairing else { return }
             // Drafts and protected confirmations are scoped to the terminal
             // the user was viewing. Never carry them into a newly paired Mac.
+            justSent = false
             drafts = RemoteTerminalDrafts()
             inputSubmission = RemoteInputSubmissionState()
             inputDeliveryWarning = nil
@@ -777,10 +784,6 @@ struct TerminalView: View {
         sendCount += 1
         scrollToBottomToken += 1
         withAnimation { justSent = true }
-        Task {
-            try? await Task.sleep(for: .milliseconds(900))
-            withAnimation { justSent = false }
-        }
     }
 
     private func jumpToLatest() {

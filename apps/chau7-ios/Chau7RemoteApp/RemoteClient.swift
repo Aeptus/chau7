@@ -160,6 +160,8 @@ final class RemoteClient {
                 )
                 // Socket close settles its sends synchronously. Drop old-host
                 // events after that settlement so none can reach the new Mac.
+                approvalHistory.removeAll()
+                approvalsNavigation = nil
                 telemetryBuffer.removeAll()
                 telemetrySendAttempts.removeAll(keepingCapacity: true)
                 deferredDecisions.reset()
@@ -737,6 +739,8 @@ final class RemoteClient {
             promptResponseStates = [:]
             decisionNotice = nil
             notificationDecisionIDs.removeAll()
+            for task in approvalConfirmationTasks.values { task.cancel() }
+            approvalConfirmationTasks.removeAll()
             approvalCoordinator.reset()
             pendingReconciler.reset()
         }
@@ -1677,15 +1681,15 @@ private func handlePairAccept(_ data: Data) {
             terminalRenderer.applyColorScheme(terminalColorScheme)
         }
 
-        let previousVisibleTabIDs = Set(tabs.map(\.tabID))
-        let visibleTabIDs = Set(msg.tabs.map(\.tabID))
         let nextActiveTabID = RemoteTabSelectionPolicy.resolvedActiveTabID(
             currentActiveTabID: activeTabID,
             incoming: msg.tabs
         )
         let replacement = RemoteTabInventory.replacementIfChanged(current: tabs, incoming: msg.tabs)
         let inventoryChanged = replacement != nil
-        let membershipChanged = previousVisibleTabIDs != visibleTabIDs
+        let membershipChanged = replacement.map { next in
+            !tabs.elementsEqual(next, by: { $0.tabID == $1.tabID })
+        } ?? false
         let activeTabChanged = activeTabID != nextActiveTabID
         let wasAwaitingInventory = tabInventoryState != .ready
 
@@ -1718,6 +1722,7 @@ private func handlePairAccept(_ data: Data) {
         }
 
         if membershipChanged {
+            let visibleTabIDs = Set(tabs.map(\.tabID))
             outputStore.retainVisibleTabs(visibleTabIDs)
             terminalRenderer.retainVisibleTabs(visibleTabIDs)
             pendingInteractivePrompts.removeAll { !visibleTabIDs.contains($0.tabID) }
@@ -2151,6 +2156,7 @@ private func handlePairAccept(_ data: Data) {
 
     private func awaitApprovalConfirmation(requestID: String, approved: Bool) {
         updateApprovalResponseState(requestID: requestID) { _ in .confirming(approved) }
+        approvalConfirmationTasks[requestID]?.cancel()
         approvalConfirmationTasks[requestID] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(10))
             guard !Task.isCancelled, let self else { return }

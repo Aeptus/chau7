@@ -15,8 +15,6 @@ struct PairingSheetView: View {
         case error(String)
         case waiting
         case success
-
-        var isSuccess: Bool { self == .success }
     }
 
     var body: some View {
@@ -70,16 +68,18 @@ struct PairingSheetView: View {
             .sheet(isPresented: $isScannerPresented) {
                 scannerSheet
             }
+            .task(id: feedback) {
+                guard feedback == .success else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                guard !Task.isCancelled, feedback == .success else { return }
+                dismiss()
+            }
             .onChange(of: client.pairingAttempt) { _, attempt in
                 // Only an attempt this sheet started is reflected here.
                 guard feedback == .waiting else { return }
                 switch attempt {
                 case .accepted:
                     feedback = .success
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(600))
-                        dismiss()
-                    }
                 case .failed(let message):
                     feedback = .error(message)
                 case .idle, .waitingForMac:
