@@ -140,11 +140,54 @@ impl Sources {
     }
 }
 
+#[derive(Default)]
+struct SidebarRows {
+    indices: Vec<usize>,
+    users: usize,
+    repos: usize,
+}
+
+impl SidebarRows {
+    fn build(entries: &[SnippetEntry], source: Option<SnippetSource>, query: &str) -> Self {
+        let query = query.to_lowercase();
+        let mut rows = Self::default();
+        for (index, entry) in entries.iter().enumerate() {
+            match entry.source {
+                SnippetSource::Global => rows.users += 1,
+                SnippetSource::Repo => rows.repos += 1,
+                SnippetSource::Profile => {}
+            }
+            if source.is_some_and(|filter| filter != entry.source) {
+                continue;
+            }
+            let snippet = &entry.snippet;
+            if query.is_empty()
+                || snippet.title.to_lowercase().contains(&query)
+                || snippet.body.to_lowercase().contains(&query)
+                || snippet
+                    .tags
+                    .iter()
+                    .any(|tag| tag.to_lowercase().contains(&query))
+            {
+                rows.indices.push(index);
+            }
+        }
+        rows
+    }
+
+    fn visible(&self, range: std::ops::Range<usize>) -> impl Iterator<Item = usize> + '_ {
+        let end = range.end.min(self.indices.len());
+        self.indices[range.start.min(end)..end].iter().copied()
+    }
+}
+
 pub struct SnippetsManager {
     /// `None` is "All".
     filter: Option<SnippetSource>,
     search: Entity<InputState>,
     entries: Vec<SnippetEntry>,
+    rows: SidebarRows,
+    scroll: gpui::UniformListScrollHandle,
     repo: Option<PathBuf>,
     selected: Option<Selection>,
     loaded: bool,
@@ -162,9 +205,9 @@ impl SnippetsManager {
         let search = cx.new(|cx| {
             InputState::new(window, cx).placeholder(crate::l10n::tr("Search snippets..."))
         });
-        let subscription = cx.subscribe(&search, |_, _, event: &InputEvent, cx| {
+        let subscription = cx.subscribe(&search, |this, _, event: &InputEvent, cx| {
             if matches!(event, InputEvent::Change) {
-                cx.notify();
+                this.filter_changed(cx);
             }
         });
         // A single sender has one reserved slot. A pending wakeup covers
@@ -197,6 +240,11 @@ impl SnippetsManager {
                     }
                     if !this.loaded || entries != this.entries || sources.repo != this.repo {
                         this.loaded = true;
+                        this.rows = SidebarRows::build(
+                            &entries,
+                            this.filter,
+                            &this.search.read(cx).value(),
+                        );
                         this.entries = entries;
                         this.repo = sources.repo;
                         cx.notify();
@@ -220,6 +268,8 @@ impl SnippetsManager {
             filter: Some(SnippetSource::Global),
             search,
             entries: Vec::new(),
+            rows: SidebarRows::default(),
+            scroll: gpui::UniformListScrollHandle::new(),
             repo: None,
             selected: None,
             panel: Panel::Detail,
@@ -234,21 +284,11 @@ impl SnippetsManager {
         let _ = self.refresh.try_send(());
     }
 
-    fn shown(&self, cx: &App) -> Vec<&SnippetEntry> {
-        let query = self.search.read(cx).value().to_lowercase();
-        self.entries
-            .iter()
-            .filter(|e| self.filter.is_none_or(|f| e.source == f))
-            .filter(|e| {
-                query.is_empty()
-                    || e.snippet.title.to_lowercase().contains(&query)
-                    || e.snippet.body.to_lowercase().contains(&query)
-                    || e.snippet
-                        .tags
-                        .iter()
-                        .any(|t| t.to_lowercase().contains(&query))
-            })
-            .collect()
+    fn filter_changed(&mut self, cx: &mut Context<Self>) {
+        self.rows = SidebarRows::build(&self.entries, self.filter, &self.search.read(cx).value());
+        self.scroll
+            .scroll_to_item_strict(0, gpui::ScrollStrategy::Top);
+        cx.notify();
     }
 
     fn selected_entry(&self) -> Option<&SnippetEntry> {
@@ -711,8 +751,10 @@ impl SnippetsManager {
                     .child(count.to_string()),
             )
             .on_click(cx.listener(move |this, _, _, cx| {
-                this.filter = source;
-                cx.notify();
+                if this.filter != source {
+                    this.filter = source;
+                    this.filter_changed(cx);
+                }
             }))
     }
 
@@ -765,91 +807,92 @@ impl SnippetsManager {
             )
     }
 
-    fn render_sidebar(&self, chrome: Chrome, cx: &mut Context<Self>) -> impl IntoElement {
-        let count =
-            |source: SnippetSource| self.entries.iter().filter(|e| e.source == source).count();
-        let shown = self.shown(cx);
-        let empty_search = self.search.read(cx).value().is_empty();
-        let rows: Vec<AnyElement> = shown
-            .iter()
-            .enumerate()
-            .map(|(index, entry)| {
-                let selected = self.selected.as_ref().is_some_and(|key| key.matches(entry));
-                let key = Selection {
-                    source: entry.source,
-                    id: entry.snippet.id.clone(),
-                    repo: entry.repo_root.clone(),
-                };
+    fn sidebar_row(&self, index: usize, chrome: Chrome, cx: &mut Context<Self>) -> AnyElement {
+        let entry = &self.entries[index];
+        let selected = self.selected.as_ref().is_some_and(|key| key.matches(entry));
+        let key = Selection {
+            source: entry.source,
+            id: entry.snippet.id.clone(),
+            repo: entry.repo_root.clone(),
+        };
+        div()
+            .id(SharedString::from(format!(
+                "mgr-row-{}-{:?}-{}",
+                entry.entry_id(),
+                entry.repo_root,
+                index
+            )))
+            .h(px(50.0))
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_2()
+            .py_1p5()
+            .rounded_md()
+            .when(selected, |d| d.bg(chrome.accent).text_color(gpui::white()))
+            .hover(|d| {
+                if selected {
+                    d
+                } else {
+                    d.bg(chrome.tab_hover_bg)
+                }
+            })
+            .child(
                 div()
-                    .id(("mgr-row", index))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py_1p5()
-                    .rounded_md()
-                    .when(selected, |d| d.bg(chrome.accent).text_color(gpui::white()))
-                    .hover(|d| {
-                        if selected {
-                            d
-                        } else {
-                            d.bg(chrome.tab_hover_bg)
-                        }
+                    .w(px(34.0))
+                    .text_size(px(9.0))
+                    .text_color(if selected {
+                        gpui::white().opacity(0.8)
+                    } else {
+                        chrome.text_muted
                     })
+                    .child(entry.source.display_name().to_uppercase()),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
                     .child(
                         div()
-                            .w(px(34.0))
-                            .text_size(px(9.0))
+                            .text_sm()
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(entry.snippet.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.0))
+                            .font_family("Menlo")
                             .text_color(if selected {
-                                gpui::white().opacity(0.8)
+                                gpui::white().opacity(0.7)
                             } else {
                                 chrome.text_muted
                             })
-                            .child(entry.source.display_name().to_uppercase()),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(gpui::FontWeight::MEDIUM)
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
-                                    .child(entry.snippet.title.clone()),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.0))
-                                    .font_family("Menlo")
-                                    .text_color(if selected {
-                                        gpui::white().opacity(0.7)
-                                    } else {
-                                        chrome.text_muted
-                                    })
-                                    .overflow_hidden()
-                                    .text_ellipsis()
-                                    .whitespace_nowrap()
-                                    .child(super::preview(&entry.snippet.body).replace('\n', " ")),
-                            ),
-                    )
-                    .when(entry.is_overridden, |d| {
-                        d.child(pill("OVERRIDDEN", orange()))
-                    })
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selected = Some(key.clone());
-                        this.panel = Panel::Detail;
-                        this.notice = None;
-                        cx.notify();
-                    }))
-                    .into_any_element()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(super::preview(&entry.snippet.body).replace('\n', " ")),
+                    ),
+            )
+            .when(entry.is_overridden, |d| {
+                d.child(pill("OVERRIDDEN", orange()))
             })
-            .collect();
-        let empty = rows.is_empty();
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.selected = Some(key.clone());
+                this.panel = Panel::Detail;
+                this.notice = None;
+                cx.notify();
+            }))
+            .into_any_element()
+    }
+
+    fn render_sidebar(&self, chrome: Chrome, cx: &mut Context<Self>) -> impl IntoElement {
+        let empty_search = self.search.read(cx).value().is_empty();
+        let empty = self.rows.indices.is_empty();
         div()
             .w(px(280.0))
             .flex()
@@ -874,7 +917,7 @@ impl SnippetsManager {
                         "mgr-f-user",
                         "User",
                         Some(SnippetSource::Global),
-                        count(SnippetSource::Global),
+                        self.rows.users,
                         chrome,
                         cx,
                     ))
@@ -883,7 +926,7 @@ impl SnippetsManager {
                             "mgr-f-repo",
                             "Repo",
                             Some(SnippetSource::Repo),
-                            count(SnippetSource::Repo),
+                            self.rows.repos,
                             chrome,
                             cx,
                         ))
@@ -892,14 +935,26 @@ impl SnippetsManager {
             .child(div().px_3().pb_2().child(Input::new(&self.search)))
             .child(
                 div()
-                    .id("mgr-list")
                     .flex_1()
-                    .overflow_y_scroll()
+                    .min_h_0()
+                    .overflow_hidden()
                     .p_2()
-                    .flex()
-                    .flex_col()
-                    .gap_0p5()
-                    .children(rows)
+                    .when(!empty, |d| {
+                        d.child(
+                            gpui::uniform_list(
+                                "mgr-list",
+                                self.rows.indices.len(),
+                                cx.processor(move |this, range, _, cx| {
+                                    this.rows
+                                        .visible(range)
+                                        .map(|index| this.sidebar_row(index, chrome, cx))
+                                        .collect::<Vec<_>>()
+                                }),
+                            )
+                            .track_scroll(&self.scroll)
+                            .size_full(),
+                        )
+                    })
                     .when(!self.loaded, |d| d.child("Loading snippets…"))
                     .when(empty && self.loaded, |d| {
                         d.child(
@@ -1842,7 +1897,32 @@ fn recent_repos(cx: &App) -> Vec<String> {
 
 #[cfg(test)]
 mod dialog_tests {
-    use super::{FileDialog, Selection, Snippet, SnippetEntry, SnippetSource};
+    use super::{FileDialog, Selection, SidebarRows, Snippet, SnippetEntry, SnippetSource};
+
+    #[test]
+    fn sidebar_visits_only_requested_rows_and_clips_after_refiltering() {
+        let entries: Vec<_> = (0..1000)
+            .map(|i| SnippetEntry {
+                snippet: Snippet::new(
+                    i.to_string(),
+                    "Title",
+                    if i % 2 == 0 { "match" } else { "other" },
+                ),
+                source: SnippetSource::Global,
+                source_path: "file.json".into(),
+                is_overridden: false,
+                repo_root: None,
+                from_legacy_repo_file: false,
+            })
+            .collect();
+        let rows = SidebarRows::build(&entries, None, "MATCH");
+        assert_eq!(rows.users, 1000);
+        assert_eq!(rows.indices.len(), 500);
+        assert_eq!(rows.visible(220..223).collect::<Vec<_>>(), [440, 442, 444]);
+        assert_eq!(rows.visible(498..510).count(), 2);
+        let empty = SidebarRows::build(&entries, Some(SnippetSource::Repo), "");
+        assert_eq!(empty.visible(220..223).count(), 0);
+    }
 
     #[test]
     fn same_id_in_a_different_source_or_repo_is_not_selected() {

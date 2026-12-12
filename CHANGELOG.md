@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Quick session actions rank only the visible five. Snippet sorting normalizes each title once per refresh.
 
+- The snippet manager builds only visible rows and preserves scroll position across background refreshes.
+
 - Historical latency rebuilds now read timing data once per page and skip transcript bodies.
 
 - Copying a filename repeatedly refreshes one “Copied” indicator. Switching files clears it immediately.

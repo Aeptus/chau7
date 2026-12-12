@@ -110,3 +110,10 @@ if re.search(r"\.sort(?:_unstable)?_by(?:_key)?\s*\([^;]*?\.to_lowercase\(", mer
 actions = panel.read_text().split("pub fn prioritized_action_sessions(", 1)[1].split("\n}", 1)[0]
 if re.search(r"sessions\s*\.\s*(?:to_vec|sort\w*)\s*\(", actions) or "MAX_LIVE_SESSIONS" not in actions:
     sys.exit(f"{panel}: bound session ranking before cloning")
+
+sidebar = dialogs.split("fn render_sidebar(", 1)[1].split("\n    }", 1)[0]
+if "gpui::uniform_list(" not in sidebar or re.search(r"\.entries\s*\.iter\(|SidebarRows::build", sidebar):
+    sys.exit(f"{manager}: render only visible snippet rows using precomputed indices")
+row = dialogs.split("fn sidebar_row(", 1)[1].split("\n    }", 1)[0]
+if "entry.entry_id()" not in row:
+    sys.exit(f"{manager}: identify snippet rows by entry, not position alone")
