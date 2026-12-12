@@ -4,18 +4,22 @@ import re
 import sys
 from pathlib import Path
 
-core = Path(__file__).resolve().parents[1] / "crates/chau7_next_core/src"
+crates = Path(__file__).resolve().parents[1] / "crates"
+core = crates / "chau7_next_core/src"
+app = crates / "chau7_next/src"
 rules = [
-    ("telemetry/store.rs", r"\bas\s+[iu](?:8|16|32|64|size)\b", "use checked SQLite conversions"),
-    ("telemetry/store.rs", r"unwrap_or\(\s*ToolCallStatus::Success", "preserve unknown tool status"),
+    (core / "telemetry/store.rs", r"\bas\s+[iu](?:8|16|32|64|size)\b", "use checked SQLite conversions"),
+    (core / "telemetry/store.rs", r"unwrap_or\(\s*ToolCallStatus::Success", "preserve unknown tool status"),
     (
-        "session_recorder.rs",
+        core / "session_recorder.rs",
         r"DateTime::from_timestamp\([^;{}]*?\)\s*\.unwrap_or_default\(",
         "reject invalid timestamps",
     ),
 ]
-for relative, pattern, message in rules:
-    path = core / relative
+for path in [app / "settings/editor.rs", app / "settings_window/editor.rs", core / "editor/config.rs"]:
+    rules.append((path, r"\bas\s+u32\b", "use checked editor size conversions"))
+for path, pattern, message in rules:
+    relative = path.relative_to(crates)
     text = re.sub(r"(?m)^[ \t]*//.*$", "", path.read_text())
     for match in re.finditer(pattern, text):
         line = text.count("\n", 0, match.start()) + 1

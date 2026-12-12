@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Oversized editor settings now stay within the visible control ranges. Importing a disabled clipboard history setting without a size preserves the remembered capacity.
+
 - Recording playback skips invalid timestamps and rejects unsupported versions. Telemetry no longer wraps invalid tab IDs or labels unknown tool statuses as successful.
 
 - Changing Log Prompt Previews now reconfigures the analytics proxy. Settings changes wait for the previous helper off the UI thread and discard stale status updates.
