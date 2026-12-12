@@ -57,10 +57,10 @@ impl SettingsDomain for EditorSettings {
     fn load(&mut self, src: &ConfigSource) {
         let c = &mut self.config;
         if let Some(v) = src.next("editor_font_size").and_then(RawValue::as_int) {
-            c.font_size = v.max(0) as u32;
+            c.set_font_size(v);
         }
         if let Some(v) = src.next("editor_tab_size").and_then(RawValue::as_int) {
-            c.tab_size = v.max(0) as u32;
+            c.set_tab_size(v);
         }
         for (key, _, set) in BOOLS {
             if let Some(v) = src.next(key).and_then(RawValue::as_bool) {
@@ -74,7 +74,6 @@ impl SettingsDomain for EditorSettings {
         {
             c.theme = theme;
         }
-        self.config = self.config.clone().clamped();
     }
 
     fn save(&self, out: &mut ConfigSink) {
@@ -114,6 +113,21 @@ mod tests {
             round_trip(&EditorSettings::default()),
             EditorSettings::default()
         );
+    }
+
+    #[test]
+    fn large_sizes_do_not_wrap_into_valid_editor_dimensions() {
+        for (font, tab, expected) in [
+            (4_294_967_306_i64, 4_294_967_299_i64, (36, 8)),
+            (i64::MAX, i64::MIN, (36, 2)),
+            (-1, 5, (8, 5)),
+        ] {
+            let loaded: EditorSettings = load_text(&format!(
+                "[next]\neditor_font_size = {font}\neditor_tab_size = {tab}\n"
+            ));
+            assert_eq!((loaded.config.font_size, loaded.config.tab_size), expected);
+            assert_eq!(round_trip(&loaded), loaded);
+        }
     }
 
     #[test]

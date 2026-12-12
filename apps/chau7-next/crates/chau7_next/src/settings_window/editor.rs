@@ -3,7 +3,7 @@
 //! Reset Editor to Defaults. Unlike Swift, where nothing reads these values,
 //! the editor pane applies them.
 
-use chau7_next_core::editor::config::{EditorConfig, EditorTheme, FONT_SIZE_RANGE, TAB_SIZE_RANGE};
+use chau7_next_core::editor::config::{EditorConfig, EditorTheme};
 use gpui::{div, prelude::*, px};
 
 use super::SectionContext;
@@ -22,9 +22,7 @@ pub(super) fn section(ctx: &SectionContext) -> gpui::Div {
                 chrome,
                 |s, d| {
                     let c = &mut s.editor.config;
-                    c.font_size = (c.font_size as i64 + d as i64)
-                        .clamp(FONT_SIZE_RANGE.0 as i64, FONT_SIZE_RANGE.1 as i64)
-                        as u32;
+                    c.set_font_size(i64::from(c.font_size) + i64::from(d));
                 },
             ),
             chrome,
@@ -39,15 +37,13 @@ pub(super) fn section(ctx: &SectionContext) -> gpui::Div {
                 chrome,
                 |s, d| {
                     let c = &mut s.editor.config;
-                    c.tab_size = (c.tab_size as i64 + d as i64)
-                        .clamp(TAB_SIZE_RANGE.0 as i64, TAB_SIZE_RANGE.1 as i64)
-                        as u32;
+                    c.set_tab_size(i64::from(c.tab_size) + i64::from(d));
                 },
             ),
             chrome,
         ))
         .child(description(
-            "Number of spaces per indentation level (2, 4, or 8)",
+            "Number of spaces per indentation level (2–8)",
             chrome,
         ))
         .child(row(

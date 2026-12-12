@@ -57,12 +57,19 @@ impl EditorConfig {
         }
     }
 
-    /// Clamp values read from a file to the ranges of the settings controls.
-    pub fn clamped(mut self) -> Self {
-        self.font_size = self.font_size.clamp(FONT_SIZE_RANGE.0, FONT_SIZE_RANGE.1);
-        self.tab_size = self.tab_size.clamp(TAB_SIZE_RANGE.0, TAB_SIZE_RANGE.1);
-        self
+    pub fn set_font_size(&mut self, value: i64) {
+        self.font_size = bounded_size(value, FONT_SIZE_RANGE);
     }
+
+    pub fn set_tab_size(&mut self, value: i64) {
+        self.tab_size = bounded_size(value, TAB_SIZE_RANGE);
+    }
+}
+
+fn bounded_size(value: i64, (min, max): (u32, u32)) -> u32 {
+    u32::try_from(value.max(0))
+        .unwrap_or(u32::MAX)
+        .clamp(min, max)
 }
 
 /// "Editor Theme" (`theme`: default, dark, light, solarized, monokai).
@@ -284,12 +291,9 @@ mod tests {
 
     #[test]
     fn clamps_and_theme_keys() {
-        let c = EditorConfig {
-            font_size: 100,
-            tab_size: 1,
-            ..Default::default()
-        }
-        .clamped();
+        let mut c = EditorConfig::default();
+        c.set_font_size(100);
+        c.set_tab_size(1);
         assert_eq!((c.font_size, c.tab_size), (36, 2));
         for theme in EditorTheme::ALL {
             assert_eq!(EditorTheme::from_key(theme.key()), Some(theme));

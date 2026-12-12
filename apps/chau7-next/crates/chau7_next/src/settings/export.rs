@@ -231,12 +231,6 @@ pub fn export_json(settings: &Settings, home: &str) -> String {
         ),
     );
 
-    let max = settings.productivity.clipboard_history_max;
-    set("isClipboardHistoryEnabled", json!(max > 0));
-    if max > 0 {
-        set("clipboardHistoryMaxItems", json!(max));
-    }
-
     set(
         "isDangerousCommandHighlightEnabled",
         json!(settings.dangerous_commands.scope != HighlightScope::Disabled),
@@ -420,15 +414,6 @@ pub fn import_json(settings: &mut Settings, text: &str, home: &str) -> Result<()
 
     if let Some(v) = bool_of("isCopyOnSelectEnabled") {
         settings.input.copy_on_select = v;
-    }
-
-    match (
-        bool_of("isClipboardHistoryEnabled"),
-        map.get("clipboardHistoryMaxItems").and_then(Value::as_u64),
-    ) {
-        (Some(false), _) => settings.productivity.clipboard_history_max = 0,
-        (Some(true), Some(n)) if n > 0 => settings.productivity.clipboard_history_max = n as usize,
-        _ => {}
     }
 
     if let Some(v) = bool_of("isDangerousCommandHighlightEnabled") {
@@ -656,6 +641,22 @@ mod tests {
         assert_eq!(imported.dangerous_commands.patterns, vec!["rm -rf"]);
         assert!(imported.remote.enabled);
         assert_eq!(imported.remote.relay_url, "wss://relay.test/connect");
+    }
+
+    #[test]
+    fn legacy_clipboard_toggle_preserves_capacity_and_bounds_imports() {
+        let mut settings = Settings::default();
+        settings.productivity.clipboard_history_max = 71;
+        import_json(
+            &mut settings,
+            r#"{"fontFamily":"Menlo","isClipboardHistoryEnabled":false}"#,
+            HOME,
+        )
+        .unwrap();
+        assert_eq!(settings.productivity.clipboard_limit(), 0);
+        assert_eq!(settings.productivity.clipboard_history_max, 71);
+        import_json(&mut settings, r#"{"fontFamily":"Menlo","isClipboardHistoryEnabled":true,"clipboardHistoryMaxItems":18446744073709551615}"#, HOME).unwrap();
+        assert_eq!(settings.productivity.clipboard_limit(), 1000);
     }
 
     #[test]
