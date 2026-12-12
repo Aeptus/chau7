@@ -711,40 +711,58 @@ pub(super) struct TabSessionInfo {
 
 /// AI product logos (`AIAgentLogo`, `Resources/*-logo.png`), by agent name.
 pub(super) fn ai_logo(app_name: &str) -> Option<Arc<Image>> {
-    static LOGOS: OnceLock<HashMap<&'static str, Arc<Image>>> = OnceLock::new();
-    let logos = LOGOS.get_or_init(|| {
-        let png = |bytes: &[u8]| Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()));
-        HashMap::from([
-            (
-                "claude",
-                png(include_bytes!("../../assets/claude-logo.png")),
-            ),
-            (
-                "gemini",
-                png(include_bytes!("../../assets/gemini-logo.png")),
-            ),
-            ("codex", png(include_bytes!("../../assets/codex-logo.png"))),
-            // Official OpenCode Mark, rasterized from its UI logo component.
-            (
-                "opencode",
-                png(include_bytes!("../../assets/opencode-logo.png")),
-            ),
-            (
-                "chatgpt",
-                png(include_bytes!("../../assets/chatgpt-logo.png")),
-            ),
-            (
-                "copilot",
-                png(include_bytes!("../../assets/copilot-logo.png")),
-            ),
-            ("aider", png(include_bytes!("../../assets/aider-logo.png"))),
-            (
-                "cursor",
-                png(include_bytes!("../../assets/cursor-logo.png")),
-            ),
-        ])
-    });
-    logos.get(app_name.to_lowercase().as_str()).cloned()
+    let app_name = if app_name.eq_ignore_ascii_case("chatgpt") {
+        "codex"
+    } else {
+        app_name
+    };
+    // Each expansion owns one cache slot. Only copy and hash the requested PNG.
+    macro_rules! logo {
+        ($name:literal) => {
+            if app_name.eq_ignore_ascii_case($name) {
+                static IMAGE: OnceLock<Arc<Image>> = OnceLock::new();
+                return Some(
+                    IMAGE
+                        .get_or_init(|| {
+                            let bytes =
+                                include_bytes!(concat!("../../assets/", $name, "-logo.png"));
+                            Arc::new(Image::from_bytes(ImageFormat::Png, bytes.to_vec()))
+                        })
+                        .clone(),
+                );
+            }
+        };
+    }
+
+    logo!("claude");
+    logo!("gemini");
+    logo!("codex");
+    // Official OpenCode Mark, rasterized from its UI logo component.
+    logo!("opencode");
+    logo!("copilot");
+    logo!("aider");
+    logo!("cursor");
+    None
+}
+
+#[cfg(test)]
+mod logo_tests {
+    use super::*;
+
+    #[test]
+    fn logo_lookup_reuses_images_across_tabs_and_hover_cards() {
+        for name in [
+            "claude", "gemini", "codex", "opencode", "copilot", "aider", "cursor",
+        ] {
+            let image = ai_logo(name).unwrap();
+            let repeated = ai_logo(&name.to_ascii_uppercase()).unwrap();
+            assert!(Arc::ptr_eq(&image, &repeated));
+        }
+        let codex = ai_logo("Codex").unwrap();
+        assert!(Arc::ptr_eq(&codex, &ai_logo("ChatGPT").unwrap()));
+        assert!(!Arc::ptr_eq(&codex, &ai_logo("Claude").unwrap()));
+        assert!(ai_logo("unknown").is_none());
+    }
 }
 
 /// Rounded rectangle outline, solid or dashed (`notificationBorderOverlay`).
