@@ -45,6 +45,15 @@ try {
   assert.match(invalid.stderr, /state\.rs:1 model lifecycle flags with an enum in Write/);
   process.stdout.write("Rejected lifecycle flags in " + (performance.now() - before).toFixed(1) + " ms\n");
   writeFileSync(states, "struct View { is_ready: bool, is_visible: bool, has_focus: bool }");
+  mkdirSync(join(app, "panes"));
+  writeFileSync(join(app, "panes/preview.rs"), "struct PreviewPane { loading: bool }\nfn jump() { task.detach(); }");
+  const previewStart = performance.now();
+  const preview = run();
+  assert.equal(preview.status, 1, preview.stderr);
+  assert.match(preview.stderr, /apply preview selection/);
+  assert.match(preview.stderr, /model lifecycle flags with an enum in PreviewPane/);
+  process.stdout.write("Rejected stale preview pattern in " + (performance.now() - previewStart).toFixed(1) + " ms\n");
+  rmSync(join(app, "panes/preview.rs"));
   const good = run();
   assert.equal(good.status, 0, good.stderr);
 } finally {
