@@ -291,12 +291,7 @@ fn repo_mutes(ctx: &SectionContext) -> gpui::Div {
     for (index, (root, mute)) in active.into_iter().enumerate() {
         let until = mute
             .snooze_until
-            .map(|until| {
-                format!(
-                    "Snoozed until {}",
-                    until.with_timezone(&chrono::Local).format("%Y-%m-%d %H:%M")
-                )
-            })
+            .map(|until| format!("Snoozed until {}", crate::l10n::date_time(until)))
             .unwrap_or_else(|| "Muted until unmuted".into());
         let root = root.clone();
         let label = root.clone();

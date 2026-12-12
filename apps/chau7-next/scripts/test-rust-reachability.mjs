@@ -26,6 +26,13 @@ try {
 
   writeFileSync(join(app, "panel/mod.rs"), "pub(crate) mod row;\n");
   writeFileSync(join(app, "panel/row.rs"), "");
+  writeFileSync(join(app, "panel/row.rs"), 'fn label() { time.format("%Y-%m-%d %H:%M"); }');
+  const labelStart = performance.now();
+  const label = run();
+  assert.equal(label.status, 1, label.stderr);
+  assert.match(label.stderr, /row\.rs use crate::l10n/);
+  process.stdout.write("Rejected inline date label in " + (performance.now() - labelStart).toFixed(1) + " ms\n");
+  writeFileSync(join(app, "panel/row.rs"), "");
   const start = performance.now();
   const orphan = run();
   const elapsed = performance.now() - start;

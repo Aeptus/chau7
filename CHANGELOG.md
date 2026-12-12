@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Timeline, usage and repository snooze dates now follow your selected app language, like SSH sync dates.
+
 - Transcript repair and normal run completion now save latency and usage records through the same transaction logic.
 
 - Snippet file dialogs ignore repeated clicks and late results from older sheets. File loads preserve edits made while waiting.

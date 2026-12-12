@@ -9,6 +9,14 @@ use gpui::{App, Div, Styled};
 
 use crate::settings::{AppLanguage, Settings};
 
+pub fn local_date_time(date: chrono::NaiveDateTime) -> String {
+    l10n::formatters::date_time(l10n::current(), date)
+}
+
+pub fn date_time(time: chrono::DateTime<chrono::Utc>) -> String {
+    local_date_time(time.with_timezone(&chrono::Local).naive_local())
+}
+
 /// `L(key, default)`.
 pub fn l(key: &str, default: &str) -> String {
     l10n::l(key, default)
