@@ -2,6 +2,8 @@ package main
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -270,5 +272,43 @@ func TestFullPricingNormalizesInclusiveProviderBuckets(t *testing.T) {
 		if got := CalculateFullCostForCall(tc.provider, tc.model, meta); math.Abs(got-want) > 1e-12 {
 			t.Fatalf("%s: got %v want %v", tc.provider, got, want)
 		}
+	}
+}
+
+func TestPricingSpecificity(t *testing.T) {
+	for _, name := range []string{"gpt-4.1-mini", "gpt-4o-mini", "gpt-4.1"} {
+		want, ok := PricingTable[name]
+		if !ok || GetPricing(ProviderOpenAI, name+"-2027-01-02") != want {
+			t.Errorf("wrong rate for %s snapshot", name)
+		}
+	}
+	if got := GetPricing(ProviderOpenAI, "gpt-40"); got.InputPerMillion != 2.50 {
+		t.Errorf("partial family name matched: %+v", got)
+	}
+}
+
+func TestPricingFile(t *testing.T) {
+	old := CustomPricingOverrides
+	t.Cleanup(func() { CustomPricingOverrides = old })
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	dir := filepath.Join(home, ".chau7")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	raw := `{
+      "gpt-4.1":{"InputPerMillion":1,"OutputPerMillion":2,"CacheReadPerMillion":0.5},
+      "free":{"InputPerMillion":0,"OutputPerMillion":0},
+      "missing":{"InputPerMillion":1},
+      "negative":{"InputPerMillion":1,"OutputPerMillion":2,"CacheReadPerMillion":-1}
+    }`
+	if err := os.WriteFile(filepath.Join(dir, "pricing.json"), []byte(raw), 0600); err != nil {
+		t.Fatal(err)
+	}
+	LoadCustomPricing()
+	if len(CustomPricingOverrides) != 2 || GetPricing(ProviderOpenAI, "free") != (ModelPricing{}) ||
+		GetPricing(ProviderOpenAI, "gpt-4.1-snapshot") != (ModelPricing{InputPerMillion: 1, OutputPerMillion: 2, CacheReadPerMillion: 0.5}) ||
+		GetPricing(ProviderOpenAI, "gpt-4.1-mini-snapshot") != PricingTable["gpt-4.1-mini"] {
+		t.Fatalf("unexpected overrides: %+v", CustomPricingOverrides)
 	}
 }

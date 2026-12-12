@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Versioned model cost estimates use the most specific matching rate and honor pricing overrides in ~/.chau7/pricing.json.
+
 - Log followers stop delivering queued lines when closed and use less memory during bursts of output.
 
 - Timeline, usage and repository snooze dates now follow your selected app language, like SSH sync dates.
