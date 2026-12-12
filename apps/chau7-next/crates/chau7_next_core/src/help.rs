@@ -320,7 +320,7 @@ mod tests {
     }
 
     #[test]
-    fn eleven_topics_in_swift_order() {
+    fn supported_topics_in_sidebar_order() {
         let ids: Vec<_> = TOPICS.iter().map(|t| t.id).collect();
         assert_eq!(
             ids,
@@ -337,7 +337,10 @@ mod tests {
                 "technology-licenses"
             ]
         );
-        assert_eq!(TOPICS[10].title, "Technology, Licenses & Acknowledgments");
+        assert_eq!(
+            topic(TECHNOLOGY_LICENSES).unwrap().title,
+            "Technology, Licenses & Acknowledgments"
+        );
     }
 
     #[test]
