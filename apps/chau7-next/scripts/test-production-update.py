@@ -408,13 +408,13 @@ class ProductionUpdaterTests(unittest.TestCase):
             CORE.validate_installed_production(self.app)
 
     def test_rejects_missing_or_mismatched_executable_hash(self):
-        artifact = self.app / CORE.ARTIFACTS["chau7-md"]
+        artifact = self.app / CORE.ARTIFACTS["chau7-next-cli"]
         artifact.write_bytes(b"modified")
         with self.assertRaises(CORE.UpdateError):
             self.validate()
 
     def test_rejects_extra_executable_and_symlink_entries(self):
-        extra = self.app / "Contents/MacOS/unreceipted-helper"
+        extra = self.app / "Contents/MacOS/chau7-md"
         extra.write_bytes(b"unexpected")
         extra.chmod(0o755)
         with self.assertRaises(CORE.UpdateError):

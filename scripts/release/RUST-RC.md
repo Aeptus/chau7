@@ -23,7 +23,7 @@ The RC signing job and the tag publish job require these GitHub Actions secrets,
 - `APPLE_ID_PASSWORD`
 - `APPLE_TEAM_ID`
 
-It imports the certificate into the isolated release keychain, signs and verifies the app executable and five helper executables individually, signs and verifies the app bundle, notarizes and staples the app, then creates and notarizes a DMG. The signed ZIP, DMG, refreshed build manifest, and `SHA256SUMS.txt` are uploaded as the `rust-production-rc-*` Actions artifact. The manifest holds SHA-256 hashes for all six executables after signing and records the production feature, signing team, notarization, RC stage, and artifact-only distribution status. GitHub build provenance is attached to the candidate files.
+It imports the certificate into the isolated release keychain, signs and verifies the app executable and four helper executables individually, signs and verifies the app bundle, notarizes and staples the app, then creates and notarizes a DMG. The signed ZIP, DMG, refreshed build manifest, and `SHA256SUMS.txt` are uploaded as the `rust-production-rc-*` Actions artifact. The manifest holds SHA-256 hashes for all five executables after signing and records the production feature, signing team, notarization, RC stage, and artifact-only distribution status. GitHub build provenance is attached to the candidate files.
 
 Missing signing configuration fails the signing job before an artifact is presented as signed. The RC is available through Actions artifact retention only. A stable `v*` tag runs the same signer with `RELEASE_STAGE=stable`, which names the assets `Chau7-AppleSilicon.*` and records the `stable` stage and `github-release` distribution in the manifest.
 
