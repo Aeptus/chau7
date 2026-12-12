@@ -292,9 +292,15 @@ impl CodexContentProvider {
         }
         let conn =
             Connection::open_with_flags(&self.state_db, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+        let fields = super::store::optional_columns(
+            &conn,
+            "threads",
+            &["tokens_used", "first_user_message", "rollout_path"],
+        )
+        .ok()?;
         let row = conn
             .query_row(
-                "SELECT * FROM threads WHERE id = ? LIMIT 1",
+                &format!("SELECT {fields} FROM threads WHERE id = ? LIMIT 1"),
                 [session_id],
                 |r| {
                     let tokens = r.get::<_, Option<i64>>("tokens_used").ok().flatten();

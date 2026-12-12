@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The snippet manager refreshes files in the background and keeps selection tied to the saved source and repository.
 
+- Session and tab summaries skip unused metadata. Proxy and thread readers skip unrelated columns and still support older databases.
+
 - Historical latency rebuilds now read timing data once per page and skip transcript bodies.
 
 - Copying a filename repeatedly refreshes one “Copied” indicator. Switching files clears it immediately.

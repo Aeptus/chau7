@@ -1061,8 +1061,15 @@ impl<'a> ProxyAnalyticsStore<'a> {
     ) -> Vec<(i64, crate::telemetry::evidence::UsageEvidence)> {
         use crate::telemetry::evidence::{SourceKind, UsageEvidence};
         self.with(vec![], |conn| {
-            let mut stmt =
-                conn.prepare("SELECT * FROM api_calls WHERE id>?1 ORDER BY id LIMIT ?2")?;
+            let fields = crate::telemetry::store::optional_columns(conn, "api_calls", &[
+                "session_id", "model", "endpoint", "project_path", "input_tokens",
+                "output_tokens", "cache_creation_input_tokens", "cache_read_input_tokens",
+                "reasoning_output_tokens", "cost_usd", "pricing_version", "tab_id",
+                "request_id", "status_code",
+            ])?;
+            let mut stmt = conn.prepare(&format!(
+                "SELECT id, provider, timestamp, {fields} FROM api_calls WHERE id>?1 ORDER BY id LIMIT ?2"
+            ))?;
             let rows = stmt.query_map(params![after_id, limit.clamp(1, 500) as i64], |row| {
                 fn field<T: rusqlite::types::FromSql>(
                     row: &rusqlite::Row<'_>,
