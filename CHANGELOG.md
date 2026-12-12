@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Tabs and hover cards now load only the logo they need and share identical artwork.
+
 - The token optimizer now initializes regexes with the Rust standard library and only uses temporary-file fixtures in tests.
 
 - Removed unused snippet and diagnostic helpers, stopped duplicating watched history paths, and added a check for disconnected GPUI modules.
