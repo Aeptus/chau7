@@ -79,3 +79,10 @@ editor = app / "panes/editor.rs"
 copy = editor.read_text().split("fn copy_file_name(", 1)[1].split("\n    }", 1)[0]
 if re.search(r"\.detach\s*\(", copy) or "self.copy_feedback = Some(cx.spawn(" not in copy:
     sys.exit(f"{editor}: keep a single pane-owned copy timer")
+
+telemetry = core / "telemetry/store.rs"
+latency = telemetry.read_text().split("fn backfill_latency_batch(", 1)[1].split("\n    }", 1)[0]
+if not re.search(r"FROM\s+turns\s+WHERE\s+run_id\s+IN\s*\(", latency, re.I) or re.search(
+    r"FROM\s+turns\s+WHERE\s+run_id\s*=|\bget_turns\s*\(", latency, re.I
+):
+    sys.exit(f"{telemetry}: batch turn reads per latency page")
