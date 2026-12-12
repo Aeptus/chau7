@@ -42,8 +42,16 @@ export function audit(sources) {
     }
     if (file === "scripts/quality/cache.mjs" &&
         (!text.includes("entry.schema !== CACHE_SCHEMA_VERSION") || !text.includes("entry.key !== key") ||
-         !text.includes("age >= RETENTION_MS") || !text.includes("resultsDir"))) {
+         !text.includes("isFresh(entry.writtenAt, RETENTION_MS)") || !text.includes("resultsDir"))) {
       fail(file, "validate and expire cached results");
+    }
+    if (file === "scripts/quality/cache.mjs" &&
+        (!text.includes("isFresh(attestation.writtenAt, maxAgeMs)") || !text.includes("Array.isArray(attestation.gates)") ||
+         !text.includes("services/chau7-issues/package-lock.json"))) {
+      fail(file, "verify prior checks against the current lockfiles, age and exact gate list");
+    }
+    if (file === "scripts/quality/runner.mjs" && !text.includes("hashExistingFiles(root, LOCKFILE_INPUTS)")) {
+      fail(file, "share lockfile inputs with the result cache");
     }
     if (file.endsWith("/ipc.go")) {
       const progress = text.slice(text.indexOf("func (n *IPCNotifier) NotifyGenerationProgress"), text.indexOf("// NotifyTaskCandidate"));

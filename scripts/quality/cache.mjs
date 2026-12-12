@@ -22,9 +22,9 @@ const RUNNER_INPUTS = [
   "scripts/quality/cache.mjs",
   "scripts/quality/helpers.mjs",
 ];
-const LOCKFILE_INPUTS = [
+export const LOCKFILE_INPUTS = [
   "pnpm-lock.yaml",
-  "package-lock.json",
+  "services/chau7-issues/package-lock.json",
   "services/chau7-relay/package-lock.json",
   "crates/Cargo.lock",
   "services/chau7-proxy/go.sum",
@@ -123,6 +123,16 @@ export function buildCacheKey(gate, context) {
   return sha256(stableJson(payload));
 }
 
+// Both writers use ISO timestamps. Missing, malformed and future records
+// should cause a fresh run, as should an invalid configured lifetime.
+function isFresh(writtenAt, maxAgeMs) {
+  if (typeof writtenAt !== "string" || !Number.isFinite(maxAgeMs) || maxAgeMs <= 0) return false;
+  const stamp = Date.parse(writtenAt);
+  if (!Number.isFinite(stamp) || new Date(stamp).toISOString() !== writtenAt) return false;
+  const age = Date.now() - stamp;
+  return age >= 0 && age < maxAgeMs;
+}
+
 export function readCacheEntry(gate, context) {
   if (!gate.cacheable || cacheDisabled()) {
     return { hit: false, disabled: cacheDisabled() };
@@ -134,10 +144,9 @@ export function readCacheEntry(gate, context) {
   }
   try {
     const entry = JSON.parse(fs.readFileSync(file, "utf8"));
-    const age = Date.now() - Date.parse(entry?.writtenAt);
     if (entry?.status !== "passed" || entry.schema !== CACHE_SCHEMA_VERSION ||
         entry.gate !== gate.id || entry.mode !== context.mode || entry.key !== key ||
-        !Number.isFinite(age) || age < 0 || age >= RETENTION_MS) return { hit: false, key };
+        !isFresh(entry.writtenAt, RETENTION_MS)) return { hit: false, key };
     return { hit: true, key, entry };
   } catch {
     return { hit: false, key };
@@ -203,13 +212,13 @@ export function acceptedAttestation(gate, context) {
     if (!fs.existsSync(file)) continue;
     try {
       const attestation = JSON.parse(readTextIfExists(file));
-      if (Date.now() - Date.parse(attestation.writtenAt ?? 0) > maxAgeMs) continue;
+      if (attestation?.name !== name || !isFresh(attestation.writtenAt, maxAgeMs)) continue;
       if (attestation.head !== context.headSha) continue;
       if (attestation.repository !== context.repositoryFingerprint) continue;
       if (attestation.registry !== context.registryFingerprint) continue;
       if (attestation.runner !== context.runnerFingerprint) continue;
       if (attestation.lockfiles !== context.lockfileFingerprint) continue;
-      if (!attestation.gates?.includes(gate.id)) continue;
+      if (!Array.isArray(attestation.gates) || !attestation.gates.includes(gate.id)) continue;
       return { name, file, reason: `accepted ${name} attestation` };
     } catch {
       // Ignore malformed attestations.

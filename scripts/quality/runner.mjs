@@ -24,6 +24,7 @@ import {
   stableJson,
 } from "./helpers.mjs";
 import {
+  LOCKFILE_INPUTS,
   acceptedAttestation,
   buildCacheKey,
   cacheDisabled,
@@ -126,13 +127,7 @@ async function buildContext(options, stdin) {
     "scripts/quality/cache.mjs",
     "scripts/quality/helpers.mjs",
   ]);
-  const lockfileFingerprint = hashExistingFiles(root, [
-    "pnpm-lock.yaml",
-    "services/chau7-relay/package-lock.json",
-    "crates/Cargo.lock",
-    "services/chau7-proxy/go.sum",
-    "services/chau7-remote/go.sum",
-  ]);
+  const lockfileFingerprint = hashExistingFiles(root, LOCKFILE_INPUTS);
   const repositoryFingerprint = sha256(`${root}\n${git(root, ["config", "--get", "remote.origin.url"], { allowFailure: true }).stdout}`);
 
   let mode = options.mode;

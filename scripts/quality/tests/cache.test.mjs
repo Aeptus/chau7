@@ -101,9 +101,27 @@ test("attestation acceptance and rejection depend on matching fingerprints", () 
   };
   const gate = { id: "expensive-gate", attestableBy: ["order66-full-rebuild-all"] };
 
-  writeAttestation("order66-full-rebuild-all", ctx, ["expensive-gate"]);
+  const file = writeAttestation("order66-full-rebuild-all", ctx, ["expensive-gate"]);
   assert.equal(acceptedAttestation(gate, ctx)?.name, "order66-full-rebuild-all");
   assert.equal(acceptedAttestation(gate, { ...ctx, registryFingerprint: "changed" }), null);
+  const proof = JSON.parse(fs.readFileSync(file, "utf8"));
+  for (const override of [{ name: "unrelated" }, { gates: "expensive-gate-extra" },
+    { writtenAt: "missing" }, { writtenAt: new Date(Date.now() + 3600000).toISOString() }]) {
+    fs.writeFileSync(file, JSON.stringify({ ...proof, ...override }));
+    assert.equal(acceptedAttestation(gate, ctx), null);
+  }
+  fs.writeFileSync(file, JSON.stringify(proof));
+  const key = "AEPTUS_ORDER66_ATTESTATION_MAX_AGE_MINUTES";
+  const old = process.env[key];
+  try {
+    for (const invalid of ["invalid", "0", "Infinity"]) {
+      process.env[key] = invalid;
+      assert.equal(acceptedAttestation(gate, ctx), null);
+    }
+  } finally {
+    if (old === undefined) delete process.env[key];
+    else process.env[key] = old;
+  }
 });
 
 test("cache accepts only current successful results and prunes old owned files", () => {

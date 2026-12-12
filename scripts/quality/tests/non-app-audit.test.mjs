@@ -59,6 +59,16 @@ test("reject backlogged IPC, unbounded samples and missing Go failure reports", 
   }
 });
 
+test("reject partial gate names, stale proofs and mismatched dependency lists", () => {
+  const sources = readSources();
+  const cache = "scripts/quality/cache.mjs";
+  const runner = "scripts/quality/runner.mjs";
+  for (const token of ["Array.isArray(attestation.gates)", "isFresh(attestation.writtenAt, maxAgeMs)", "services/chau7-issues/package-lock.json"]) {
+    assert.match(audit({ [cache]: sources[cache].replace(token, "true") }).join(), /verify prior checks/);
+  }
+  assert.match(audit({ [runner]: sources[runner].replace("root, LOCKFILE_INPUTS", "root, []") }).join(), /share lockfile/);
+});
+
 test("retire unused helper exports and keep worker imports local", () => {
   const helper = "scripts/quality/helpers.mjs";
   const worker = "services/chau7-issues/src/worker.js";
