@@ -173,7 +173,7 @@ pub(super) fn section(ctx: &SectionContext) -> gpui::Div {
         ))
         .child(description(
             format!(
-                "Local proxy port for intercepting API calls (TLS on port {}). Chau7 uses 18080; Chau7 Next has its own port so both can run.",
+                "Local proxy port for API calls. TLS uses the next port ({}).",
                 chau7_next_core::proxy::tls_port(p.port)
             ),
             chrome,
