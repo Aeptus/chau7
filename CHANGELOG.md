@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Repository path lookups now expire and refresh when a nested repository appears. Eviction preserves unsaved edits.
+
 - The snippet manager refreshes files in the background and keeps selection tied to the saved source and repository.
 
 - Session and tab summaries skip unused metadata. Proxy and thread readers skip unrelated columns and still support older databases.

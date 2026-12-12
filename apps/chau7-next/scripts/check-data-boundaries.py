@@ -117,3 +117,11 @@ if "gpui::uniform_list(" not in sidebar or re.search(r"\.entries\s*\.iter\(|Side
 row = dialogs.split("fn sidebar_row(", 1)[1].split("\n    }", 1)[0]
 if "entry.entry_id()" not in row:
     sys.exit(f"{manager}: identify snippet rows by entry, not position alone")
+
+repository = core / "repository.rs"
+repos = repository.read_text()
+lookup = repos.split("fn remember_path(", 1)[1].split("\n    }", 1)[0]
+if "self.paths.len() >= PATH_LIMIT" not in lookup or "self.paths.remove(" not in lookup:
+    sys.exit(f"{repository}: bound repository path hints before inserting")
+if repos.count("self.paths.insert(") != 1 or "hit.expires > now" not in repos.split("fn resolve_at(", 1)[1]:
+    sys.exit(f"{repository}: route repository hints through expiration and eviction")

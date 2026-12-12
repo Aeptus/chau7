@@ -13,7 +13,7 @@
 
 pub mod known_identity;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
@@ -312,14 +312,21 @@ pub struct Resolved {
     pub is_new: bool,
 }
 
-/// Directories to shared repository models.
+const PATH_LIMIT: usize = 512;
+const MISS_TTL: Duration = Duration::from_secs(5);
+const ROOT_TTL: Duration = Duration::from_secs(60);
+
+struct PathLookup {
+    root: Option<String>,
+    expires: Instant,
+    last_used: Instant,
+}
+
+/// Only path hints are disposable. Models may own unsaved metadata.
 #[derive(Default)]
 pub struct RepositoryCache {
     models: HashMap<String, RepoModel>,
-    /// Queried path to canonical root.
-    resolved: HashMap<String, String>,
-    /// Paths known not to be inside a repository.
-    non_git: HashSet<String>,
+    paths: HashMap<String, PathLookup>,
 }
 
 /// Remove `.` segments, doubled and trailing slashes (`standardized`).
@@ -367,77 +374,98 @@ impl RepositoryCache {
                 .entry(item.root_path.clone())
                 .or_insert_with(|| RepoModel::new(&item.root_path, item.last_known_branch.clone()));
         }
-        self.reset_negative_cache();
+        self.paths.clear();
     }
 
     /// A freshly observed root can replace a stale positive or negative result.
     pub fn forget_path_resolution(&mut self, path: &str) {
-        let path = normalize_path(path);
-        self.resolved.remove(&path);
-        self.non_git.remove(&path);
+        self.paths.remove(&normalize_path(path));
+    }
+
+    fn remember_path(&mut self, path: String, root: Option<String>, now: Instant) {
+        if self.paths.len() >= PATH_LIMIT && !self.paths.contains_key(&path) {
+            self.paths.retain(|_, hit| hit.expires > now);
+            if self.paths.len() >= PATH_LIMIT
+                && let Some(oldest) = self
+                    .paths
+                    .iter()
+                    .min_by_key(|(_, hit)| hit.last_used)
+                    .map(|(key, _)| key.clone())
+            {
+                self.paths.remove(&oldest);
+            }
+        }
+        let ttl = if root.is_some() { ROOT_TTL } else { MISS_TTL };
+        self.paths.insert(
+            path,
+            PathLookup {
+                root,
+                expires: now + ttl,
+                last_used: now,
+            },
+        );
     }
 
     /// Immediate identity-only lookup. Live probes may later discover nested roots.
     pub fn cached_root(&self, path: &str) -> Option<String> {
         let path = known_identity::normalize_root(path)?;
+        self.closest_root(&path)
+    }
+
+    fn closest_root(&self, path: &str) -> Option<String> {
         self.models
             .keys()
-            .filter(|root| std::path::Path::new(&path).starts_with(root))
+            .filter(|root| std::path::Path::new(path).starts_with(root))
             .max_by_key(|root| root.len())
             .cloned()
     }
 
     /// The model of the repository containing `path`, creating it the first
-    /// time. Known paths cost no probing but refresh the branch. Returns
+    /// time. Unexpired paths cost no probing but refresh the branch. Returns
     /// `None` outside a repository (remembered for next time).
     pub fn resolve(&mut self, path: &str, probe: &dyn RepoProbe) -> Option<Resolved> {
+        self.resolve_at(path, probe, Instant::now())
+    }
+
+    fn resolve_at(&mut self, path: &str, probe: &dyn RepoProbe, now: Instant) -> Option<Resolved> {
         let normalized = normalize_path(path);
-        if self.non_git.contains(&normalized) {
-            return None;
-        }
-        if let Some(root) = self.resolved.get(&normalized).cloned()
-            && self.models.contains_key(&root)
+        if let Some(hit) = self.paths.get_mut(&normalized)
+            && hit.expires > now
         {
+            hit.last_used = now;
+            let root = hit.root.clone()?;
             self.refresh_branch(&root, probe);
             return Some(Resolved {
                 root,
                 is_new: false,
             });
         }
-        let best = self
-            .models
-            .keys()
-            .filter(|root| normalized == **root || normalized.starts_with(&format!("{root}/")))
-            .max_by_key(|root| root.len())
-            .cloned();
         let Some(found) = probe.find_root(&normalized) else {
-            return match best {
-                Some(root) => {
-                    self.resolved.insert(normalized, root.clone());
-                    self.refresh_branch(&root, probe);
-                    Some(Resolved {
-                        root,
-                        is_new: false,
-                    })
-                }
-                None => {
-                    self.non_git.insert(normalized);
-                    None
-                }
-            };
+            let best = self.closest_root(&normalized);
+            self.remember_path(normalized, best.clone(), now);
+            let root = best?;
+            self.refresh_branch(&root, probe);
+            return Some(Resolved {
+                root,
+                is_new: false,
+            });
         };
         let root = normalize_path(&found);
         let branch = probe.read_branch(&root);
         let is_new = !self.models.contains_key(&root);
-        match self.models.get_mut(&root) {
-            Some(model) => model.branch = branch,
-            None => {
-                self.models
-                    .insert(root.clone(), RepoModel::new(&root, branch));
-                self.resolved.insert(root.clone(), root.clone());
+        if let Some(model) = self.models.get_mut(&root) {
+            model.branch = branch;
+        } else {
+            self.models
+                .insert(root.clone(), RepoModel::new(&root, branch));
+            // A nested root supersedes misses and hints pointing to its parent.
+            self.paths
+                .retain(|path, _| !std::path::Path::new(path).starts_with(&root));
+            if normalized != root {
+                self.remember_path(root.clone(), Some(root.clone()), now);
             }
         }
-        self.resolved.insert(normalized, root.clone());
+        self.remember_path(normalized, Some(root.clone()), now);
         Some(Resolved { root, is_new })
     }
 
@@ -473,7 +501,7 @@ impl RepositoryCache {
 
     /// Forget the negative results (after the user allowed protected folders).
     pub fn reset_negative_cache(&mut self) {
-        self.non_git.clear();
+        self.paths.retain(|_, hit| hit.root.is_some());
     }
 
     pub fn cached_repo_count(&self) -> usize {
@@ -643,6 +671,44 @@ mod tests {
             Some("feature/submodule")
         );
         assert_eq!(cache.cached_repo_count(), 2);
+    }
+
+    #[test]
+    fn new_roots_replace_misses_and_parent_hints_without_touching_siblings() {
+        let mut probe =
+            FakeProbe::with(&[("/r/work", "/r", "main"), ("/r/sub/new", "/r/sub", "dev")]);
+        let mut cache = RepositoryCache::new();
+        assert!(cache.resolve("/r/sub/old", &probe).is_none());
+        assert!(cache.resolve("/r2", &probe).is_none());
+        cache.resolve("/r/work", &probe).unwrap();
+        assert_eq!(cache.resolve("/r/sub/old", &probe).unwrap().root, "/r");
+        cache.resolve("/r/sub/new", &probe).unwrap();
+        assert_eq!(cache.resolve("/r/sub/old", &probe).unwrap().root, "/r/sub");
+        probe.roots.insert("/r2".into(), "/r2".into());
+        assert!(cache.resolve("/r2", &probe).is_none());
+    }
+
+    #[test]
+    fn lookups_expire_even_on_hits_and_eviction_keeps_edits() {
+        let now = Instant::now();
+        let mut cache = RepositoryCache::new();
+        let mut probe = FakeProbe::default();
+        assert!(cache.resolve_at("/r", &probe, now).is_none());
+        probe.roots.insert("/r".into(), "/r".into());
+        assert!(cache.resolve_at("/r", &probe, now + MISS_TTL / 2).is_none());
+        let later = now + MISS_TTL;
+        cache.resolve_at("/r", &probe, later).unwrap();
+        cache.model_mut("/r").unwrap().add_label("unsaved", later);
+        let calls = probe.calls.get();
+        let end = later + ROOT_TTL;
+        cache.resolve_at("/r", &probe, end).unwrap();
+        assert_eq!(probe.calls.get(), calls + 1);
+        for i in 0..=PATH_LIMIT {
+            cache.resolve_at(&format!("/other/{i}"), &probe, end + Duration::from_secs(1));
+        }
+        assert_eq!(cache.paths.len(), PATH_LIMIT);
+        assert!(!cache.paths.contains_key("/r"));
+        assert_eq!(cache.take_due_saves(end)[0].1.labels, ["unsaved"]);
     }
 
     #[test]
