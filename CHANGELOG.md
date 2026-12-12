@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Transcript repair and normal run completion now save latency and usage records through the same transaction logic.
+
 - Snippet file dialogs ignore repeated clicks and late results from older sheets. File loads preserve edits made while waiting.
 
 - Creating, importing, moving, or duplicating a snippet no longer overwrites an existing destination. Copies get a new ID when needed.

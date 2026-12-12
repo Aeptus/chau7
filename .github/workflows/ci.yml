@@ -86,6 +86,12 @@ jobs:
       - name: Install jscpd
         run: npm install --global jscpd@5.4.1
 
+      - name: Check macOS core duplication
+        working-directory: apps/chau7-next/crates/chau7_next_core/src
+        run: |
+          jscpd --format rust --min-tokens 60 --threshold 2 telemetry/store.rs
+          jscpd --format rust --min-tokens 60 --threshold 2 .
+
       - name: Verify full-suite audit tooling
         run: |
           cargo deny --version
