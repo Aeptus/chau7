@@ -2,6 +2,8 @@
 // Based on rtk (https://github.com/rtk-ai/rtk) by Patrick Szymkowiak
 // Licensed under the MIT License — see LICENSE-RTK
 
+#![deny(unused_crate_dependencies)]
+
 mod cargo_cmd;
 mod config;
 mod container;

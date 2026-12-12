@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The token optimizer now initializes regexes with the Rust standard library and only uses temporary-file fixtures in tests.
+
 - Removed unused snippet and diagnostic helpers, stopped duplicating watched history paths, and added a check for disconnected GPUI modules.
 
 - Removed unused internal macOS helpers and added a check for unreferenced core exports. The app keeps the same configuration names and defaults.
