@@ -27,7 +27,7 @@ use serde_json::json;
 
 use self::ipc::IpcServer;
 use self::process::ProxyProcess;
-use crate::settings::Settings;
+use crate::settings::{ProxySettings, Settings};
 use crate::workspace::AppData;
 
 /// Timer of the manager: IPC messages, process exits, settings changes.
@@ -48,6 +48,13 @@ pub enum ProxyStatus {
     Error(String),
 }
 
+/// Only options passed to the proxy process. OpenAI routing belongs to new shells.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct LaunchOptions {
+    port: u16,
+    log_prompts: bool,
+}
+
 pub struct ProxyManager {
     root: DataRoot,
     process: Option<ProxyProcess>,
@@ -55,12 +62,12 @@ pub struct ProxyManager {
     /// Port the running proxy listens on.
     port: u16,
     last_error: Option<String>,
-    /// Set while the app stops the proxy on purpose (no auto-restart).
+    /// A retired helper still owns its ports until the background wait completes.
     stopping: bool,
     /// Start (again) at this time: after a crash or a restart.
     start_at: Option<Instant>,
-    /// Settings the proxy runs with: enabled and port.
-    applied: Option<(bool, u16)>,
+    /// Latest requested launch options. Disabled when absent.
+    applied: Option<LaunchOptions>,
     /// The 100 most recent calls, newest first.
     pub recent: VecDeque<ApiCallEvent>,
     /// Tab identifier -> pending candidate.
@@ -187,17 +194,16 @@ impl ProxyManager {
     fn stop(&mut self) {
         self.start_at = None;
         if let Some(process) = self.process.take() {
-            self.stopping = true;
             log::info!("Stopping proxy...");
             process.stop();
         }
     }
 
-    fn start(&mut self, port: u16, log_prompts: bool) {
+    fn start(&mut self, options: LaunchOptions) {
         if self.process.is_some() {
             return;
         }
-        self.stopping = false;
+        let LaunchOptions { port, log_prompts } = options;
         self.port = port;
         let binary = match &self.binary {
             None => {
@@ -226,27 +232,34 @@ impl ProxyManager {
         }
     }
 
-    /// `settingsChanged`: start when enabled, stop when disabled, restart
-    /// when the port changed.
-    fn apply(&mut self, enabled: bool, port: u16, log_prompts: bool) {
-        let wanted = (enabled, port);
-        if self.applied == Some(wanted) {
-            return;
+    fn apply(&mut self, settings: &ProxySettings) -> bool {
+        let wanted = settings.enabled.then_some(LaunchOptions {
+            port: settings.port,
+            log_prompts: settings.log_prompts,
+        });
+        if self.applied == wanted {
+            return false;
         }
-        let first = self.applied.is_none();
-        self.applied = Some(wanted);
-        if !enabled {
-            if !first {
-                log::info!("API analytics disabled, stopping proxy");
-            }
-            self.stop();
-            self.last_error = None;
-        } else if self.process.is_some() && port != self.port {
-            self.stop();
-            self.start_at = Some(Instant::now() + RESTART_PAUSE);
-        } else if self.process.is_none() {
-            self.start(port, log_prompts);
+        self.applied = wanted;
+        self.last_error = None;
+        self.healthy = None;
+        self.last_stats = None;
+        self.stats = None;
+        self.start_at = wanted.map(|_| Instant::now());
+        true
+    }
+
+    fn finished_stop(&mut self, now: Instant) {
+        self.stopping = false;
+        self.start_at = self.applied.map(|_| now + RESTART_PAUSE);
+    }
+
+    fn due_launch(&mut self, now: Instant) -> Option<LaunchOptions> {
+        if self.stopping || self.process.is_some() || self.start_at? > now {
+            return None;
         }
+        self.start_at = None;
+        self.applied
     }
 
     /// Process exits: a crash restarts after 2 seconds (PRX-004).
@@ -362,17 +375,15 @@ fn tick(cx: &mut App) {
     let Some(m) = manager_mut(cx) else {
         return;
     };
-    let mut changed = false;
-    m.apply(settings.enabled, settings.port, settings.log_prompts);
+    let mut changed = m.apply(&settings);
+    let retired = if changed { m.process.take() } else { None };
+    if retired.is_some() {
+        m.stopping = true;
+    }
     changed |= m.watch_process();
-    if let Some(at) = m.start_at
-        && Instant::now() >= at
-    {
-        m.start_at = None;
-        if settings.enabled && m.process.is_none() {
-            m.start(settings.port, settings.log_prompts);
-            changed = true;
-        }
+    if let Some(options) = m.due_launch(Instant::now()) {
+        m.start(options);
+        changed = true;
     }
     let messages: Vec<ProxyMessage> = m
         .ipc
@@ -414,10 +425,25 @@ fn tick(cx: &mut App) {
         m.resolving = true;
         m.root.clone()
     });
-    let stats_port = refresh_stats.then(|| {
-        m.last_stats = Some(Instant::now());
-        m.port
+    let stats_request = refresh_stats.then(|| {
+        let started = Instant::now();
+        m.last_stats = Some(started);
+        (m.port, started)
     });
+    if let Some(process) = retired {
+        // Waiting for the old listener on the UI thread stalls input and paint.
+        cx.spawn(async move |cx| {
+            cx.background_executor()
+                .spawn(async move { process.stop() })
+                .await;
+            cx.update(|cx| {
+                if let Some(m) = manager_mut(cx) {
+                    m.finished_stop(Instant::now());
+                }
+            });
+        })
+        .detach();
+    }
     if !observations.is_empty()
         && let Some(recorder) = crate::telemetry::recorder(cx)
     {
@@ -432,7 +458,7 @@ fn tick(cx: &mut App) {
     for (tab, reading) in rates {
         crate::telemetry::record_token_rate(&tab, reading, cx);
     }
-    if let Some(port) = stats_port {
+    if let Some((port, started)) = stats_request {
         cx.spawn(async move |cx| {
             let fetched = cx
                 .background_executor()
@@ -448,7 +474,10 @@ fn tick(cx: &mut App) {
                 })
                 .await;
             cx.update(|cx| {
-                if let Some(m) = manager_mut(cx) {
+                if let Some(m) = manager_mut(cx)
+                    && m.process.is_some()
+                    && m.last_stats == Some(started)
+                {
                     m.healthy = fetched.0;
                     if fetched.1.is_some() {
                         m.stats = fetched.1;
@@ -840,11 +869,54 @@ mod tests {
     }
 
     #[test]
+    fn launch_uses_latest_preview_setting_after_waiting_for_previous_helper() {
+        let mut m = manager();
+        let mut settings = ProxySettings {
+            enabled: true,
+            log_prompts: true,
+            ..Default::default()
+        };
+        assert!(m.apply(&settings));
+        assert!(m.due_launch(Instant::now()).unwrap().log_prompts);
+        settings.include_openai = !settings.include_openai;
+        assert!(!m.apply(&settings));
+        settings.log_prompts = false;
+        assert!(m.apply(&settings));
+        m.stopping = true;
+        settings.port += 1;
+        assert!(m.apply(&settings));
+        assert!(m.due_launch(Instant::now()).is_none());
+        let stopped = Instant::now();
+        m.finished_stop(stopped);
+        assert!(m.due_launch(stopped).is_none());
+        assert_eq!(
+            m.due_launch(stopped + RESTART_PAUSE),
+            Some(LaunchOptions {
+                port: settings.port,
+                log_prompts: false,
+            })
+        );
+        assert!(m.due_launch(Instant::now()).is_none());
+        assert!(!m.apply(&settings));
+    }
+
+    #[test]
     fn disabled_settings_stop_and_clear_the_error() {
         let mut m = manager();
         m.last_error = Some("x".into());
-        m.apply(false, 18090, false);
-        assert_eq!(m.applied, Some((false, 18090)));
+        m.stopping = true;
+        m.last_stats = Some(Instant::now());
+        m.healthy = Some(true);
+        m.applied = Some(LaunchOptions {
+            port: 18090,
+            log_prompts: true,
+        });
+        assert!(m.apply(&ProxySettings::default()));
+        m.finished_stop(Instant::now());
+        assert!(m.last_stats.is_none());
+        assert!(m.healthy.is_none());
+        assert!(m.applied.is_none());
+        assert!(m.start_at.is_none());
         assert!(m.last_error.is_none());
         assert!(m.process.is_none());
     }
