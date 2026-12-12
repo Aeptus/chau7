@@ -516,12 +516,18 @@ fn parse_run(row: &Row) -> Option<TelemetryRun> {
     Some(run)
 }
 
-fn parse_turn(row: &Row) -> Option<TelemetryTurn> {
+fn parse_turn_timing(row: &Row) -> Option<TelemetryTurn> {
     let id: String = col(row, "turn_id")?;
     let run_id: String = col(row, "run_id")?;
     let role = from_raw(col(row, "role"))?;
     let mut turn = TelemetryTurn::new(run_id, col(row, "turn_index")?, role);
     turn.id = id;
+    turn.timestamp = parse_date(col(row, "timestamp"));
+    Some(turn)
+}
+
+fn parse_turn(row: &Row) -> Option<TelemetryTurn> {
+    let mut turn = parse_turn_timing(row)?;
     turn.content = col(row, "content");
     turn.input_tokens = col(row, "input_tokens");
     turn.cached_input_tokens = col(row, "cached_input_tokens");
@@ -530,7 +536,6 @@ fn parse_turn(row: &Row) -> Option<TelemetryTurn> {
     turn.output_tokens = col(row, "output_tokens");
     turn.reasoning_output_tokens = col(row, "reasoning_output_tokens");
     turn.tool_calls = decode_json(col(row, "tool_calls")).unwrap_or_default();
-    turn.timestamp = parse_date(col(row, "timestamp"));
     turn.duration_ms = col(row, "duration_ms");
     Some(turn)
 }
@@ -904,14 +909,33 @@ impl TelemetryStore {
     /// checkpoint and resulting samples commit together; interrupted work
     /// repeats safely, and skipped fallback transcripts advance the cursor.
     pub fn backfill_latency_batch(&self, limit: usize) -> usize {
-        self.backfill_completed("completed_latency_v1", limit, |tx, run| {
-            let mut stmt =
-                tx.prepare_cached("SELECT * FROM turns WHERE run_id=? ORDER BY turn_index")?;
-            let turns = stmt
-                .query_map([&run.id], |row| Ok(parse_turn(row)))?
-                .filter_map(|row| row.transpose())
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            replace_completed_latency(tx, run, &turns)
+        self.backfill_completed("completed_latency_v1", limit, |tx, mut runs| {
+            // Match SQLite's binary ID order so only one run's timings are live.
+            // A run with no turns must still clear obsolete completed samples.
+            runs.sort_unstable_by_key(|run| &run.id);
+            let slots = vec!["?"; runs.len()].join(",");
+            let mut stmt = tx.prepare(&format!(
+                "SELECT turn_id, run_id, turn_index, role, timestamp FROM turns
+                 WHERE run_id IN ({slots}) ORDER BY run_id, turn_index"
+            ))?;
+            let mut rows = stmt.query(params_from_iter(runs.iter().map(|run| &run.id)))?;
+            let mut next = rows.next()?;
+            let mut turns = Vec::new();
+            for run in runs {
+                turns.clear();
+                while let Some(row) = next {
+                    if row.get_ref("run_id")? != rusqlite::types::ValueRef::Text(run.id.as_bytes())
+                    {
+                        break;
+                    }
+                    if let Some(turn) = parse_turn_timing(row) {
+                        turns.push(turn);
+                    }
+                    next = rows.next()?;
+                }
+                replace_completed_latency(tx, run, &turns)?;
+            }
+            Ok(())
         })
     }
 
@@ -921,7 +945,7 @@ impl TelemetryStore {
         &self,
         key: &str,
         limit: usize,
-        mut apply: impl FnMut(&Connection, &TelemetryRun) -> rusqlite::Result<()>,
+        apply: impl FnOnce(&Connection, Vec<&TelemetryRun>) -> rusqlite::Result<()>,
     ) -> usize {
         self.with(0, |conn| {
             let tx = conn.unchecked_transaction()?;
@@ -947,8 +971,9 @@ impl TelemetryStore {
             let Some((last, _)) = page.last() else {
                 return Ok(0);
             };
-            for run in page.iter().filter_map(|(_, run)| run.as_ref()) {
-                apply(&tx, run)?;
+            let runs: Vec<_> = page.iter().filter_map(|(_, run)| run.as_ref()).collect();
+            if !runs.is_empty() {
+                apply(&tx, runs)?;
             }
             tx.execute(
                 "INSERT INTO maintenance_state(name,cursor) VALUES (?1,?2)
@@ -976,7 +1001,7 @@ impl TelemetryStore {
     pub fn backfill_cost_batch(&self, limit: usize) -> usize {
         use super::token_metrics::CostSource;
         let key = format!("pricing_{}", super::pricing::VERSION);
-        self.backfill_completed(&key, limit, |tx, run| {
+        self.backfill_completed(&key, limit, |tx, runs| runs.into_iter().try_for_each(|run| {
             if run.token_usage_state == TelemetryMetricState::Invalid
                 || run.cost_usd.is_some() && run.cost_source != Some(CostSource::Estimated) {
                 return Ok(());
@@ -997,7 +1022,7 @@ impl TelemetryStore {
                 params![priced.cost_usd, encode_json(&priced.metadata), run.id],
             )?;
             insert_evidence(tx, &super::evidence::UsageEvidence::run_summary(&priced))
-        })
+        }))
     }
     /// Ordered history, including live terminal measurements and authoritative transcript replacements.
     pub fn latency_samples(
@@ -2309,6 +2334,55 @@ mod tests {
         let _ = std::fs::remove_dir_all(dir);
     }
     #[test]
+    fn latency_page_uses_three_reads_independent_of_size() {
+        use rusqlite::trace::{TraceEvent, TraceEventCodes};
+        use std::sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        };
+        for count in [1, 50] {
+            let store = TelemetryStore::in_memory();
+            let start = Utc::now();
+            for i in 0..count {
+                let mut r = run("claude", None, None);
+                r.id = format!("run-{}", count - i);
+                r.started_at = start + Duration::seconds(i64::try_from(i).unwrap());
+                r.ended_at = Some(r.started_at + Duration::seconds(2));
+                r.raw_transcript_ref = Some("transcript".into());
+                store.insert_run(&r);
+                if i % 2 == 0 {
+                    let mut turn = TelemetryTurn::new(&r.id, 0, TurnRole::Assistant);
+                    turn.timestamp = Some(r.started_at + Duration::seconds(1));
+                    store.insert_turns(&[turn]);
+                }
+            }
+            let reads = Arc::new(AtomicUsize::new(0));
+            let counter = reads.clone();
+            store
+                .conn
+                .lock()
+                .as_mut()
+                .unwrap()
+                .trace_v2(
+                    TraceEventCodes::SQLITE_TRACE_STMT,
+                    Some(move |event: TraceEvent<'_>| {
+                        if let TraceEvent::Stmt(_, sql) = event
+                            && sql.trim_start().starts_with("SELECT")
+                        {
+                            counter.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }),
+                )
+                .unwrap();
+            assert_eq!(store.backfill_latency_batch(count), count);
+            assert_eq!(reads.load(Ordering::Relaxed), 3);
+            let samples = store.latency_samples(None);
+            assert_eq!(samples.len(), count.div_ceil(2));
+            assert!(samples.iter().all(|sample| sample.latency_ms == 1000));
+        }
+    }
+
+    #[test]
     fn latency_history_repair_preserves_live_evidence_and_resumes_backfill() {
         let store = TelemetryStore::in_memory();
         let now = Utc::now();
@@ -2438,7 +2512,7 @@ mod tests {
         );
         assert_eq!(
             store.backfill_completed("test", 1, |_, valid| {
-                assert_eq!(valid.id, r.id);
+                assert_eq!(valid[0].id, r.id);
                 Ok(())
             }),
             1

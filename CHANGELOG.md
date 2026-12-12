@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Historical latency rebuilds now read timing data once per page and skip transcript bodies.
+
 - Copying a filename repeatedly refreshes one “Copied” indicator. Switching files clears it immediately.
 
 - Log followers stop delivering queued lines when closed and use less memory during bursts of output.
