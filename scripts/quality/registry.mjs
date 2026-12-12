@@ -746,6 +746,19 @@ export const gates = [
     },
   },
   {
+    id: "ios-audit",
+    modes: PREPUSH.concat(FULL),
+    scope: "changed",
+    wave: "static",
+    tags: ["swift", "ios"],
+    cacheable: false,
+    inputs: ["apps/chau7-ios", "scripts/quality/tests/ios-audit.test.mjs"],
+    applies: (context) => hasPathPrefix(context.changedFiles, "apps/chau7-ios/") ||
+      context.changedFiles.some(file => ["scripts/quality/tests/ios-audit.test.mjs", "scripts/quality/registry.mjs"].includes(file)),
+    rerun: "node apps/chau7-ios/Scripts/audit.mjs",
+    run: async (context) => context.exec("node", ["apps/chau7-ios/Scripts/audit.mjs"]),
+  },
+  {
     id: "swift-core-package",
     modes: PREPUSH,
     scope: "changed",

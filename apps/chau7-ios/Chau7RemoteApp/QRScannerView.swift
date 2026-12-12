@@ -1,4 +1,3 @@
-import Chau7Core
 import AVFoundation
 import SwiftUI
 import UIKit
@@ -94,12 +93,12 @@ final class ScannerViewController: UIViewController {
                     if granted {
                         self?.configureSession()
                     } else {
-                        self?.coordinator?.onError("Camera access is needed to scan the pairing code. You can enable it in iOS Settings, or paste the pairing text instead.")
+                        self?.coordinator?.onError("Enable camera access in iOS Settings to scan the pairing code.")
                     }
                 }
             }
         default:
-            coordinator?.onError("Camera access is off. Enable it in iOS Settings, or paste the pairing text instead.")
+            coordinator?.onError("Camera access is off. Enable it in iOS Settings to scan the pairing code.")
         }
     }
 
@@ -107,14 +106,14 @@ final class ScannerViewController: UIViewController {
         guard let device = AVCaptureDevice.default(for: .video),
               let input = try? AVCaptureDeviceInput(device: device),
               session.canAddInput(input) else {
-            coordinator?.onError("This device's camera isn't available. Paste the pairing text instead.")
+            coordinator?.onError("The camera is unavailable. Close the scanner and try again.")
             return
         }
         session.addInput(input)
 
         let output = AVCaptureMetadataOutput()
         guard session.canAddOutput(output) else {
-            coordinator?.onError("Couldn't start the camera. Paste the pairing text instead.")
+            coordinator?.onError("Couldn't start the camera. Close the scanner and try again.")
             return
         }
         session.addOutput(output)

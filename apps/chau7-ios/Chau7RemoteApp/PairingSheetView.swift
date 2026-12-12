@@ -15,8 +15,6 @@ struct PairingSheetView: View {
         case error(String)
         case waiting
         case success
-
-        var isSuccess: Bool { self == .success }
     }
 
     var body: some View {

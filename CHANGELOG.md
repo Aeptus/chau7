@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The iOS pairing scanner now explains how to restore camera access or retry a scan when the camera is unavailable.
+
 - Changing Log Prompt Previews now reconfigures the analytics proxy. Settings changes wait for the previous helper off the UI thread and discard stale status updates.
 
 - The analytics proxy reports invalid startup options before opening its database. Chau7 stops retrying invalid settings and still restarts the proxy after a crash.

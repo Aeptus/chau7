@@ -138,12 +138,12 @@ enum PairingValidationResult {
     case failure(String)
 }
 
-/// Validates a pasted/scanned pairing payload and reports specific problems.
+/// Validates a scanned pairing payload and reports specific problems.
 enum PairingPayloadValidator {
     static func validate(_ raw: String, now: Date = Date()) -> PairingValidationResult {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
-            return .failure("Nothing to pair with. Paste or scan the pairing code from your Mac.")
+            return .failure("Scan the pairing code shown on your Mac.")
         }
         guard let data = trimmed.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
