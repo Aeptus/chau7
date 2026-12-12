@@ -163,17 +163,6 @@ pub(super) fn section(ctx: &SectionContext) -> gpui::Div {
             chrome,
         )))
         .child(dimmed(row(
-            "Allow CTO Toggle in Hover Card",
-            toggle_unless(
-                "cto-toggle",
-                s.allow_cto_toggle,
-                title_only,
-                chrome,
-                |s, v| s.tabs.allow_cto_toggle = v,
-            ),
-            chrome,
-        )))
-        .child(dimmed(row(
             "Broadcast Indicator",
             toggle_unless(
                 "show-broadcast",

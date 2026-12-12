@@ -2,7 +2,6 @@
 //! a row of tabs. The built-in tabs are in `tabs/`; modules add their own
 //! with `debug::register_panel`.
 
-use chau7_next_core::debug_console::CtoPeriod;
 use chau7_next_core::logging::LogFilter;
 use gpui::{
     AnyElement, AnyWindowHandle, App, Bounds, Context, Entity, Global, Render, SharedString, Task,
@@ -22,7 +21,6 @@ const HEIGHT: f32 = 500.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     State,
-    TokenOptimizer,
     Events,
     Lag,
     Perf,
@@ -35,9 +33,8 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const BUILT_IN: [Tab; 9] = [
+    pub const BUILT_IN: [Tab; 8] = [
         Tab::State,
-        Tab::TokenOptimizer,
         Tab::Events,
         Tab::Lag,
         Tab::Perf,
@@ -50,7 +47,6 @@ impl Tab {
     pub fn title(self) -> &'static str {
         match self {
             Tab::State => "State",
-            Tab::TokenOptimizer => "Token Optimizer",
             Tab::Events => "Events",
             Tab::Lag => "Lag",
             Tab::Perf => "Perf",
@@ -125,8 +121,6 @@ pub fn toggle(cx: &mut App) {
 pub struct DebugConsole {
     pub(super) tab: Tab,
     pub(super) auto_refresh: bool,
-    pub(super) cto_period: CtoPeriod,
-    pub(super) cto_advanced: bool,
     pub(super) events_all: bool,
     pub(super) lag_all: bool,
     pub(super) perf_slow_only: bool,
@@ -158,8 +152,6 @@ impl DebugConsole {
         let mut console = Self {
             tab,
             auto_refresh: true,
-            cto_period: CtoPeriod::Session,
-            cto_advanced: false,
             events_all: true,
             lag_all: false,
             perf_slow_only: true,
@@ -310,7 +302,6 @@ impl DebugConsole {
     fn body(&mut self, chrome: Chrome, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match self.tab {
             Tab::State => self.state_tab(chrome, cx),
-            Tab::TokenOptimizer => self.token_optimizer_tab(chrome, cx),
             Tab::Events => self.events_tab(chrome, cx),
             Tab::Lag => self.lag_tab(chrome, cx),
             Tab::Perf => self.perf_tab(chrome, cx),

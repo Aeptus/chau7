@@ -16,7 +16,6 @@ EXPECTED_ARTIFACTS = {
     "Chau7": "Contents/MacOS/Chau7",
     "chau7-next-mcp-bridge": "Contents/MacOS/chau7-next-mcp-bridge",
     "chau7-next-cli": "Contents/MacOS/chau7-next-cli",
-    "chau7-optim": "Contents/MacOS/chau7-optim",
     "chau7-md": "Contents/MacOS/chau7-md",
     "chau7-remote": "Contents/MacOS/chau7-remote",
     "chau7-proxy": "Contents/MacOS/chau7-proxy",
@@ -103,7 +102,7 @@ def main() -> int:
 
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, dict) or set(artifacts) != set(EXPECTED_ARTIFACTS):
-        raise SystemExit("error: production bundle must contain exactly the seven release executables")
+        raise SystemExit("error: production bundle must contain exactly the declared release executables")
 
     for name, relative_path in EXPECTED_ARTIFACTS.items():
         artifact = app / relative_path

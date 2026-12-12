@@ -163,7 +163,6 @@ mod tests {
                 "tab_submit_prompt",
                 "tab_close",
                 "tab_output",
-                "tab_set_cto",
                 "tab_rename",
                 "tab_request_control",
                 "tab_release_control",

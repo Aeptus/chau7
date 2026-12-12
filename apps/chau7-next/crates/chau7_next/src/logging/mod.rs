@@ -56,7 +56,7 @@ const FEED_CAPACITY: usize = 2000;
 /// Log a category line through the `log` crate:
 /// `log_cat!(Tabs, Info, "closed {} tabs", n)`. The category is one of
 /// `App Tabs Terminal Render Input Notifications Snippets Network Perf Memory
-/// Recovery CTO`; the level one of `Trace Debug Info Warn Error`.
+/// Recovery`; the level one of `Trace Debug Info Warn Error`.
 #[allow(unused_macros)]
 macro_rules! log_cat {
     ($category:ident, $level:ident, $($arg:tt)+) => {

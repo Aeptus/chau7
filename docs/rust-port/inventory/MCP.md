@@ -3,7 +3,7 @@
 Swift: `apps/chau7-macos/Sources/Chau7/MCP/` (5 files, 2,394 lines), plus the former standalone Swift MCP bridge (removed), `Chau7Core/MCPProfile.swift`, `Chau7Core/MCPPermissionMode.swift`, settings UI in `Settings/Views/MCPSettingsView.swift`
 Swift tests: `MCP/MCPCommandFilterTests.swift`, `MCP/MCPProfileTests.swift` (also `MCPApprovalResultTests`, `MCPPermissionModeTests`, `MCPTabContextTests`), `MCP/TerminalControlServiceTests.swift`
 Wave: 3 (see README.md)
-Depends on: Overlay, Terminal (done); Telemetry (run_* and session_* tools), Repository and History (repo_* tools), TokenOptimization (tab_set_cto), Remote (iOS approval), Profiles (`ProfileSwitchRule` matching), Settings, Runtime (runtime_* tools)
+Depends on: Overlay, Terminal (done); Telemetry (run_* and session_* tools), Repository and History (repo_* tools), Remote (iOS approval), Profiles (`ProfileSwitchRule` matching), Settings, Runtime (runtime_* tools)
 
 Chau7 runs an MCP server on a Unix socket so AI agents (Claude Code, Codex, Cursor, Windsurf) can list, open, drive and read terminal tabs, query AI run telemetry, keep per-repo notes and orchestrate other agents. A small bridge binary turns the agent's stdio into the socket connection, and Chau7 registers that bridge in each agent's config on launch. Every command an agent runs can be filtered by allow/block lists, profiles and an approval dialog.
 
@@ -27,7 +27,7 @@ Chau7 runs an MCP server on a Unix socket so AI agents (Claude Code, Codex, Curs
 | MCP-014 | Tool `run_latest_for_repo`: most recent run for `repo_path`, optional `provider` | `MCP/TelemetryQueryService.swift` |  | `chau7_next/src/mcp/tools/telemetry.rs`, chau7_next/src/telemetry.rs | done |  |
 | MCP-015 | Tool `session_list`: AI sessions with run counts, optional `repo_path`, `active_only` | `MCP/TelemetryQueryService.swift` |  | `chau7_next/src/mcp/tools/telemetry.rs`, chau7_next/src/telemetry.rs | done |  |
 | MCP-016 | Tool `session_current`: currently active AI runs | `MCP/TelemetryQueryService.swift` |  | `chau7_next/src/mcp/tools/telemetry.rs`, chau7_next/src/telemetry.rs | done |  |
-| MCP-017 | Tool `tab_list`: every tab in every window with `window_id`, title, status, cwd, prompt state, MCP flag, CTO state, active app, git branch, repo root/description/labels (`status`/`is_at_prompt` follow the AI CLI's history state, `effectiveStatus`) | `MCP/TerminalControlService.swift` | `TerminalControlServiceTests` | `chau7_next/src/mcp/tools/tabs.rs`, `chau7_next/src/workspace/mcp.rs`, `chau7_next_core/src/history_monitor.rs` | done |  |
+| MCP-017 | Tool `tab_list`: every tab in every window with `window_id`, title, status, cwd, prompt state, MCP flag, active app, git branch, repo root/description/labels (`status`/`is_at_prompt` follow the AI CLI's history state, `effectiveStatus`) | `MCP/TerminalControlService.swift` | `TerminalControlServiceTests` | `chau7_next/src/mcp/tools/tabs.rs`, `chau7_next/src/workspace/mcp.rs`, `chau7_next_core/src/history_monitor.rs` | done |  |
 | MCP-018 | Tool `tab_create`: opens a background tab (optional `directory`, `window_id`), marks it MCP-controlled, groups it by repo, returns `tab_id` and `shell_loading`; refused when MCP is disabled, the directory does not exist, or the MCP tab limit is reached | `MCP/TerminalControlService.swift` | `TerminalControlServiceTests` | `chau7_next/src/mcp/tools/tabs.rs`, `chau7_next/src/workspace/mcp.rs` | done |  |
 | MCP-019 | Tool `tab_exec`: runs a command in a tab at the prompt; queued if the shell is still loading; error if a process is running; passes the command filter first | `MCP/TerminalControlService.swift` |  | `chau7_next/src/mcp/tools/tabs.rs`, `chau7_next/src/mcp/approval.rs` | done |  |
 | MCP-020 | Tool `tab_status`: tab summary plus `shell_loading`, child processes (pid, name, cpu, rss) and the active telemetry run, keyed by the focused terminal's `tab_identifier` as in Swift (status as MCP-017) | `MCP/TerminalControlService.swift` | `TerminalControlServiceTests` | chau7_next/src/mcp/tools/tabs.rs (status), chau7_next/src/workspace/mcp.rs, chau7_next/src/telemetry.rs (McpTelemetry) | done |  |
@@ -36,7 +36,7 @@ Chau7 runs an MCP server on a Unix socket so AI agents (Claude Code, Codex, Curs
 | MCP-023 | Tool `tab_submit_prompt`: presses Enter in a tab | `MCP/TerminalControlService.swift` |  | `chau7_next/src/mcp/tools/tabs.rs` | done |  |
 | MCP-024 | Tool `tab_close`: closes a tab without the warning; refuses when its displayed session is Running, WaitingForInput, ApprovalRequired or Stuck unless `force` | `MCP/TerminalControlService.swift` |  | `chau7_next/src/mcp/tools/tabs.rs`, `chau7_next/src/workspace/mcp.rs` | done | Published 1b8a7003: current Swift TerminalControlService.closeTab resolves displaySession before its four-state check; Next resolves the focused pane and uses the same predicate. Exhaustive actual Cargo regression covers all seven status variants. Strict workspace/all-target Clippy and full combined 435 app/2363 core tests passed (one app and one doctest ignored); no sibling-pane policy added. |
 | MCP-025 | Tool `tab_output`: last N lines (default 50, max 10,000, 512 KB cap) from the scrollback, or from the ANSI-stripped AI PTY log with `source=pty_log`; `wait_for_stable_ms` (max 30 s) waits until output stops changing | `MCP/TerminalControlService.swift` |  | `chau7_next/src/mcp/tools/tabs.rs`, `chau7_next_core/src/mcp/output.rs`, `chau7_next/src/ai/session_log.rs` (last_ai_log_path) | done |  |
-| MCP-026 | Tool tab_set_cto: per-tab token optimization override default/forceOn/forceOff; refused when token optimization is off globally | `MCP/TerminalControlService.swift` |  | chau7_next/src/workspace/mcp.rs; chau7_next/src/cto/mod.rs | done |  |
+| MCP-026 | Tool tab_set_cto: per-tab token optimization override default/forceOn/forceOff; refused when token optimization is off globally | `MCP/TerminalControlService.swift` |  |  | dropped |  |
 | MCP-027 | Tool `tab_rename`: sets or clears (empty string) a tab's custom title on every split of the tab | `MCP/TerminalControlService.swift` | `TerminalControlServiceTests` | `chau7_next/src/mcp/tools/tabs.rs`, `chau7_next/src/workspace/mcp.rs` | done |  |
 | MCP-028 | Tool `repo_get_metadata`: description, labels, favorite files, top 10 frequent commands and repo stats (commands, success rate, runs, tokens, cost, top tools) | `MCP/TerminalControlService.swift` |  | `chau7_next/src/mcp/tools/repo.rs`, `chau7_next/src/seams.rs` (HistoryDb with the telemetry store), `chau7_next/src/telemetry.rs` (ai_repo_stats) | done |  |
 | MCP-029 | Tool `repo_set_metadata`: updates only the given fields (description, labels, favorite files); Rust writes them to its own metadata overlay, never to the repo | `MCP/TerminalControlService.swift` |  | `chau7_next/src/mcp/tools/repo.rs` | done |  |
@@ -120,7 +120,7 @@ Chau7 runs an MCP server on a Unix socket so AI agents (Claude Code, Codex, Curs
 ### Tool response shapes (agents parse these)
 
 - Tab summary keys: `tab_id`, `title`, `status`, `cwd`, `is_at_prompt`,
-  `is_mcp_controlled`, `cto_active`, `cto_override`, optional `raw_status`,
+  `is_mcp_controlled`, optional `raw_status`,
   `raw_is_at_prompt`, `active_app`, `raw_active_app`, `git_branch`, `repo_root`,
   `repo_description`, `repo_labels`; `tab_list` adds `window_id`.
 - `tab_create`: `{tab_id, window_id, status:"created", shell_loading}`.
@@ -130,7 +130,7 @@ Chau7 runs an MCP server on a Unix socket so AI agents (Claude Code, Codex, Curs
   requested lines. Stability wait polls every 250 ms and returns once output is
   unchanged for `min(wait, 500)` ms; the fingerprint is (byte count, SHA-256 of
   the last 4 KB). `pty_log` reads the tail (1,024,000 bytes) of the tab's last AI PTY log.
-- `tab_set_cto`: `{ok, cto_active, cto_override}`; `tab_rename`: `{ok, title}`.
+- `tab_rename`: `{ok, title}`.
 - `tab_status` extras: `processes[{pid,name,cpu_percent,rss_bytes,footprint_bytes}]`,
   `active_run{run_id, provider, started_at, session_id, duration_so_far_ms}`.
 - Telemetry tools return the `TelemetryRun`/turn/tool-call Codable structs

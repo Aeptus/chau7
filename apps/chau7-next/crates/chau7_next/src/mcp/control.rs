@@ -49,7 +49,7 @@ fn identity(tab_id: &str, cx: &mut App) -> Option<(Uuid, String)> {
     Some((uuid, session.read(cx).tab_identifier.clone()))
 }
 /// Mandatory final-hop check after an approval and immediately before input,
-/// close, rename or CTO mutation. Internal origins are bypassed by the router,
+/// close or rename. Internal origins are bypassed by the router,
 /// using the private ToolContext origin, never a client-provided owner string.
 pub fn authorize_mutation_on_main(tab_id: &str, owner: &str, cx: &mut App) -> Result<(), String> {
     if !Settings::get(cx).mcp.enabled {

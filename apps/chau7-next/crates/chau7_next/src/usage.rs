@@ -54,7 +54,7 @@ pub struct UsageView {
     pub refreshing: bool,
     pub capture_working: bool,
     pub recent_consumption:
-        Option<Vec<chau7_next_core::token_optimization::ProviderConsumptionStats>>,
+        Option<Vec<chau7_next_core::telemetry::consumption::ProviderConsumptionStats>>,
 }
 #[derive(Default)]
 struct ProviderHealth {

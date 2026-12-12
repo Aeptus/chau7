@@ -16,7 +16,6 @@ This repository keeps public-facing documentation close to the code it describes
 - [`rust-port/PARITY.md`](rust-port/PARITY.md): implementation inventory and revision-scoped validation status
 - [`rust-port/PRODUCTION-RELEASE.md`](rust-port/PRODUCTION-RELEASE.md): release candidate, migration, and production release process
 - [`CHANGELOG.md`](../CHANGELOG.md): release and shipped-change history
-- [`crates/chau7_optim/README.md`](../crates/chau7_optim/README.md): Context Token Optimization helper (RTK-derived)
 - [`crates/chau7_terminal/README.md`](../crates/chau7_terminal/README.md): Rust terminal crate build and source overview
 - [`crates/chau7_terminal/FFI_DESIGN.md`](../crates/chau7_terminal/FFI_DESIGN.md): FFI contract, memory rules, and thread safety
 - [`services/chau7-relay/README.md`](../services/chau7-relay/README.md): remote relay build and deployment notes

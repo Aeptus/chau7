@@ -267,9 +267,6 @@ pub struct ShellSession {
     blocks: CommandBlockList,
     pending_block_id: Option<uuid::Uuid>,
     events: Vec<ShellSessionEvent>,
-    /// CTO input prefix added to each typed line before it is recorded
-    /// (`applyCTOPrefixIfNeeded`); the shell still runs the typed text.
-    input_prefix: Option<String>,
 }
 
 impl ShellSession {
@@ -312,17 +309,11 @@ impl ShellSession {
             blocks: CommandBlockList::new(),
             pending_block_id: None,
             events: Vec::new(),
-            input_prefix: None,
         }
     }
 
     pub fn set_config(&mut self, config: ShellSessionConfig) {
         self.config = config;
-    }
-
-    /// The CTO input prefix for this session (`None` for no prefix).
-    pub fn set_input_prefix(&mut self, prefix: Option<String>) {
-        self.input_prefix = prefix;
     }
 
     pub fn status(&self) -> CommandStatus {
@@ -541,10 +532,6 @@ impl ShellSession {
         now: f64,
     ) {
         let sanitized = escape_sanitizer::sanitize(line);
-        let sanitized = match &self.input_prefix {
-            Some(prefix) => crate::cto_wrappers::apply_input_prefix(&sanitized, prefix),
-            None => sanitized,
-        };
         let trimmed = sanitized.trim();
         if trimmed.is_empty() {
             self.pending_command_line = None;
@@ -1619,21 +1606,6 @@ mod tests {
             _ => None,
         });
         assert_eq!(c.fallback_completion_seconds, 5.0);
-    }
-
-    #[test]
-    fn cto_prefix_is_added_to_the_recorded_line_only() {
-        let mut s = session();
-        s.set_input_prefix(Some("/think".into()));
-        s.handle_input("ls -la\r", false, &Ctx, 1.0);
-        assert_eq!(s.pending_command(), Some("/think ls -la"));
-        assert!(s.take_events().contains(&ShellSessionEvent::HistoryLine {
-            command: "/think ls -la".into(),
-            sensitive: false
-        }));
-        s.set_input_prefix(None);
-        s.handle_input("pwd\r", false, &Ctx, 2.0);
-        assert_eq!(s.pending_command(), Some("pwd"));
     }
 
     #[test]

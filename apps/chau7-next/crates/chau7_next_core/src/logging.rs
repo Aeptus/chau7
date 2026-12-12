@@ -69,11 +69,10 @@ pub enum LogCategory {
     Performance,
     Memory,
     Recovery,
-    Cto,
 }
 
 impl LogCategory {
-    pub const ALL: [LogCategory; 12] = [
+    pub const ALL: [LogCategory; 11] = [
         LogCategory::App,
         LogCategory::Tabs,
         LogCategory::Terminal,
@@ -85,7 +84,6 @@ impl LogCategory {
         LogCategory::Performance,
         LogCategory::Memory,
         LogCategory::Recovery,
-        LogCategory::Cto,
     ];
 
     /// Raw value, written between brackets in the line.
@@ -102,7 +100,6 @@ impl LogCategory {
             LogCategory::Performance => "Perf",
             LogCategory::Memory => "Memory",
             LogCategory::Recovery => "Recovery",
-            LogCategory::Cto => "CTO",
         }
     }
 
@@ -119,7 +116,6 @@ impl LogCategory {
             LogCategory::Performance => "\u{26A1}",
             LogCategory::Memory => "\u{1F9E0}",
             LogCategory::Recovery => "\u{1F527}",
-            LogCategory::Cto => "\u{1F9E9}",
         }
     }
 
@@ -457,9 +453,8 @@ mod tests {
 
     #[test]
     fn categories_match_swift() {
-        assert_eq!(LogCategory::ALL.len(), 12);
+        assert_eq!(LogCategory::ALL.len(), 11);
         assert_eq!(LogCategory::Performance.label(), "Perf");
-        assert_eq!(LogCategory::Cto.os_log_category(), "cto");
         assert_eq!(LogCategory::from_label("Tabs"), Some(LogCategory::Tabs));
         assert_eq!(LogCategory::from_label("tabs"), None);
     }

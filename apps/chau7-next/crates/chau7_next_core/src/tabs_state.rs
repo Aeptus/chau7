@@ -10,7 +10,6 @@
 //! module only tracks ids and metadata so it can be tested in isolation.
 
 use crate::tab_bar_layout::{TabBarLayoutItem, TabBarLayoutTab, coalesced_order, display_items};
-use crate::token_optimization::{TabTokenOptOverride, TokenOptimizationMode};
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
@@ -145,8 +144,6 @@ pub struct TabMeta {
     pub manual_color_override: bool,
     /// Opened by an MCP client (`isMCPControlled`).
     pub mcp_controlled: bool,
-    /// Per-tab token optimization override (`tokenOptOverride`).
-    pub token_opt_override: TabTokenOptOverride,
     /// Stable identity of the tab (`OverlayTab.id`): what MCP clients use as
     /// `tab_id`, and the `tab_id` of events. Kept when the tab moves to
     /// another window and across relaunch (set it with [`Self::set_uuid`]).
@@ -171,7 +168,6 @@ impl TabMeta {
             auto_color: None,
             manual_color_override: false,
             mcp_controlled: false,
-            token_opt_override: TabTokenOptOverride::Default,
             uuid,
         }
     }
@@ -212,26 +208,6 @@ impl TabMeta {
     }
 }
 
-/// `toggleTokenOpt(for:)`: the next per-tab override when the hover card
-/// button is clicked; `None` when the mode is off.
-pub fn next_token_opt_override(
-    mode: TokenOptimizationMode,
-    current: TabTokenOptOverride,
-) -> Option<TabTokenOptOverride> {
-    use TabTokenOptOverride as O;
-    use TokenOptimizationMode as M;
-    Some(match (mode, current) {
-        (M::Off, _) => return None,
-        (M::AllTabs, O::Default) => O::ForceOff,
-        (M::AllTabs, _) => O::Default,
-        (M::AiOnly, O::Default) => O::ForceOff,
-        (M::AiOnly, O::ForceOff) => O::ForceOn,
-        (M::AiOnly, O::ForceOn) => O::Default,
-        (M::Manual, O::Default) => O::ForceOn,
-        (M::Manual, _) => O::Default,
-    })
-}
-
 /// Repository roots for each split-tab role. Kept together to make it
 /// difficult to accidentally reconcile one role using another role's root.
 #[derive(Debug, Clone, Default)]
@@ -239,26 +215,6 @@ struct RepositoryRoots {
     focused: Option<String>,
     primary: Option<String>,
     presentation: Option<String>,
-}
-
-/// `optimizerOverrideState`: `Some(active)` only when the tab deviates from
-/// its mode's default behavior.
-pub fn token_opt_override_state(
-    mode: TokenOptimizationMode,
-    current: TabTokenOptOverride,
-) -> Option<bool> {
-    use TabTokenOptOverride as O;
-    use TokenOptimizationMode as M;
-    match (mode, current) {
-        (M::Off, _) => None,
-        (M::AllTabs, O::ForceOff) => Some(false),
-        (M::AllTabs, _) => None,
-        (M::Manual, O::ForceOn) => Some(true),
-        (M::Manual, _) => None,
-        (M::AiOnly, O::ForceOn) => Some(true),
-        (M::AiOnly, O::ForceOff) => Some(false),
-        (M::AiOnly, O::Default) => None,
-    }
 }
 
 /// `updateAutoColor`: the tab color for a command line, from the AI tool
@@ -982,43 +938,6 @@ mod tests {
         let mut s = state_with(1);
         assert_eq!(s.close(1, None), CloseOutcome::CloseWindow);
         assert_eq!(s.len(), 1);
-    }
-
-    #[test]
-    fn token_opt_override_cycles() {
-        use TabTokenOptOverride as O;
-        use TokenOptimizationMode as M;
-        assert_eq!(next_token_opt_override(M::Off, O::Default), None);
-        assert_eq!(
-            next_token_opt_override(M::AllTabs, O::Default),
-            Some(O::ForceOff)
-        );
-        assert_eq!(
-            next_token_opt_override(M::AllTabs, O::ForceOff),
-            Some(O::Default)
-        );
-        assert_eq!(
-            next_token_opt_override(M::AiOnly, O::Default),
-            Some(O::ForceOff)
-        );
-        assert_eq!(
-            next_token_opt_override(M::AiOnly, O::ForceOff),
-            Some(O::ForceOn)
-        );
-        assert_eq!(
-            next_token_opt_override(M::AiOnly, O::ForceOn),
-            Some(O::Default)
-        );
-        assert_eq!(
-            next_token_opt_override(M::Manual, O::Default),
-            Some(O::ForceOn)
-        );
-        assert_eq!(
-            token_opt_override_state(M::AllTabs, O::ForceOff),
-            Some(false)
-        );
-        assert_eq!(token_opt_override_state(M::Manual, O::ForceOn), Some(true));
-        assert_eq!(token_opt_override_state(M::AiOnly, O::Default), None);
     }
 
     #[test]

@@ -262,7 +262,6 @@ pub struct PaneTree {
     restore_activation: Option<gpui::Task<()>>,
     identity_hydration: Option<gpui::Task<()>>,
     identity_generation: u64,
-    restore_override: chau7_next_core::token_optimization::TabTokenOptOverride,
     restore_release_registered: bool,
     restored_metadata: HashMap<PaneId, SavedPane>,
     root: Option<Node<PaneItem>>,
@@ -336,7 +335,6 @@ impl PaneTree {
             restore_activation: None,
             identity_hydration: None,
             identity_generation: 0,
-            restore_override: chau7_next_core::token_optimization::TabTokenOptOverride::Default,
             restore_release_registered: false,
             restored_metadata: HashMap::new(),
             root: None,
@@ -511,12 +509,6 @@ impl PaneTree {
             session.read(cx).mark_restore_surface(visible);
         }
     }
-    pub(crate) fn set_restore_override(
-        &mut self,
-        value: chau7_next_core::token_optimization::TabTokenOptOverride,
-    ) {
-        self.restore_override = value;
-    }
     /// Restore saved prompt input for every command-bearing tab without
     /// selecting it. The shell still validates its own prompt before receiving
     /// bytes, and the command is written without a line terminator.
@@ -561,7 +553,6 @@ impl PaneTree {
                 );
             }
 
-            let token_override = self.restore_override;
             let cwd = self.deferred_cwd.clone().or_else(|| saved.cwd.clone());
             let mut active =
                 Self::from_saved_prepared(Some(&prepared.saved), cwd, owner, window, cx);
@@ -575,13 +566,11 @@ impl PaneTree {
                 .map(|pane| (pane.id, pane.clone()))
                 .collect();
             active.retain_archived_context(&prepared.saved);
-            active.restore_override = token_override;
             if let Some(owner) = owner {
                 active.set_owner_tab(owner, window, cx);
             }
             for (pane, session) in active.pane_sessions(cx) {
                 session.update(cx, |session, cx| {
-                    session.set_token_opt_override(token_override, false);
                     session.set_restore_selected(selected);
                     session.mark_restore_surface(window.is_visible());
                     if let Some(prepared) = prepared.panes.get(&pane) {

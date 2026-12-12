@@ -18,8 +18,6 @@ pub mod command_center;
 pub mod command_detection;
 pub mod command_risk;
 pub mod config;
-pub mod cto_monitor;
-pub mod cto_wrappers;
 pub mod danger_highlight;
 pub mod dangerous_guard_store;
 pub mod dashboard;
@@ -117,7 +115,6 @@ pub mod terminal_import;
 pub mod terminal_key_press;
 pub mod terminal_prompt_notification;
 pub mod terminal_title;
-pub mod token_optimization;
 pub mod welcome;
 
 pub mod work_profiler;

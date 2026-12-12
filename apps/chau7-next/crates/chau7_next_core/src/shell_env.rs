@@ -251,8 +251,8 @@ pub enum EnvChange {
 /// `DataRoot::swift_shell_paths` (the only place that knows them).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SwiftShellPaths {
-    /// Token optimizer wrappers, put in front of `PATH`.
-    pub cto_bin: std::path::PathBuf,
+    /// Retired wrappers stripped from shells inherited from older installations.
+    pub legacy_wrapper_dir: std::path::PathBuf,
     /// Per-tab shell history (`HISTFILE=<dir>/<tab>.zsh_history`).
     pub history_dir: std::path::PathBuf,
     /// Last component of the Swift app's temporary shell integration folder
@@ -265,14 +265,24 @@ pub struct SwiftShellPaths {
 /// (`open -a "Chau7 Next"` or `cargo run`). Without this, shells in Chau7 Next
 /// would report events to Chau7's sockets and logs, write Chau7's per-tab
 /// history files, and route API calls through Chau7's analytics proxy. The
-/// Swift app's token optimizer wrappers and Codex proxy wrapper are dropped
+/// retired command wrappers and Codex proxy wrapper are dropped
 /// from `PATH`, so commands in Chau7 Next never go through Chau7's wrappers.
 pub fn inherited_cleanup(vars: &[(String, String)], swift: &SwiftShellPaths) -> Vec<EnvChange> {
     let get = |key: &str| vars.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str());
     let mut changes = Vec::new();
     if let Some(path) = get("PATH") {
-        let cto = swift.cto_bin.to_string_lossy();
-        let mut wrappers = vec![cto.trim_end_matches('/').to_string()];
+        let legacy = &swift.legacy_wrapper_dir;
+        let mut wrappers = vec![legacy.to_string_lossy().trim_end_matches('/').to_owned()];
+        if let Some(base) = legacy.parent() {
+            wrappers.push(base.join("rust-v1/cto_bin").to_string_lossy().into_owned());
+            if let Some(home) = base.parent() {
+                wrappers.push(
+                    home.join(".chau7-next/cto_bin")
+                        .to_string_lossy()
+                        .into_owned(),
+                );
+            }
+        }
         if let Some(codex) = get("CHAU7_NEXT_CODEX_PROXY_WRAPPER_DIR").filter(|d| !d.is_empty()) {
             wrappers.push(codex.trim_end_matches('/').to_string());
         }
@@ -565,10 +575,10 @@ mod tests {
             .collect()
     }
 
-    fn cto() -> &'static SwiftShellPaths {
+    fn legacy_paths() -> &'static SwiftShellPaths {
         static PATHS: std::sync::OnceLock<SwiftShellPaths> = std::sync::OnceLock::new();
         PATHS.get_or_init(|| SwiftShellPaths {
-            cto_bin: "/h/sw/cto_bin".into(),
+            legacy_wrapper_dir: "/h/sw/cto_bin".into(),
             history_dir: "/h/sw/history".into(),
             integration_dir_name: "swift-shell",
         })
@@ -583,16 +593,19 @@ mod tests {
                 ("ANTHROPIC_BASE_URL", "http://127.0.0.1:18080"),
                 ("ZDOTDIR", "/h/.config/zsh"),
             ]),
-            cto(),
+            legacy_paths(),
         );
         assert_eq!(changes, vec![EnvChange::Remove("CHAU7_TAB_ID".into())]);
     }
 
     #[test]
     fn cleanup_removes_claudecode() {
-        let changes = inherited_cleanup(&vars(&[("CLAUDECODE", "1"), ("HOME", "/h")]), cto());
+        let changes = inherited_cleanup(
+            &vars(&[("CLAUDECODE", "1"), ("HOME", "/h")]),
+            legacy_paths(),
+        );
         assert_eq!(changes, vec![EnvChange::Remove("CLAUDECODE".into())]);
-        assert!(inherited_cleanup(&vars(&[("HOME", "/h")]), cto()).is_empty());
+        assert!(inherited_cleanup(&vars(&[("HOME", "/h")]), legacy_paths()).is_empty());
     }
 
     #[test]
@@ -606,7 +619,7 @@ mod tests {
                 ("ANTHROPIC_BASE_URL", "http://127.0.0.1:18080"),
                 ("OPENAI_BASE_URL", "https://api.example.com/v1"),
             ]),
-            cto(),
+            legacy_paths(),
         );
         assert!(changes.contains(&EnvChange::Remove("CHAU7_SESSION_ID".into())));
         assert!(changes.contains(&EnvChange::Remove("CHAU7_USER_ZDOTDIR".into())));
@@ -624,22 +637,25 @@ mod tests {
                 ("CHAU7_USER_ZDOTDIR", ""),
                 ("ZDOTDIR", "/tmp/chau7-zsh"),
             ]),
-            cto(),
+            legacy_paths(),
         );
         assert!(changes.contains(&EnvChange::Remove("ZDOTDIR".into())));
     }
 
     #[test]
-    fn cleanup_drops_the_swift_wrapper_folder_from_path() {
+    fn cleanup_drops_retired_wrapper_directories_but_keeps_other_path_entries() {
         let changes = inherited_cleanup(
-            &vars(&[("PATH", "/h/sw/cto_bin:/usr/bin:/h/sw/cto_bin/:/bin")]),
-            cto(),
+            &vars(&[(
+                "PATH",
+                "/h/sw/cto_bin:/usr/bin:/h/sw/rust-v1/cto_bin:/h/sw/cto_bin/:/h/.chau7-next/cto_bin:/bin",
+            )]),
+            legacy_paths(),
         );
         assert_eq!(
             changes,
             vec![EnvChange::Set("PATH".into(), "/usr/bin:/bin".into())]
         );
-        assert!(inherited_cleanup(&vars(&[("PATH", "/usr/bin")]), cto()).is_empty());
+        assert!(inherited_cleanup(&vars(&[("PATH", "/usr/bin")]), legacy_paths()).is_empty());
     }
 
     #[test]
@@ -663,7 +679,7 @@ mod tests {
                     "https://127.0.0.1:18081/_chau7/project/x/v1",
                 ),
             ]),
-            cto(),
+            legacy_paths(),
         );
         assert!(changes.contains(&EnvChange::Remove("HISTFILE".into())));
         assert!(changes.contains(&EnvChange::Set("PATH".into(), "/usr/bin".into())));
@@ -704,7 +720,7 @@ mod tests {
                 ("CODEX_CA_CERTIFICATE", "/h/user-ca.pem"),
                 ("SSL_CERT_FILE", "/h/ssl.pem"),
             ]),
-            cto(),
+            legacy_paths(),
         );
         assert!(changes.contains(&EnvChange::Set("PATH".into(), "/usr/bin".into())));
         assert!(changes.contains(&EnvChange::Set(
@@ -727,7 +743,7 @@ mod tests {
                 ("XDG_CONFIG_HOME", "/h/.config"),
                 ("ANTHROPIC_CUSTOM_HEADERS", "X-Team: a"),
             ]),
-            cto(),
+            legacy_paths(),
         );
         assert_eq!(changes, vec![EnvChange::Remove("TERM_PROGRAM".into())]);
     }
@@ -742,7 +758,7 @@ mod tests {
                     "X-Chau7-Session: s\nX-Chau7-Tab: t",
                 ),
             ]),
-            cto(),
+            legacy_paths(),
         );
         assert!(changes.contains(&EnvChange::Remove("ANTHROPIC_CUSTOM_HEADERS".into())));
     }

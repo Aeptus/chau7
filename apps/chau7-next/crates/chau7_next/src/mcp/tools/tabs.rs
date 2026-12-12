@@ -15,7 +15,6 @@ use chau7_next_core::mcp::output::{
 use chau7_next_core::mcp_profile::MCPTabContext;
 use chau7_next_core::shell_session::CommandStatus;
 use chau7_next_core::terminal_key_press::TerminalKeyPress;
-use chau7_next_core::token_optimization::{TabTokenOptOverride, TokenOptimizationMode};
 use gpui::{AnyWindowHandle, App};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -26,7 +25,7 @@ use crate::mcp::windows::{McpTab, find_tab, parse_tab_id, windows};
 use crate::pane::PaneTree;
 use crate::settings::Settings;
 use crate::workspace::AppData;
-use crate::workspace::mcp::{CpuSamples, sample_processes, token_optimization_mode, uuid_string};
+use crate::workspace::mcp::{CpuSamples, sample_processes, uuid_string};
 
 const NO_WINDOW: &str = "No active Chau7 window";
 
@@ -140,18 +139,6 @@ pub fn definitions() -> Vec<Value> {
             }),
         ),
         tool(
-            "tab_set_cto",
-            "Set the CTO (Command Token Optimization) override for a tab. 'default' follows the global mode, 'forceOn' always active, 'forceOff' always inactive.",
-            json!({
-                "type": "object",
-                "properties": {
-                    "tab_id": {"type": "string", "description": "Tab UUID"},
-                    "override": {"type": "string", "description": "Override value: 'default', 'forceOn', or 'forceOff'"}
-                },
-                "required": ["tab_id", "override"]
-            }),
-        ),
-        tool(
             "tab_rename",
             "Set a custom title for a tab. Pass an empty string to clear the custom title.",
             json!({
@@ -222,19 +209,6 @@ pub fn call(name: &str, args: &Map<String, Value>, ctx: &ToolContext) -> Option<
                 ctx,
             ),
             None => json_error("tab_id is required"),
-        },
-        "tab_set_cto" => match (tab_id, arg_str(args, "override")) {
-            (Some(tab_id), Some(value)) => {
-                let value = value.to_string();
-                main.call(move |cx| {
-                    if let Err(error) = authorize(&tab_id, owner.as_deref(), cx) {
-                        return error;
-                    }
-                    set_cto(&tab_id, &value, cx)
-                })
-                .unwrap_or_else(no_window)
-            }
-            _ => json_error("tab_id and override are required"),
         },
         "tab_rename" => match (tab_id, arg_str(args, "title")) {
             (Some(tab_id), Some(title)) => {
@@ -1033,46 +1007,6 @@ fn pty_log_output(tab_id: &str, lines: usize, ctx: &ToolContext) -> String {
         "output": output,
         "lines": count,
         "source": "pty_log"
-    }))
-}
-
-fn set_cto(tab_id: &str, value: &str, cx: &mut App) -> String {
-    let Some(value) = TabTokenOptOverride::ALL
-        .into_iter()
-        .find(|o| o.raw_value() == value)
-    else {
-        let valid: Vec<&str> = TabTokenOptOverride::ALL
-            .iter()
-            .map(|o| o.raw_value())
-            .collect();
-        return json_error(&format!(
-            "Invalid override value: {value}. Valid values: {}",
-            valid.join(", ")
-        ));
-    };
-    if parse_tab_id(tab_id).is_none() {
-        return json_error(&format!("Invalid tab ID: {tab_id}"));
-    }
-    let Some(tab) = find_tab(tab_id, cx) else {
-        return not_found(tab_id);
-    };
-    if token_optimization_mode(cx) == TokenOptimizationMode::Off {
-        return json_error(
-            "Token optimization is globally disabled (mode=off). Enable it in settings first.",
-        );
-    }
-    let result = tab
-        .window
-        .workspace
-        .update(cx, |ws, cx| ws.mcp_set_cto(tab.tab, value, cx));
-    let Some((active, value)) = result else {
-        return not_found(tab_id);
-    };
-    log::info!("MCP: setCTO tab {tab_id} override={}", value.raw_value());
-    encode_sorted(&json!({
-        "ok": true,
-        "cto_active": active,
-        "cto_override": value.raw_value()
     }))
 }
 

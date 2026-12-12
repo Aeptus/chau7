@@ -5,7 +5,7 @@
 //!
 //! # Adding to the console from another module
 //!
-//! The console shows what the base has: state, token optimizer, events, lag,
+//! The console shows what the base has: state, events, lag,
 //! perf, logs, report, analytics and health. Modules that arrive later
 //! plug into it through the functions below, all re-exported here and all
 //! taking `&mut App`. Nothing needs to change in `debug/` itself.
@@ -18,8 +18,8 @@
 //!   looks like the others.
 //! * [`record_event`]`(cx, `[`DebugEvent`]`{..})` feeds the Events tab and the
 //!   "Recent events" of bug reports (500 events kept). [`clear_events`] empties it.
-//! * [`set_token_optimizer_source`], [`set_analytics_source`] and
-//!   [`set_claude_sessions_source`] give the Token Optimizer, Analytics and
+//! * [`set_analytics_source`] and
+//!   [`set_claude_sessions_source`] give the Analytics and
 //!   State tabs their data; until set they show an empty note.
 //! * [`register_health_section`]`(cx, "Title", |cx| vec![HealthRow::new(..)])`
 //!   adds a box of rows to the Health tab (relay status, MCP server...).
@@ -46,9 +46,9 @@ use crate::actions::{ReportIssue, ShowChangedFiles, ShowFeatureProfiler, ToggleD
 pub use console::{AnalyticsMode, Tab, open as open_console};
 #[allow(unused_imports)]
 pub use registry::{
-    AnalyticsSource, DebugEvent, HealthRow, Panel, TokenOptimizerSource, clear_events,
-    record_event, register_health_section, register_panel, set_analytics_source,
-    set_claude_sessions_source, set_token_optimizer_source, unregister_panel,
+    AnalyticsSource, DebugEvent, HealthRow, Panel, clear_events, record_event,
+    register_health_section, register_panel, set_analytics_source, set_claude_sessions_source,
+    unregister_panel,
 };
 
 /// Bind the actions of the three windows.

@@ -38,8 +38,6 @@ macro_rules! bool_fields {
         );
         $visit!("showTabPath", $settings.tabs.show_path);
         $visit!("showTabGitIndicator", $settings.tabs.show_git_indicator);
-        $visit!("showTabCTOIndicator", $settings.tabs.show_cto_indicator);
-        $visit!("allowTabCTOToggle", $settings.tabs.allow_cto_toggle);
         $visit!(
             "showTabBroadcastIndicator",
             $settings.tabs.show_broadcast_indicator
@@ -150,10 +148,6 @@ macro_rules! bool_fields {
         $visit!(
             "hoverCardShowProcesses",
             $settings.hover_card.show_processes
-        );
-        $visit!(
-            "hoverCardShowTokenOptimization",
-            $settings.hover_card.show_token_optimization
         );
         $visit!(
             "hoverCardShowBroadcast",
@@ -618,7 +612,6 @@ mod tests {
         source.mcp.max_tabs = 9;
         source.remote.relay_url = "wss://owned.invalid/connect".into();
         source.proxy.port = 18092;
-        source.cto.mode = chau7_next_core::token_optimization::TokenOptimizationMode::AiOnly;
         // Use the same canonical domain loader as disk/profile persistence.
         let source = Settings::from_profile_text(&source.to_profile_text());
         let mut actual = Settings::default();

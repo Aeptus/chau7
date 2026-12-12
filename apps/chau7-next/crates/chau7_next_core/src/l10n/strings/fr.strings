@@ -1516,49 +1516,6 @@
 "debug.perfBytes" = "Octets";
 "debug.perfRecent" = "Événements récents";
 
-// MARK: - CTO Runtime Telemetry
-"cto.runtime.health" = "Santé du runtime";
-"cto.runtime.healthScore" = "Score de santé";
-"cto.runtime.healthSummaryHealthy" = "Sain";
-"cto.runtime.healthSummaryWarning" = "À vérifier";
-"cto.runtime.healthSummaryCritical" = "Attention requise";
-"cto.runtime.changeRate" = "Taux de changement des décisions";
-"cto.runtime.deferredSkipRate" = "Taux de sauts différés";
-"cto.runtime.deferredFlushRate" = "Taux de flush différé";
-"cto.runtime.activeSessionRatio" = "Ratio sessions actives";
-"cto.runtime.lastDecisionAge" = "Âge dernière décision";
-"cto.runtime.decisionIntervalAvg" = "Intervalle décision (moy.)";
-"cto.runtime.decisionIntervalMin" = "Intervalle décision (min)";
-"cto.runtime.decisionIntervalMax" = "Intervalle décision (max)";
-"cto.runtime.healthSignals" = "Signaux de santé";
-"cto.runtime.noHealthSignals" = "Aucun signal de santé";
-"cto.runtime.issue.lowChangeRate" = "Le taux de changement des décisions est bas";
-"cto.runtime.issue.highDeferredSkips" = "Trop de sauts différés";
-"cto.runtime.issue.lowDeferredFlushRate" = "Les flushes différés ne se résolvent pas";
-"cto.runtime.issue.staleDecisions" = "Aucune décision récente";
-"cto.runtime.issue.modeOffWithTrackedSessions" = "Mode désactivé alors que des sessions sont suivies";
-"cto.runtime.issue.lowDecisionThroughput" = "Aucune décision malgré des sessions suivies actives";
-"cto.runtime.recalcCount" = "Recalculs de décisions";
-"cto.runtime.createdCount" = "Drapeaux créés";
-"cto.runtime.removedCount" = "Drapeaux supprimés";
-"cto.runtime.unchangedCount" = "Inchangés";
-"cto.runtime.setupCount" = "Initialisations runtime";
-"cto.runtime.teardownCount" = "Arrêts runtime";
-"cto.runtime.modeChangeCount" = "Changements de mode";
-"cto.runtime.uptime" = "Temps de fonctionnement";
-"cto.runtime.rate" = "Décisions/min";
-"cto.runtime.pendingDeferred" = "Sessions différées en attente";
-"cto.runtime.deferredSet" = "Sets différés";
-"cto.runtime.deferredFlush" = "Flushes différés";
-"cto.runtime.deferredSkip" = "Sauts différés";
-"cto.runtime.deferredDelayCount" = "Échantillons de délai différé";
-"cto.runtime.deferredDelayMin" = "Délai différé (min / max / moy. / dernier)";
-"cto.runtime.reasonBreakdown" = "Raisons des décisions";
-"cto.runtime.recentDecisions" = "Décisions récentes";
-"cto.runtime.noRecentDecisions" = "Aucune décision enregistrée";
-"cto.runtime.refresh" = "Actualiser";
-"cto.runtime.reset" = "Réinitialiser";
-"cto.runtime.trackedSessions" = "Suivies";
 
 // MARK: - Alerts
 "alert.quit.title" = "Quitter Chau7 ?";
@@ -1961,65 +1918,6 @@
 "context.removeFromGroup" = "Retirer du groupe";
 "context.renameTab" = "Renommer l'onglet...";
 
-"cto.debug.noCommands" = "Aucune commande";
-"cto.health.allGood" = "Tout est en ordre";
-"cto.health.issues" = "Problèmes";
-"cto.health.mdDesc" = "Descriptions Markdown";
-"cto.health.mdNotInstalled" = "Markdown non installé";
-"cto.health.mdRenderer" = "Rendu Markdown";
-"cto.health.missing" = "Manquant";
-"cto.health.notExecutable" = "Non exécutable";
-"cto.health.reinstall" = "Réinstaller";
-"cto.hovercard.toggle" = "Basculer";
-"cto.howItWorks.cleanup" = "Nettoyage";
-"cto.howItWorks.flagDir" = "Répertoire des indicateurs";
-"cto.howItWorks.flow" = "Flux";
-"cto.howItWorks.optimizerTitle" = "Optimiseur";
-"cto.howItWorks.wrappersTitle" = "Wrappers";
-"cto.mode.aiOnly" = "IA uniquement";
-"cto.mode.aiOnly.desc" = "Actif seulement dans les onglets IA";
-"cto.mode.aiOnly.detail" = "Le CTO ne s'active que lorsqu'une CLI IA est détectée dans l'onglet.";
-"cto.mode.allTabs" = "Tous les onglets";
-"cto.mode.allTabs.desc" = "Actif dans tous les onglets";
-"cto.mode.allTabs.detail" = "Le CTO est actif dans tous les onglets du terminal, qu'une CLI IA soit détectée ou non.";
-"cto.mode.manual" = "Manuel";
-"cto.mode.manual.desc" = "Contrôle explicite par onglet";
-"cto.mode.manual.detail" = "Le CTO reste désactivé par défaut et doit être activé manuellement pour chaque onglet.";
-"cto.mode.off" = "Désactivé";
-"cto.mode.off.desc" = "CTO désactivé partout";
-"cto.optimizer.installed" = "Installé";
-"cto.optimizer.notInstalled" = "Non installé";
-"cto.optimizer.reinstall" = "Réinstaller";
-"cto.perTab.aiOnly.cycle" = "Basculer le mode par onglet";
-"cto.perTab.aiOnly.detected" = "Détecté";
-"cto.perTab.allTabs.default" = "Par défaut";
-"cto.perTab.allTabs.optOut" = "Exclure";
-"cto.perTab.manual.default" = "Par défaut";
-"cto.perTab.manual.optIn" = "Inclure";
-"cto.savings.avgResponseTime" = "Temps de réponse moyen";
-"cto.savings.avgSavings" = "Économie moyenne";
-"cto.savings.inputTokens" = "Jetons d'entrée";
-"cto.savings.loading" = "Chargement";
-"cto.savings.noData" = "Aucune donnée";
-"cto.savings.outputTokens" = "Jetons de sortie";
-"cto.savings.refresh" = "Actualiser";
-"cto.savings.savedTokens" = "Jetons économisés";
-"cto.savings.commands" = "Commandes";
-"cto.savings.lifetimeSaved" = "Total économisé";
-"cto.savings.noRecentActivity" = "Aucune commande optimisée au cours des %d derniers jours.";
-"cto.savings.recentWindow" = "%d derniers jours";
-"cto.settings.commandLog" = "Journal des commandes";
-"cto.settings.commands" = "Commandes";
-"cto.settings.ctoRuntime" = "Télémétrie d'exécution";
-"cto.settings.howItWorks" = "Fonctionnement";
-"cto.settings.advanced" = "Avancé";
-"cto.settings.mode" = "Mode de contexte";
-"cto.settings.mode.help" = "Choisissez quand l'optimisation du contexte doit être active.";
-"cto.settings.mode.label" = "Mode";
-"cto.settings.optimizer" = "Optimiseur";
-"cto.settings.perTab" = "Par onglet";
-"cto.settings.prefix" = "Préfixe";
-"cto.settings.savings" = "Économies";
 
 "dangerousGuard.alert.alwaysAllow" = "Toujours autoriser";
 "dangerousGuard.alert.cancel" = "Annuler";
@@ -2074,7 +1972,6 @@
 "debug.logCount" = "%d / %d entrées";
 "debug.memoryUsage" = "Mémoire : %.1f Mo";
 "debug.monitoring" = "Surveillance";
-"debug.optimizer" = "Optimiseur de tokens";
 "debug.tabNumber" = "Onglet %d";
 "debug.tabs" = "Onglets";
 
@@ -2120,8 +2017,6 @@
 // MARK: - Context Menu
 "context.moveRepoToWindow" = "Déplacer \"%@\" vers une fenêtre";
 
-// MARK: - CTO (Token Optimizer)
-"cto.debug.successRate" = "Taux de réussite : %@%%";
 
 // MARK: - Dangerous Command Guard
 "dangerousGuard.confirm.accessibility.command" = "Commande dangereuse : %@";
@@ -2142,8 +2037,6 @@
 "help.topic.technologyLicenses.title" = "Technologie, licences et remerciements";
 "help.topic.terminalFeatures.content" = "# Fonctionnalités du terminal\n\n            ## Fonctions de la souris\n\n            - **Option+clic** : déplacer le curseur à la position cliquée\n            - **⌘+clic** : ouvrir un chemin de fichier ou une URL\n            - **Sélection de texte** : copie automatique si \"Copier à la sélection\" est activé\n\n            ## Images intégrées\n\n            Affichez des images directement dans le terminal avec le protocole imgcat :\n\n            ```bash\n            imgcat image.png\n            cat image.png | imgcat\n            ```\n\n            Activez ou désactivez cette fonction dans Réglages → Terminal → Images intégrées.\n\n            ## Coloration syntaxique\n\n            Chau7 applique automatiquement une coloration syntaxique pour :\n            - les sorties JSON\n            - les URL\n            - les chemins de fichiers\n            - les messages d'erreur\n\n            ## Panneaux divisés\n\n            Divisez la vue du terminal pour travailler avec plusieurs terminaux :\n            - **⌘D** : division horizontale\n            - **⇧⌘D** : division verticale\n\n            ## Historique de défilement\n\n            - Valeur par défaut : 10 000 lignes\n            - Réglable dans Réglages → Terminal → Historique de défilement\n            - **Aller en haut** : accessible via la palette de commandes\n            - **Aller en bas** : accessible via la palette de commandes";
 "help.topic.terminalFeatures.title" = "Fonctionnalités du terminal";
-"help.topic.tokenOptimizer.content" = "# Optimiseur de jetons (CTO)\n\n            L'optimiseur de jetons de Chau7 réduit le nombre de jetons consommés par les outils CLI d'IA en compactant la sortie des commandes avant qu'elle n'atteigne le modèle. Il fonctionne de manière transparente : vos commandes s'exécutent normalement, mais leur sortie est reformattée dans une représentation plus dense qui conserve toutes les informations utiles.\n\n            ## Fonctionnement\n\n            Lorsque l'optimiseur est actif, Chau7 insère de petits scripts d'enrobage dans votre PATH. \\n            Ces wrappers interceptent les commandes prises en charge, les redirigent vers le binaire `chau7-optim` \\n            et produisent une sortie compacte. Si l'optimiseur ne peut pas gérer une invocation donnée, \\n            il se rabat sur le vrai binaire — vos commandes fonctionnent toujours.\n\n            ```\n            vous tapez : grep \"TODO\" src/\n                   ↓\n            le wrapper intercepte\n                   ↓\n            chau7-optim grep \"TODO\" src/\n                   ↓\n            sortie compacte → l'IA lit moins de jetons\n            ```\n\n            L'optimiseur n'est actif que dans les onglets où une CLI IA est détectée (Claude, Codex, Gemini, etc.). L'utilisation normale du terminal n'est jamais affectée.\n\n            ## Activer l'optimiseur\n\n            Allez dans **Réglages → Optimisation des jetons** pour activer CTO. Vous pouvez aussi l'activer ou le désactiver par onglet depuis le menu contextuel de l'onglet.\n\n            ## Commandes prises en charge\n\n            L'optimiseur gère plus de 30 commandes dans plusieurs écosystèmes. Voici quelques exemples comparant la sortie native et la sortie optimisée.\n\n            ### grep — résultats de recherche compacts\n\n            Regroupe les correspondances par fichier, tronque les longues lignes et affiche un résumé.\n\n            ```\n            ── grep natif ───────────────────────\n            src/auth/middleware.ts:12:  if (!session.token) {\n            src/auth/middleware.ts:45:  const token = req.headers.authorization;\n            src/auth/middleware.ts:89:  validateToken(token);\n            src/api/handler.ts:7:     const token = getToken();\n            src/api/handler.ts:23:    refreshToken(token);\n\n            ── optimisé ─────────────────────────\n            🔍 5 dans 2 fichiers :\n\n            📄 src/auth/middleware.ts (3) :\n              12: if (!session.token) {\n              45: const token = req.headers.authorization;\n              89: validateToken(token);\n\n            📄 src/api/handler.ts (2) :\n               7: const token = getToken();\n              23: refreshToken(token);\n            ```\n\n            ### cat / read — lecture de fichiers filtrée\n\n            Supprime les lignes vides, les commentaires et le boilerplate. Affiche les numéros de ligne pour le contexte.\n\n            ```\n            ── cat natif ────────────────────────\n            // Copyright 2024 Acme Corp\n            // Licensed under MIT\n            //\n            // Main application entry point\n            //\n\n            import express from \"express\";\n\n            // Create app\n            const app = express();\n\n            // Start server\n            app.listen(3000);\n\n            ── optimisé ─────────────────────────\n               1│ import express from \"express\";\n               2│ const app = express();\n               3│ app.listen(3000);\n            ```\n\n            ### git status — statut compact\n\n            Fusionne les changements indexés et non indexés dans une vue unique avec des icônes de type de modification.\n\n            ```\n            ── git status natif ─────────────────\n            On branch main\n            Your branch is up to date with 'origin/main'.\n\n            Changes to be committed:\n              (use \"git restore --staged...\" to unstage)\n                    modified:   src/index.ts\n                    new file:   src/utils.ts\n\n            Changes not staged for commit:\n              (use \"git add...\" to update)\n                    modified:   README.md\n\n            ── optimisé ─────────────────────────\n            main ≡ origin/main\n            M  src/index.ts\n            A  src/utils.ts\n            ?M README.md\n            ```\n\n            ### git diff — diff condensé\n\n            Affiche uniquement les lignes modifiées avec un contexte minimal et supprime les en-têtes de diff.\n\n            ```\n            ── git diff natif ───────────────────\n            diff --git a/src/app.ts b/src/app.ts\n            index 1a2b3c4..5d6e7f8 100644\n            --- a/src/app.ts\n            +++ b/src/app.ts\n            @@ -10,7 +10,7 @@ export class App {\n               private db: Database;\n               private cache: Cache;\n\n            -  constructor() {\n            +  constructor(config: AppConfig) {\n                 this.db = new Database();\n\n            ── optimisé ─────────────────────────\n            src/app.ts:\n            -  constructor() {\n            +  constructor(config: AppConfig) {\n            ```\n\n            ### git log — historique sur une seule ligne\n\n            Compresse le journal en une ligne par commit avec des hashes courts.\n\n            ```\n            ── git log natif ────────────────────\n            commit a1b2c3d (HEAD -> main, origin/main)\n            Author: Jane Dev <jane@example.com>\n            Date:   Mon Mar 3 14:30:00 2026 +0100\n\n                Fix auth token refresh loop\n\n            commit e4f5g6h\n            Author: Jane Dev <jane@example.com>\n            Date:   Mon Mar 3 12:00:00 2026 +0100\n\n                Add rate limiting middleware\n\n            ── optimisé ─────────────────────────\n            a1b2c3d Fix auth token refresh loop\n            e4f5g6h Add rate limiting middleware\n            ```\n\n            ### cargo test — échecs uniquement\n\n            Supprime tous les tests qui passent et la progression de compilation pour ne montrer que les échecs.\n\n            ```\n            ── cargo test natif ─────────────────\n               Compiling serde v1.0.228\n               Compiling tokio v1.43.0\n               Compiling myapp v0.1.0\n                Finished test target(s) in 12.34s\n                 Running unittests src/lib.rs\n            running 47 tests\n            test auth::tests::login_success ... ok\n            test auth::tests::login_failure ... ok\n            test api::tests::handler_404 ... FAILED\n            test api::tests::handler_200 ... ok\n            ... (43 more ok lines)\n\n            ── optimisé ─────────────────────────\n            ✗ 1/47 échec (12.3s)\n\n            FAIL api::tests::handler_404\n              assert_eq!(status, 404)\n              left: 200, right: 404\n            ```\n\n            ### curl — schéma JSON automatique\n\n            Détecte les réponses JSON et affiche leur structure sans les valeurs.\n\n            ```\n            ── curl natif ───────────────────────\n            {\"users\":[{\"id\":1,\"name\":\"Alice\",\n            \"email\":\"alice@example.com\",\"role\":\"admin\",\n            \"created_at\":\"2026-01-15T10:30:00Z\"},\n            {\"id\":2,\"name\":\"Bob\",...}],\"total\":142,\n            \"page\":1,\"per_page\":20}\n\n            ── optimisé ─────────────────────────\n            {\n              users: [{id, name, email, role, created_at}],\n              total, page, per_page\n            }\n            ```\n\n            ### docker ps — conteneurs compacts\n\n            Supprime les espacements inutiles et aligne la sortie sur une largeur minimale.\n\n            ```\n            ── docker ps natif ──────────────────\n            CONTAINER ID   IMAGE          COMMAND       CREATED        STATUS        PORTS                    NAMES\n            a1b2c3d4e5f6   postgres:16    \"docker...\"   2 hours ago    Up 2 hours    0.0.0.0:5432->5432/tcp   db\n            f6e5d4c3b2a1   redis:7        \"docker...\"   2 hours ago    Up 2 hours    0.0.0.0:6379->6379/tcp   cache\n\n            ── optimisé ─────────────────────────\n            a1b2c3d4 postgres:16 Up 2h :5432 db\n            f6e5d4c3 redis:7    Up 2h :6379 cache\n            ```\n\n            ### tsc — erreurs TypeScript groupées\n\n            Groupe les erreurs par fichier au lieu de les lister à plat.\n\n            ```\n            ── tsc natif ────────────────────────\n            src/api.ts(12,5): error TS2345: Argument of\n              type 'string' is not assignable to 'number'.\n            src/api.ts(45,10): error TS2339: Property\n              'foo' does not exist on type 'Bar'.\n            src/utils.ts(8,3): error TS7006: Parameter\n              'x' implicitly has an 'any' type.\n\n            ── optimisé ─────────────────────────\n            3 erreurs dans 2 fichiers\n\n            src/api.ts (2) :\n              12: TS2345 string ≠ number\n              45: TS2339 'foo' missing on Bar\n\n            src/utils.ts (1) :\n               8: TS7006 implicit any\n            ```\n\n            ## Référence complète des commandes\n\n            ### Utilitaires de base\n            - **grep** : regroupe par fichier, tronque les lignes, affiche le nombre de correspondances\n            - **cat** (read) : supprime commentaires/lignes vides, affiche les numéros de ligne\n            - **ls** : listing compact de répertoire\n            - **tree** : sortie arborescente efficace en jetons\n            - **find** : recherche de fichiers compacte avec sortie en arbre\n            - **wc** : supprime les espacements et les chemins\n            - **diff** : lignes modifiées uniquement, sans en-têtes\n            - **curl** : détecte automatiquement le JSON et affiche le schéma\n            - **wget** : supprime les barres de progression\n\n            ### Git\n            - **git status** : une ligne par fichier, infos de branche\n            - **git diff** : diff condensé, contexte minimal\n            - **git log** : une ligne par commit\n            - **git show** : résumé du commit + diff compact\n            - **git branch** : regroupement courant/local/distant\n            - **git stash** : liste compacte des stash\n\n            ### JavaScript / TypeScript\n            - **npm** : supprime le boilerplate de npm run\n            - **npx** : redirige vers des filtres spécialisés (tsc, eslint, prisma)\n            - **pnpm** : liste ultra-compacte, outdated, install\n            - **vitest** : échecs uniquement, 90 %% de réduction de jetons\n            - **tsc** : erreurs groupées par fichier\n            - **lint** (ESLint) : violations groupées par règle\n            - **prettier** : vérification de format compacte\n            - **next** : sortie de build Next.js compacte\n            - **prisma** : supprime l'ASCII art, migrations compactes\n            - **playwright** : résultats de tests E2E compacts\n\n            ### Rust\n            - **cargo build** : supprime les lignes Compiling, conserve les erreurs\n            - **cargo test** : échecs uniquement\n            - **cargo clippy** : avertissements groupés par règle de lint\n            - **cargo check** : supprime les lignes Checking\n\n            ### Python\n            - **pytest** : résultats de test compacts\n            - **ruff** : sortie compacte du linter/formatter\n            - **pip** : liste compacte de paquets (détecte automatiquement uv)\n\n            ### Go\n            - **go test** : échecs uniquement via flux JSON\n            - **go build** : erreurs uniquement\n            - **go vet** : sortie compacte\n            - **golangci-lint** : sortie compacte du linter\n\n            ### DevOps\n            - **docker** : ps, images, logs compacts\n            - **docker compose** : services, logs et build compacts\n            - **kubectl** : pods, services et logs compacts\n            - **gh** : PR, issues, runs et dépôts compacts\n\n            ## Comportement de repli\n\n            Lorsque l'optimiseur rencontre une invocation qu'il ne peut pas gérer (options non prises en charge, entrée via pipe, etc.), il se rabat de manière transparente sur le vrai binaire. Votre commande s'exécute toujours — l'optimiseur ne bloque jamais l'exécution.\n\n            Les options comme `-q` (quiet), `-c` (count) et `-l` (files-only) dans grep ne produisent pas de sortie exploitable pour la recherche, donc l'optimiseur se replie volontairement dans ces cas.\n\n            ## Surveillance\n\n            Ouvrez la **Console de débogage** (⌥⌘L → onglet Optimiseur de jetons) pour voir :\n            - **Taux d'optimisation** : pourcentage de commandes optimisées avec succès\n            - **Jetons économisés** : économies totales générées par l'optimiseur\n            - **Répartition par onglet** : statistiques pour chaque onglet du terminal\n            - **Commandes récentes** : historique coloré des commandes (vert = optimisé, orange = repli)";
-"help.topic.tokenOptimizer.title" = "Optimiseur de jetons";
 "help.window.title" = "Aide Chau7";
 
 // MARK: - History
@@ -2166,7 +2059,6 @@
 "hovercard.processes" = "Processus";
 "hovercard.rendering" = "Rendu";
 "hovercard.suspended" = "Suspendu";
-"hovercard.tokenOptimization" = "Optimisation des jetons";
 
 // MARK: - Inline Images
 "inlineImage.context.copy" = "Copier l'image";
@@ -2255,17 +2147,6 @@
 "settings.ai.add" = "Ajouter";
 "settings.ai.addNewRule" = "Ajouter une nouvelle regle";
 "settings.ai.cliDetection" = "Detection integree des CLI IA";
-"settings.ai.cto.applyAll" = "Appliquer a tous les onglets ouverts";
-"settings.ai.cto.clearAllOverrides" = "Utiliser le reglage global partout";
-"settings.ai.cto.clearOverride" = "Utiliser le reglage global";
-"settings.ai.cto.disableAll" = "Tout desactiver";
-"settings.ai.cto.enableAll" = "Tout activer";
-"settings.ai.cto.enabled" = "Activer le prefixe d'entree";
-"settings.ai.cto.prefix" = "Prefixe d'entree";
-"settings.ai.cto.tabInherit" = "Utilise le reglage global d'optimisation.";
-"settings.ai.cto.tabOverride" = "Remplace le reglage global d'optimisation pour cet onglet.";
-"settings.ai.cto.tabsUnavailable" = "Aucun onglet actif";
-"settings.ai.cto.waitForTabs" = "Ouvrez un onglet pour activer les reglages par onglet.";
 "settings.ai.customDetectionRules" = "Regles de detection personnalisees";
 "settings.ai.customRulesDescription" = "Ajoutez des motifs de commande ou de sortie pour etiqueter des CLI IA personnalisees.";
 "settings.ai.detectionDescription" = "Chau7 detecte automatiquement ces CLI IA et applique le theme approprie :";
@@ -2456,8 +2337,6 @@
 "settings.hoverCard.sections.description" = "Choisissez les sections d'information affichées au survol d'un onglet.";
 "settings.hoverCard.shellIntegration" = "Intégration shell";
 "settings.hoverCard.shellIntegration.help" = "Afficher si l'intégration shell est active ou si des heuristiques sont utilisées";
-"settings.hoverCard.tokenOptimization" = "Optimisation du contexte";
-"settings.hoverCard.tokenOptimization.help" = "Afficher l'état de l'optimisation du contexte et son bouton de bascule";
 "settings.input.broadcastInput" = "Diffusion de la saisie";
 "settings.input.broadcastInput.help" = "Envoyer la saisie clavier à tous les onglets ouverts simultanément (utile pour les commandes multi-serveurs)";
 "settings.input.clickToPosition" = "Cliquer pour positionner le curseur";
@@ -2764,13 +2643,7 @@
 "settings.search.configFile.title" = "Fichier de configuration";
 "settings.search.copyOnSelect.description" = "Copier le texte lors de la sélection";
 "settings.search.copyOnSelect.title" = "Copier à la sélection";
-"settings.search.ctoMode.description" = "Définit quand l'optimisation du contexte est active";
-"settings.search.ctoMode.title" = "Mode de contexte";
 "settings.search.debugConsole.description" = "Ouvrir la console de diagnostic d'exécution de Chau7";
-"settings.search.ctoPerTab.description" = "Remplacer l'optimisation du contexte par onglet";
-"settings.search.ctoPerTab.title" = "Optimisation du contexte par onglet";
-"settings.search.ctoPrefix.description" = "Texte de préfixe ajouté avant les commandes du terminal";
-"settings.search.ctoPrefix.title" = "Préfixe de contexte";
 "settings.search.cursor.description" = "Apparence du curseur du terminal";
 "settings.search.cursor.title" = "Style du curseur";
 "settings.search.cursorBlink.description" = "Animer le curseur avec un clignotement";
@@ -2879,7 +2752,6 @@
 "settings.ssh.entries" = "Entrées de configuration SSH";
 "settings.ssh.fileWatch" = "Surveillance du fichier";
 "settings.ssh.sync" = "Synchronisation de la configuration SSH";
-"settings.tabs.allowCTOToggle" = "Autoriser le basculement de l'optimisation du contexte dans la carte de survol";
 "settings.tabs.alwaysWarnOnClose" = "Toujours avertir avant de fermer un onglet";
 "settings.tabs.alwaysWarnOnClose.help" = "Afficher une boîte de dialogue de confirmation avant de fermer n'importe quel onglet";
 "settings.tabs.customTitleOnly" = "Titre personnalisé uniquement";
@@ -2938,8 +2810,6 @@
 "settings.terminal.suspendBackgroundRendering" = "Suspendre le rendu en arrière-plan";
 "settings.terminal.suspendDelay" = "Délai de suspension (secondes)";
 "settings.terminal.suspendDelay.help" = "Nombre de secondes après avoir quitté un onglet avant que le rendu soit suspendu. Des valeurs plus élevées gardent les onglets réactifs plus longtemps.";
-"settings.tokenOptimization" = "Optimisation du contexte";
-"settings.tokenOptimization.description" = "Mode d'optimisation du contexte, contrôle par onglet et préfixe";
 "settings.windows.alwaysShowToolbar" = "Toujours afficher la barre d'outils en plein écran";
 "settings.windows.alwaysShowToolbar.help" = "Garder la barre d'outils visible lorsque la fenêtre est en plein écran";
 "settings.windows.appMode" = "Mode de fenêtre de l'app";

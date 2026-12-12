@@ -1,6 +1,5 @@
 //! What the MCP server (`crate::mcp`) needs from a window: tab lookup by
-//! UUID, tab summaries, background tab creation, close, rename, CTO
-//! override (`TerminalControlService.swift`, `OverlayTabsModel`).
+//! UUID, tab summaries, background tab creation, close and rename.
 
 use std::path::PathBuf;
 
@@ -8,9 +7,6 @@ use chau7_next_core::history_monitor::{
     SessionStatus, latest_session_status, resolve_effective_prompt_state, resolve_effective_status,
 };
 use chau7_next_core::shell_session::{CommandStatus, display_name_from_provider};
-use chau7_next_core::token_optimization::{
-    TabTokenOptOverride, TokenOptimizationMode, should_be_active,
-};
 use gpui::{App, Context, Entity, Window};
 use serde_json::{Map, Value, json};
 use uuid::Uuid;
@@ -24,11 +20,6 @@ use crate::terminal::session::TerminalSession;
 
 /// Process sampling of the hover card, reused by `tab_status`.
 pub(crate) use crate::monitoring::processes::{CpuSamples, sample as sample_processes};
-
-/// The global token optimization mode.
-pub(crate) fn token_optimization_mode(cx: &App) -> TokenOptimizationMode {
-    super::hover_card::token_optimization_mode(cx)
-}
 
 /// Read-only grouping diagnostics. Roots retain their separate split roles;
 /// null never borrows another pane's repository.
@@ -134,8 +125,6 @@ impl Workspace {
         } else {
             None
         };
-        let mode = token_optimization_mode(cx);
-        let is_ai = session.is_some_and(|s| s.is_ai_running());
         out.insert("tab_id".into(), json!(uuid_string(meta.uuid)));
         out.insert("title".into(), json!(self.tab_title(id, cx)));
         out.insert(
@@ -183,14 +172,6 @@ impl Workspace {
         out.insert(
             "is_mcp_controlled".into(),
             json!(deferred_saved.is_none() && meta.mcp_controlled),
-        );
-        out.insert(
-            "cto_active".into(),
-            json!(should_be_active(mode, meta.token_opt_override, is_ai)),
-        );
-        out.insert(
-            "cto_override".into(),
-            json!(meta.token_opt_override.raw_value()),
         );
         if let Some(s) = session {
             out.insert("raw_status".into(), json!(s.status().as_str()));
@@ -285,70 +266,6 @@ impl Workspace {
         meta.custom_title = (!trimmed.is_empty()).then(|| trimmed.to_string());
         cx.notify();
         trimmed.to_string()
-    }
-
-    /// `tab_set_cto`: set the override; returns (`cto_active`, override).
-    pub(crate) fn mcp_set_cto(
-        &mut self,
-        id: TabId,
-        value: TabTokenOptOverride,
-        cx: &mut Context<Self>,
-    ) -> Option<(bool, TabTokenOptOverride)> {
-        let mode = token_optimization_mode(cx);
-        let is_ai = self
-            .mcp_session(id, cx)
-            .is_some_and(|s| s.read(cx).is_ai_running());
-        self.state.get(id)?;
-        self.apply_token_opt_override(id, value, true, cx);
-        cx.notify();
-        Some((should_be_active(mode, value, is_ai), value))
-    }
-
-    /// The tabs of this window for the token optimization settings: the
-    /// shell id (`tabIdentifier`) and the title of each.
-    pub(crate) fn cto_tabs(&self, cx: &App) -> Vec<(String, String)> {
-        self.state
-            .tabs()
-            .iter()
-            .filter_map(|t| {
-                let session = self.mcp_session(t.id, cx)?;
-                let id = session.read(cx).cto_id().to_string();
-                Some((id, self.tab_title(t.id, cx)))
-            })
-            .collect()
-    }
-
-    /// Set a tab's token optimization override and tell every shell of the
-    /// tab, which recalculates its flag file (`recalculate`; a saved override
-    /// coming back at restore only sets it).
-    pub(crate) fn apply_token_opt_override(
-        &mut self,
-        id: TabId,
-        value: TabTokenOptOverride,
-        recalculate: bool,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(meta) = self.state.get_mut(id) {
-            meta.token_opt_override = value;
-        }
-        self.sync_token_opt_override(id, recalculate, cx);
-    }
-
-    /// Give the tab's override to its shells.
-    pub(crate) fn sync_token_opt_override(
-        &self,
-        id: TabId,
-        recalculate: bool,
-        cx: &mut Context<Self>,
-    ) {
-        let (Some(meta), Some(entry)) = (self.state.get(id), self.entries.get(&id)) else {
-            return;
-        };
-        let value = meta.token_opt_override;
-        for view in entry.panes.read(cx).views() {
-            let session = view.read(cx).session.clone();
-            session.update(cx, |s, _| s.set_token_opt_override(value, recalculate));
-        }
     }
 }
 

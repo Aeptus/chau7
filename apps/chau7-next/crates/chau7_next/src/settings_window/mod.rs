@@ -1,4 +1,4 @@
-//! Settings window (Cmd+,): a sidebar of 28 sections in 6 groups with search,
+//! Settings window (Cmd+,): a sidebar of 27 sections in 6 groups with search,
 //! and the section's controls next to it (`MainPanelView.swift`,
 //! `SettingsSearch.swift`). Changes are written to
 //! `~/.chau7-next/config.toml` and applied immediately.
@@ -49,7 +49,6 @@ mod start_here;
 mod summary;
 mod tabs;
 mod text;
-mod token_optimization;
 mod widgets;
 mod windows;
 
@@ -116,8 +115,6 @@ pub(crate) struct SectionContext<'a> {
     /// API Analytics: proxy status and today's numbers.
     pub proxy_status: Option<crate::proxy::ProxyStatus>,
     pub proxy_stats: Option<chau7_next_core::proxy::ApiCallStats>,
-    /// Token Optimization section: files, monitor and tabs.
-    pub cto: token_optimization::CtoData,
 }
 
 /// Renders one block of a section (title and rows).
@@ -158,17 +155,6 @@ fn renderers(section: SettingsSection) -> &'static [Section] {
         S::RemoteControl => &[remote::section, remote::viewers],
         S::ApiProxy => &[proxy::section],
         S::Editor => &[editor::section],
-        S::TokenOptimization => &[
-            token_optimization::mode,
-            token_optimization::prefix,
-            token_optimization::optimizer,
-            token_optimization::runtime,
-            token_optimization::command_log,
-            token_optimization::savings,
-            token_optimization::per_tab,
-            token_optimization::commands,
-            token_optimization::how_it_works,
-        ],
     }
 }
 
@@ -204,7 +190,6 @@ pub(crate) fn set_message(cx: &mut App, text: String, error: bool) {
 
 pub fn open(cx: &mut App) {
     crate::permission_center::refresh(cx);
-    crate::cto::refresh_gain(cx);
     if let Some(handle) = cx
         .try_global::<SettingsWindowHandle>()
         .and_then(|h| h.handle)
@@ -308,8 +293,6 @@ pub struct SettingsView {
     notif: notifications::NotifState,
     /// MCP Control section fields.
     mcp: mcp::McpInputs,
-    /// Token Optimization section fields.
-    cto: token_optimization::CtoInputs,
     _subscriptions: Vec<gpui::Subscription>,
 }
 
@@ -394,7 +377,6 @@ impl SettingsView {
         let mine = mine::MineState::new(window, cx);
         let notif = notifications::NotifState::new(window, cx);
         let mcp = mcp::McpInputs::new(window, cx);
-        let cto = token_optimization::CtoInputs::new(window, cx);
         let scroll_handle = ScrollHandle::new();
         let search_anchors = std::rc::Rc::new(
             SEARCHABLE_SETTINGS
@@ -428,7 +410,6 @@ impl SettingsView {
             search_scroll_trace: Vec::new(),
             search_anchors,
             mcp,
-            cto,
             font_input,
             mine,
             notif,
@@ -956,10 +937,6 @@ impl Render for SettingsView {
             } else {
                 None
             },
-            cto: token_optimization::CtoData::read(
-                self.navigation.selection == SettingsSection::TokenOptimization,
-                cx,
-            ),
         };
         let detail = self.detail(&context, cx);
 

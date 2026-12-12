@@ -13,7 +13,6 @@ pub(crate) enum Phase {
     Watchdog,
     Observability,
     Restore,
-    Cto,
     Telemetry,
     History,
     Incidents,
@@ -28,7 +27,6 @@ impl Phase {
             Self::Watchdog => "watchdog_joined",
             Self::Observability => "observability_joined",
             Self::Restore => "restore_drained",
-            Self::Cto => "cto_joined",
             Self::Telemetry => "telemetry_closed",
             Self::History => "history_drained",
             Self::Incidents => "incidents_joined",
@@ -96,7 +94,6 @@ mod tests {
             Phase::Watchdog,
             Phase::Observability,
             Phase::Restore,
-            Phase::Cto,
             Phase::Telemetry,
             Phase::History,
             Phase::Incidents,
@@ -123,7 +120,7 @@ mod tests {
         assert!(!progress.can_mark_clean());
     }
 
-    fn required_phases() -> [Phase; 10] {
+    fn required_phases() -> [Phase; 9] {
         [
             Phase::Producers,
             Phase::Repositories,
@@ -131,7 +128,6 @@ mod tests {
             Phase::Watchdog,
             Phase::Observability,
             Phase::Restore,
-            Phase::Cto,
             Phase::Telemetry,
             Phase::History,
             Phase::Incidents,
