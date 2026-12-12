@@ -258,16 +258,26 @@ impl ProxyManager {
             return false;
         };
         self.process = None;
-        if code != 0 && !self.stopping {
-            let error = format!("Proxy exited with status {code}");
-            log::error!("{error}");
-            self.last_error = Some(error);
-            log::info!("Auto-restarting proxy in 2s...");
-            self.start_at = Some(Instant::now() + RESTART_DELAY);
-        } else {
-            log::info!("Proxy stopped cleanly");
-        }
+        self.handle_exit(code);
         true
+    }
+
+    fn handle_exit(&mut self, code: i32) {
+        // services/chau7-proxy/main.go exits with EX_CONFIG before opening the database.
+        const EX_CONFIG: i32 = 78;
+        if self.stopping || code == 0 {
+            log::info!("Proxy stopped cleanly");
+            return;
+        }
+        let error = if code == EX_CONFIG {
+            self.start_at = None;
+            "Invalid proxy configuration. Check the proxy log before restarting.".to_owned()
+        } else {
+            self.start_at = Some(Instant::now() + RESTART_DELAY);
+            format!("Proxy exited with status {code}. Restarting in 2s.")
+        };
+        log::error!("{error}");
+        self.last_error = Some(error);
     }
 
     /// Apply one IPC message; returns a timeline event for API calls.
@@ -766,6 +776,21 @@ mod tests {
             wants_binary: false,
             resolving: false,
         }
+    }
+
+    #[test]
+    fn configuration_errors_stop_retries_but_crashes_restart() {
+        let mut m = manager();
+        m.handle_exit(1);
+        assert!(m.start_at.is_some());
+        m.handle_exit(78);
+        assert!(m.start_at.is_none());
+        assert!(m.last_error.as_deref().unwrap().contains("configuration"));
+        m.handle_exit(0);
+        assert!(m.start_at.is_none());
+        m.stopping = true;
+        m.handle_exit(1);
+        assert!(m.start_at.is_none());
     }
 
     #[test]

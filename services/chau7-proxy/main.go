@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 )
@@ -18,13 +17,7 @@ import (
 // orphaned proxy keeps holding the listen port, and the relaunched app's new
 // proxy then crash-loops on bind. Reparenting to PID 1 (launchd) is the
 // orphan signal; CHAU7_PARENT_PID guards against intermediate reparenting.
-func watchParentProcess() {
-	expected := os.Getppid()
-	if env := os.Getenv("CHAU7_PARENT_PID"); env != "" {
-		if pid, err := strconv.Atoi(env); err == nil && pid > 1 {
-			expected = pid
-		}
-	}
+func watchParentProcess(expected int) {
 	stillParent := func() bool {
 		ppid := os.Getppid()
 		return ppid > 1 && (expected <= 1 || ppid == expected)
@@ -46,15 +39,12 @@ func watchParentProcess() {
 }
 
 func main() {
-	go watchParentProcess()
-
-	// Load configuration from environment
-	config := LoadConfig()
-
-	// Validate configuration
-	if err := config.Validate(); err != nil {
-		log.Fatalf("Configuration error: %v", err)
+	config, err := LoadConfig()
+	if err != nil {
+		log.Printf("Configuration error: %v", err)
+		os.Exit(78) // EX_CONFIG: the host must not retry unchanged settings.
 	}
+	go watchParentProcess(config.ParentPID)
 
 	// Initialize database
 	db, err := NewDatabase(config.DBPath)

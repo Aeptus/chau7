@@ -1,6 +1,7 @@
 package main
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -11,6 +12,8 @@ import (
 // This design allows the same binary to be used by different host applications
 // (Chau7, VS Code extension, CLI) by just setting the appropriate env vars.
 type Config struct {
+	ParentPID int
+
 	// Port is the HTTP port to listen on (default: 18080)
 	Port int
 
@@ -69,6 +72,7 @@ type Config struct {
 
 // LoadConfig loads configuration from environment variables.
 // Environment variables used:
+//   - CHAU7_PARENT_PID: Expected host process (default: current parent)
 //   - CHAU7_PROXY_PORT: HTTP port (default: 18080)
 //   - CHAU7_DB_PATH: SQLite database path (required)
 //   - CHAU7_IPC_SOCKET: Unix socket path for IPC (optional)
@@ -85,86 +89,116 @@ type Config struct {
 //   - CHAU7_TLS_PORT: HTTPS/WSS port (default: CHAU7_PROXY_PORT+1)
 //   - CHAU7_TLS_CERT: Path to TLS certificate PEM (default: <db_dir>/proxy-cert.pem)
 //   - CHAU7_TLS_KEY: Path to TLS private key PEM (default: <db_dir>/proxy-key.pem)
-func LoadConfig() *Config {
+func LoadConfig() (*Config, error) {
+	return loadConfig(os.Getenv)
+}
+
+func loadConfig(get func(string) string) (*Config, error) {
 	cfg := &Config{
-		Port:                 18080,
-		LogLevel:             "info",
-		LogPrompts:           false,
-		DBPath:               os.Getenv("CHAU7_DB_PATH"),
-		IPCSocketPath:        os.Getenv("CHAU7_IPC_SOCKET"),
-		IdleTimeout:          30 * time.Minute,
-		CandidateGracePeriod: 5 * time.Second,
-		// v1.2 defaults
-		AethymeURL:     os.Getenv("CHAU7_AETHYME_URL"),
-		AethymeAPIKey:  os.Getenv("CHAU7_AETHYME_API_KEY"),
-		MockupURL:      os.Getenv("CHAU7_MOCKUP_URL"),
-		MockupAPIKey:   os.Getenv("CHAU7_MOCKUP_API_KEY"),
-		EnableBaseline: true, // Enabled by default
+		ParentPID:     os.Getppid(),
+		LogLevel:      get("CHAU7_LOG_LEVEL"),
+		DBPath:        get("CHAU7_DB_PATH"),
+		IPCSocketPath: get("CHAU7_IPC_SOCKET"),
+		AethymeURL:    get("CHAU7_AETHYME_URL"),
+		AethymeAPIKey: get("CHAU7_AETHYME_API_KEY"),
+		MockupURL:     get("CHAU7_MOCKUP_URL"),
+		MockupAPIKey:  get("CHAU7_MOCKUP_API_KEY"),
 	}
 
-	if portStr := os.Getenv("CHAU7_PROXY_PORT"); portStr != "" {
-		if port, err := strconv.Atoi(portStr); err == nil && port > 0 && port < 65536 {
-			cfg.Port = port
-		}
+	if cfg.DBPath == "" {
+		return nil, ErrMissingDBPath
 	}
-
-	// TLS port defaults to HTTP port + 1
-	cfg.TLSPort = cfg.Port + 1
-	if tlsPortStr := os.Getenv("CHAU7_TLS_PORT"); tlsPortStr != "" {
-		if port, err := strconv.Atoi(tlsPortStr); err == nil && port > 0 && port < 65536 {
-			cfg.TLSPort = port
+	if raw := get("CHAU7_PARENT_PID"); raw != "" {
+		pid, err := strconv.ParseInt(raw, 10, 32)
+		if err != nil || pid <= 1 {
+			return nil, &ConfigError{"CHAU7_PARENT_PID", "expected a process ID greater than 1"}
 		}
+		cfg.ParentPID = int(pid)
+	}
+	var err error
+	if cfg.Port, err = portOption(get, "CHAU7_PROXY_PORT", 18080); err != nil {
+		return nil, err
+	}
+	if cfg.TLSPort, err = portOption(get, "CHAU7_TLS_PORT", cfg.Port+1); err != nil {
+		return nil, err
+	}
+	if cfg.Port == cfg.TLSPort {
+		return nil, &ConfigError{"CHAU7_TLS_PORT", "must differ from CHAU7_PROXY_PORT"}
 	}
 
 	// TLS cert/key paths default to alongside the database
-	if certPath := os.Getenv("CHAU7_TLS_CERT"); certPath != "" {
+	if certPath := get("CHAU7_TLS_CERT"); certPath != "" {
 		cfg.TLSCertPath = certPath
-	} else if cfg.DBPath != "" {
+	} else {
 		cfg.TLSCertPath = filepath.Join(filepath.Dir(cfg.DBPath), "proxy-cert.pem")
 	}
-	if keyPath := os.Getenv("CHAU7_TLS_KEY"); keyPath != "" {
+	if keyPath := get("CHAU7_TLS_KEY"); keyPath != "" {
 		cfg.TLSKeyPath = keyPath
-	} else if cfg.DBPath != "" {
+	} else {
 		cfg.TLSKeyPath = filepath.Join(filepath.Dir(cfg.DBPath), "proxy-key.pem")
 	}
 
-	if os.Getenv("CHAU7_LOG_PROMPTS") == "1" {
-		cfg.LogPrompts = true
+	switch cfg.LogLevel {
+	case "":
+		cfg.LogLevel = "info"
+	case "debug", "info", "warn", "error":
+	default:
+		return nil, &ConfigError{"CHAU7_LOG_LEVEL", "expected debug, info, warn or error"}
+	}
+	if cfg.LogPrompts, err = flagOption(get, "CHAU7_LOG_PROMPTS", false); err != nil {
+		return nil, err
+	}
+	if cfg.EnableBaseline, err = flagOption(get, "CHAU7_ENABLE_BASELINE", true); err != nil {
+		return nil, err
+	}
+	if cfg.IdleTimeout, err = durationOption(get, "CHAU7_IDLE_TIMEOUT", 30, time.Minute); err != nil {
+		return nil, err
+	}
+	if cfg.CandidateGracePeriod, err = durationOption(get, "CHAU7_CANDIDATE_GRACE_PERIOD", 5, time.Second); err != nil {
+		return nil, err
 	}
 
-	if level := os.Getenv("CHAU7_LOG_LEVEL"); level != "" {
-		cfg.LogLevel = level
-	}
+	cfg.InjectionRulesPath = get("CHAU7_INJECTION_RULES")
+	cfg.InjectionRepoOverridesDir = get("CHAU7_INJECTION_REPO_OVERRIDES")
 
-	if idleStr := os.Getenv("CHAU7_IDLE_TIMEOUT"); idleStr != "" {
-		if minutes, err := strconv.Atoi(idleStr); err == nil && minutes > 0 {
-			cfg.IdleTimeout = time.Duration(minutes) * time.Minute
-		}
-	}
-
-	if graceStr := os.Getenv("CHAU7_CANDIDATE_GRACE_PERIOD"); graceStr != "" {
-		if seconds, err := strconv.Atoi(graceStr); err == nil && seconds > 0 {
-			cfg.CandidateGracePeriod = time.Duration(seconds) * time.Second
-		}
-	}
-
-	// v1.2: baseline can be explicitly disabled
-	if os.Getenv("CHAU7_ENABLE_BASELINE") == "0" {
-		cfg.EnableBaseline = false
-	}
-
-	cfg.InjectionRulesPath = os.Getenv("CHAU7_INJECTION_RULES")
-	cfg.InjectionRepoOverridesDir = os.Getenv("CHAU7_INJECTION_REPO_OVERRIDES")
-
-	return cfg
+	return cfg, nil
 }
 
-// Validate checks if the configuration is valid
-func (c *Config) Validate() error {
-	if c.DBPath == "" {
-		return ErrMissingDBPath
+func portOption(get func(string) string, name string, fallback int) (int, error) {
+	port := fallback
+	var err error
+	if raw := get(name); raw != "" {
+		port, err = strconv.Atoi(raw)
 	}
-	return nil
+	if err != nil || port < 1 || port > 65535 {
+		return 0, &ConfigError{name, "expected a port from 1 to 65535"}
+	}
+	return port, nil
+}
+
+func flagOption(get func(string) string, name string, fallback bool) (bool, error) {
+	switch get(name) {
+	case "":
+		return fallback, nil
+	case "1":
+		return true, nil
+	case "0":
+		return false, nil
+	default:
+		return false, &ConfigError{name, "expected 0 or 1"}
+	}
+}
+
+func durationOption(get func(string) string, name string, fallback int64, unit time.Duration) (time.Duration, error) {
+	count := fallback
+	var err error
+	if raw := get(name); raw != "" {
+		count, err = strconv.ParseInt(raw, 10, 64)
+	}
+	if err != nil || count <= 0 || count > math.MaxInt64/int64(unit) {
+		return 0, &ConfigError{name, "expected a positive whole number within duration range"}
+	}
+	return time.Duration(count) * unit, nil
 }
 
 // Custom errors for configuration validation
