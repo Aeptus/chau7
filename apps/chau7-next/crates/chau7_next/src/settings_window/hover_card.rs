@@ -7,7 +7,6 @@ use super::SectionContext;
 use super::update;
 use super::widgets::section as titled;
 use crate::settings::HoverCardSettings;
-use crate::theme::Chrome;
 
 pub(super) fn section(ctx: &SectionContext) -> gpui::Div {
     let chrome = ctx.chrome;
@@ -25,24 +24,13 @@ pub(super) fn section(ctx: &SectionContext) -> gpui::Div {
                     .gap_4()
                     .min_h(px(30.0))
                     .child(div().text_sm().text_color(chrome.text).child(*label))
-                    .child(switch(SharedString::from(*key), on, chrome).on_click(
-                        move |_, _, cx| update(cx, move |s| set(&mut s.hover_card, !on)),
+                    .child(super::controls::toggle_with(
+                        SharedString::from(*key),
+                        on,
+                        chrome,
+                        move |cx, next| update(cx, move |s| set(&mut s.hover_card, next)),
                     )),
             )
         },
     )
-}
-
-/// Same look as `widgets::toggle`, for a setter that is not a plain `fn`.
-fn switch(id: SharedString, on: bool, chrome: Chrome) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .w(px(38.0))
-        .h(px(22.0))
-        .rounded_full()
-        .p(px(2.0))
-        .flex()
-        .when(on, |d| d.justify_end())
-        .bg(if on { chrome.accent } else { chrome.border })
-        .child(div().size(px(18.0)).rounded_full().bg(gpui::white()))
 }

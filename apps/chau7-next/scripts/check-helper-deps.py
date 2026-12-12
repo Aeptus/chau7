@@ -44,8 +44,24 @@ def check_layers(root):
         sys.exit(f"{policy}: keep retention rules independent of adapters")
 
 
+def check_controls(root):
+    settings = root / "crates/chau7_next/src/settings_window"
+    controls = settings / "controls.rs"
+    source = re.sub(r"(?m)^\s*//.*$", "", controls.read_text())
+    forbidden = r"\b(?:super|chau7_next_core|rusqlite|reqwest|ureq)::|\bcrate::(?!theme::)|\bstd::(?:fs|net)::"
+    if re.search(forbidden, source):
+        sys.exit(f"{controls}: pass values and callbacks to shared controls")
+    for path in settings.rglob("*.rs"):
+        if path != controls and re.search(
+            r"\.w\(px\(38\.0\)\)\s*\.h\(px\(22\.0\)\)\s*\.rounded_full\(\)", path.read_text()
+        ):
+            sys.exit(f"{path}: reuse the shared switch track")
+
+
 if __name__ == "__main__":
-    check_layers(Path(__file__).resolve().parents[1])
+    root = Path(__file__).resolve().parents[1]
+    check_layers(root)
+    check_controls(root)
     path = Path(__file__).resolve().parents[3] / "crates/chau7_optim/Cargo.toml"
     with path.open("rb") as source:
         manifest = tomllib.load(source)

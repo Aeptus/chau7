@@ -13,6 +13,7 @@ mod ai;
 mod anchors;
 mod backup;
 mod colors;
+mod controls;
 mod display;
 mod editor;
 mod files;
