@@ -40,3 +40,35 @@ test("UI boundaries reject unchecked decoding, environment reads and direct HTTP
   assert.match(check("URLSession.shared.data(for: request)").join(), /network access/);
   assert.match(check('let base = "https://example.test"').join(), /network access/);
 });
+
+test("UI lifecycle, task cancellation, render and failure rules", () => {
+  assert.match(check("var isLoading = false\nvar isSuccess = false\nvar isError = false").join(), /enum/);
+  assert.match(check("Task { await draft.submit() }").join(), /lock/);
+  assert.match(check("try? await Task.sleep(for: delay)\ndismiss()").join(), /cancellation/);
+  assert.match(check("catch { /* ignored */ }").join(), /unhandled/);
+  assert.match(check("tabs.sorted(by: order)").join(), /rendering/);
+  assert.deepEqual(check("try? await Task.sleep(for: delay)\nguard !Task.isCancelled else { return }"), []);
+});
+
+test("pairing, diagnostics and pending-state checks detect removed cleanup", () => {
+  const sources = {};
+  for (const [file, text] of Object.entries(inputs.sources)) {
+    if (file.endsWith("/RemoteClient.swift")) {
+      sources[file] = text.replace("approvalHistory.removeAll()", "")
+        .replace("task.cancel()", "").replaceAll("guard isCurrentPendingStateFetch(fence)", "guard true");
+    }
+    if (file.endsWith("/DiagnosticsLog.swift")) {
+      sources[file] = text.replaceAll("saveQueue.async", "Task") + "\nlet extra = ISO8601DateFormatter()";
+    }
+  }
+  const failures = check("", { sources }).join();
+  for (const message of ["approval history", "confirmation tasks", "stale pending", "formatter", "deletion"]) {
+    assert.ok(failures.includes(message), message);
+  }
+});
+
+test("reject private plist substitutions and a missing worker budget before any network calls", () => {
+  assert.match(check("", { settings: ["$(REPORT_SIGNING_KEY)"] }).join(), /private build setting/);
+  assert.deepEqual(check("@objc\nprivate func handleTap() {}", { settings: ["$(MARKETING_VERSION)"] }), []);
+  assert.match(check("", { sources: { "Chau7RemoteApp/RemoteIssueService.swift": "enum RemoteIssueService {}" } }).join(), /body limit/);
+});

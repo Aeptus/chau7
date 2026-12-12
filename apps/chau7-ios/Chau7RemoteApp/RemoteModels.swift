@@ -56,8 +56,13 @@ enum RemoteTabInventory {
         current: [RemoteTab],
         incoming: [RemoteTab]
     ) -> [RemoteTab]? {
+        guard current != incoming else { return nil }
         let canonicalIncoming = canonicalized(incoming)
-        return canonicalized(current) == canonicalIncoming ? nil : canonicalIncoming
+        // The store publishes canonical replacements. Preserve support for
+        // callers supplying unsorted inventories without sorting on each frame.
+        let ordered = zip(current, current.dropFirst()).allSatisfy { $0.tabID <= $1.tabID }
+        let previous = ordered ? current : canonicalized(current)
+        return previous == canonicalIncoming ? nil : canonicalIncoming
     }
 }
 

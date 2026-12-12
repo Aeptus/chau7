@@ -555,6 +555,13 @@ final class RemoteTabOrderingTests: XCTestCase {
 }
 
 final class RemoteTabInventoryTests: XCTestCase {
+    func testRepeatedAndUnsortedInventoryDoNotInvalidateViews() {
+        let tabs = [tab(id: 1, title: "Alpha"), tab(id: 2, title: "Beta")]
+        XCTAssertNil(RemoteTabInventory.replacementIfChanged(current: tabs, incoming: tabs))
+        XCTAssertNil(RemoteTabInventory.replacementIfChanged(current: Array(tabs.reversed()), incoming: tabs))
+        XCTAssertEqual(RemoteTabInventory.replacementIfChanged(current: tabs, incoming: []), [])
+    }
+
     func testReorderOnlySnapshotDoesNotPublishReplacement() {
         let current = [tab(id: 1, title: "Alpha"), tab(id: 2, title: "Beta")]
         let incoming = Array(current.reversed())
@@ -862,6 +869,28 @@ final class RemoteIssueServiceTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: "https://example.test"))
         let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
         return try RemoteIssueService.receipt(data: Data(json.utf8), response: response)
+    }
+
+    func testSubmissionLocksSynchronouslyAndRejectsLateCompletions() throws {
+        var state = IssueSubmission.editing
+        state.begin()
+        let first = try XCTUnwrap(state.activeID)
+        XCTAssertFalse(state.canStart)
+        state.begin()
+        XCTAssertEqual(state.activeID, first)
+        state.cancel()
+        state.begin()
+        let second = try XCTUnwrap(state.activeID)
+        state.finish(first, result: .success(1))
+        XCTAssertEqual(state, .sending(second))
+        state.finish(second, result: .failure(IssueReportSubmissionError.rateLimited))
+        XCTAssertTrue(state.canStart)
+        state.begin()
+        let retry = try XCTUnwrap(state.activeID)
+        state.finish(retry, result: .success(2))
+        state.begin()
+        state.finish(retry, result: .failure(IssueReportSubmissionError.invalidResponse))
+        XCTAssertEqual(state, .submitted(2))
     }
 
     func testWorkerReceipts() throws {

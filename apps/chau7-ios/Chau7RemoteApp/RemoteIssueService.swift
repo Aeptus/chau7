@@ -94,3 +94,40 @@ enum IssueReportSubmissionError: LocalizedError, Equatable {
         }
     }
 }
+
+/// Only a matching in-flight request may settle this draft.
+enum IssueSubmission: Equatable {
+    case editing
+    case sending(UUID)
+    case submitted(Int?)
+    case failed(String)
+
+    var activeID: UUID? {
+        guard case let .sending(id) = self else { return nil }
+        return id
+    }
+
+    var canStart: Bool {
+        switch self {
+        case .editing, .failed: return true
+        case .sending, .submitted: return false
+        }
+    }
+
+    mutating func begin() {
+        guard canStart else { return }
+        self = .sending(UUID())
+    }
+
+    mutating func finish(_ id: UUID, result: Result<Int?, Error>) {
+        guard activeID == id else { return }
+        switch result {
+        case let .success(number): self = .submitted(number)
+        case let .failure(error): self = .failed(error.localizedDescription)
+        }
+    }
+
+    mutating func cancel() {
+        if activeID != nil { self = .editing }
+    }
+}

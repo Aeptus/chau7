@@ -240,14 +240,28 @@ final class DiagnosticsLog {
 
     // MARK: - Export
 
-    /// Format the retained log as a single plain-text document.
-    func exportText() -> String {
+    private static let exportFormatter: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
 
+    private static func exportLine(_ entry: Entry) -> String {
+        let time = exportFormatter.string(from: entry.timestamp)
+        let line = "\(time) [\(entry.levelValue)] \(entry.category): \(entry.message)"
+        guard !entry.metadata.isEmpty else { return line }
+        let metadata = entry.metadata
+            .sorted { $0.key < $1.key }
+            .map { "\($0.key)=\($0.value)" }
+            .joined(separator: " ")
+        return line + "  {\(metadata)}"
+    }
+
+    /// Format the retained log as a single plain-text document.
+    func exportText() -> String {
         var lines: [String] = []
         lines.append("Chau7 Remote — Diagnostics Export")
-        lines.append("Generated: \(formatter.string(from: Date()))")
+        lines.append("Generated: \(Self.exportFormatter.string(from: Date()))")
         lines.append("App version: \(RemoteClient.appVersion)")
         lines.append("Device: \(UIDevice.current.model) — iOS \(UIDevice.current.systemVersion)")
         lines.append("Entries retained: \(entries.count) (total recorded: \(totalRecorded))")
@@ -255,16 +269,7 @@ final class DiagnosticsLog {
         lines.append(String(repeating: "─", count: 48))
 
         for entry in entries {
-            let time = formatter.string(from: entry.timestamp)
-            var line = "\(time) [\(entry.levelValue)] \(entry.category): \(entry.message)"
-            if !entry.metadata.isEmpty {
-                let meta = entry.metadata
-                    .sorted { $0.key < $1.key }
-                    .map { "\($0.key)=\($0.value)" }
-                    .joined(separator: " ")
-                line += "  {\(meta)}"
-            }
-            lines.append(line)
+            lines.append(Self.exportLine(entry))
         }
         return lines.joined(separator: "\n").appending("\n")
     }
@@ -272,20 +277,7 @@ final class DiagnosticsLog {
     /// A bounded, human-readable tail for an issue report. Keeping this much
     /// smaller than the full 8,000-entry export avoids oversized submissions.
     func reportExcerpt(maxEntries: Int = 500) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return entries.suffix(max(0, maxEntries)).map { entry in
-            var line = "\(formatter.string(from: entry.timestamp)) [\(entry.levelValue)] \(entry.category): \(entry.message)"
-            if !entry.metadata.isEmpty {
-                let metadata = entry.metadata
-                    .sorted { $0.key < $1.key }
-                    .map { "\($0.key)=\($0.value)" }
-                    .joined(separator: " ")
-                line += "  {\(metadata)}"
-            }
-            return line
-        }
-        .joined(separator: "\n")
+        entries.suffix(max(0, maxEntries)).map { Self.exportLine($0) }.joined(separator: "\n")
     }
 
     /// Write the export to a temporary file and return its URL (for ShareLink).
@@ -300,12 +292,23 @@ final class DiagnosticsLog {
 
     /// Drop all retained entries (and the on-disk copy).
     func clear() {
+        saveTask?.cancel()
+        saveTask = nil
         entries.removeAll()
         sensitiveEntryCount = 0
         persistedEntryCount = 0
-        needsFullRewrite = false
+        needsFullRewrite = true
         if let fileURL {
-            try? FileManager.default.removeItem(at: fileURL)
+            // Order deletion after previous appends and before the next save.
+            saveQueue.async { [osLog] in
+                do {
+                    try FileManager.default.removeItem(at: fileURL)
+                } catch CocoaError.fileNoSuchFile {
+                    return
+                } catch {
+                    osLog.error("Could not clear diagnostics: \(error.localizedDescription, privacy: .private)")
+                }
+            }
         }
         record(.info, .lifecycle, "Diagnostics log cleared")
     }
@@ -332,17 +335,31 @@ final class DiagnosticsLog {
     /// main actor; the queue is FIFO so writes land in order.
     private func persist(synchronously: Bool) {
         guard let fileURL else { return }
-        let work: @Sendable () -> Void
-        if needsFullRewrite || persistedEntryCount > entries.count {
-            let data = Self.encodeEntries(entries)
-            work = { Self.writeData(data, to: fileURL) }
-            needsFullRewrite = false
-        } else {
-            let newEntries = Array(entries.dropFirst(persistedEntryCount))
-            guard !newEntries.isEmpty else { return }
-            let data = Self.encodeEntries(newEntries)
-            work = { Self.appendData(data, to: fileURL) }
+        let rewrite = needsFullRewrite || persistedEntryCount > entries.count
+        let pending = rewrite ? entries : Array(entries.dropFirst(persistedEntryCount))
+        guard rewrite || !pending.isEmpty else { return }
+        let data: Data
+        do {
+            data = try Self.encodeEntries(pending)
+        } catch {
+            osLog.error("Diagnostics encoding failed: \(error.localizedDescription, privacy: .private)")
+            needsFullRewrite = true
+            return
         }
+        let work: @Sendable () -> Void = { [weak self, osLog] in
+            do {
+                if rewrite {
+                    try Self.writeData(data, to: fileURL)
+                } else {
+                    try Self.appendData(data, to: fileURL)
+                }
+            } catch {
+                osLog.error("Diagnostics save failed: \(error.localizedDescription, privacy: .private)")
+                // The next save must include any bytes skipped by this write.
+                Task { @MainActor [weak self] in self?.needsFullRewrite = true }
+            }
+        }
+        needsFullRewrite = false
         persistedEntryCount = entries.count
         if synchronously {
             saveQueue.sync(execute: work)
@@ -364,11 +381,11 @@ final class DiagnosticsLog {
     /// Serialize entries to newline-delimited JSON. Runs on the main actor
     /// because `Entry`'s `Codable` conformance is main-actor-isolated; both
     /// callers already hold the actor.
-    private static func encodeEntries(_ entries: [Entry]) -> Data {
+    private static func encodeEntries(_ entries: [Entry]) throws -> Data {
         let encoder = JSONEncoder()
         var data = Data()
         for entry in entries {
-            guard let line = try? encoder.encode(entry) else { continue }
+            let line = try encoder.encode(entry)
             data.append(line)
             data.append(0x0A)
         }
@@ -378,8 +395,8 @@ final class DiagnosticsLog {
     /// Write pre-encoded bytes atomically. Pure and non-isolated so both the
     /// debounced (off-main) and synchronous flush paths can share it off the
     /// main actor; `Data` is `Sendable`, so nothing actor-isolated crosses.
-    private nonisolated static func writeData(_ data: Data, to fileURL: URL) {
-        guard (try? data.write(to: fileURL, options: .atomic)) != nil else { return }
+    private nonisolated static func writeData(_ data: Data, to fileURL: URL) throws {
+        try data.write(to: fileURL, options: .atomic)
         excludeFromBackup(fileURL)
     }
 
@@ -395,18 +412,22 @@ final class DiagnosticsLog {
 
     /// Append pre-encoded JSONL bytes; falls back to a plain write when the
     /// file doesn't exist yet.
-    private nonisolated static func appendData(_ data: Data, to fileURL: URL) {
-        guard let handle = try? FileHandle(forWritingTo: fileURL) else {
-            writeData(data, to: fileURL)
+    private nonisolated static func appendData(_ data: Data, to fileURL: URL) throws {
+        let handle: FileHandle
+        do {
+            handle = try FileHandle(forWritingTo: fileURL)
+        } catch CocoaError.fileNoSuchFile, CocoaError.fileReadNoSuchFile {
+            try writeData(data, to: fileURL)
             return
         }
-        defer { try? handle.close() }
         do {
             try handle.seekToEnd()
             try handle.write(contentsOf: data)
         } catch {
-            // Fall back to a full rewrite attempt on the next save cycle.
+            try? handle.close()
+            throw error
         }
+        try handle.close()
     }
 
     private func load() {
@@ -417,13 +438,13 @@ final class DiagnosticsLog {
         }
         let decoder = JSONDecoder()
         var loaded: [Entry] = []
-        var decodedLineCount = 0
+        var lineCount = 0
         for line in text.split(separator: "\n") {
+            lineCount += 1
             guard let lineData = line.data(using: .utf8),
                   let entry = try? decoder.decode(Entry.self, from: lineData) else {
                 continue
             }
-            decodedLineCount += 1
             loaded.append(entry)
         }
         let removals = DiagnosticsRetentionPolicy.removalIndexes(
@@ -434,13 +455,13 @@ final class DiagnosticsLog {
             sensitiveTarget: Self.sensitiveTrimTarget
         )
         entries = Self.removing(removals, from: loaded)
-        sensitiveEntryCount = loaded.lazy.filter {
+        sensitiveEntryCount = entries.lazy.filter {
             DiagnosticsRetentionPolicy.sensitiveCategories.contains($0.category)
         }.count
-        persistedEntryCount = loaded.count
+        persistedEntryCount = entries.count
         // When the file held more lines than the buffer keeps (trimmed on
         // load), the file and cursor disagree — rewrite once on the next save.
-        needsFullRewrite = decodedLineCount != loaded.count
+        needsFullRewrite = lineCount != entries.count
         nextID = (loaded.last?.id ?? 0) + 1
         totalRecorded = UInt64(loaded.count)
     }

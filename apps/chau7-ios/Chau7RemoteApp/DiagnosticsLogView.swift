@@ -20,10 +20,8 @@ final class IssueReportDraft {
     var contact: String
     var saveContact: Bool
     var includeDiagnostics = false
-    var isSubmitting = false
-    var submitError: String?
-    var submittedIssueNumber: Int?
-    var didSubmit = false
+    private(set) var submission = IssueSubmission.editing
+    var exportError: String?
 
     init(client: RemoteClient) {
         self.client = client
@@ -40,7 +38,7 @@ final class IssueReportDraft {
     }
 
     var canSubmit: Bool {
-        !userDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !isSubmitting
+        !userDescription.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && submission.canStart
     }
 
     var markdownReport: String {
@@ -52,32 +50,40 @@ final class IssueReportDraft {
         )
     }
 
-    func submit() async {
+    func beginSubmission() {
         guard canSubmit else { return }
-        isSubmitting = true
-        submitError = nil
-        defer { isSubmitting = false }
+        exportError = nil
+        submission.begin()
+    }
 
+    func cancelSubmission() {
+        submission.cancel()
+    }
+
+    func submit(id: UUID) async {
+        guard !Task.isCancelled, submission.activeID == id else { return }
         do {
             guard let pairing = client.pairingInfo,
                   let token = RelayToken.make(pairing: pairing, role: "ios", scope: "issues")
             else {
                 throw IssueReportSubmissionError.authenticationUnavailable
             }
-            submittedIssueNumber = try await RemoteIssueService.post(
+            let number = try await RemoteIssueService.post(
                 markdownReport,
                 appVersion: context.appVersion,
                 deviceID: pairing.deviceID,
                 token: token
             )
-            didSubmit = true
+            guard !Task.isCancelled, submission.activeID == id else { return }
+            submission.finish(id, result: .success(number))
             persistContactPreference()
             DiagnosticsLog.shared.info(.network, "Issue report submitted", [
-                "issue_number": submittedIssueNumber.map(String.init) ?? "unknown",
+                "issue_number": number.map(String.init) ?? "unknown",
                 "diagnostics_included": includeDiagnostics ? "true" : "false",
             ])
         } catch {
-            submitError = error.localizedDescription
+            guard !Task.isCancelled, submission.activeID == id else { return }
+            submission.finish(id, result: .failure(error))
             DiagnosticsLog.shared.error(.network, "Issue report submission failed", [
                 "error": error.localizedDescription,
             ])
@@ -85,11 +91,12 @@ final class IssueReportDraft {
     }
 
     func exportFile() -> URL? {
+        exportError = nil
         persistContactPreference()
         do {
             return try DiagnosticsExportFile.write(markdownReport, prefix: "chau7-ios-issue", fileExtension: "md")
         } catch {
-            submitError = "Could not prepare the report for sharing: \(error.localizedDescription)"
+            exportError = "Could not prepare the report for sharing: \(error.localizedDescription)"
             return nil
         }
     }
@@ -113,6 +120,7 @@ struct IssueReportView: View {
         Form {
             Section {
                 TextEditor(text: $draft.userDescription)
+                    .disabled(!draft.submission.canStart)
                     .frame(minHeight: 150)
                     .accessibilityLabel("Issue description")
             } header: {
@@ -127,9 +135,11 @@ struct IssueReportView: View {
                     .autocorrectionDisabled()
                 Toggle("Remember contact", isOn: $draft.saveContact)
             }
+            .disabled(!draft.submission.canStart)
 
             Section {
                 Toggle("Include recent diagnostics", isOn: $draft.includeDiagnostics)
+                    .disabled(!draft.submission.canStart)
             } header: {
                 Text("Diagnostics")
             } footer: {
@@ -149,12 +159,12 @@ struct IssueReportView: View {
 
             Section {
                 Button {
-                    Task { await draft.submit() }
+                    draft.beginSubmission()
                 } label: {
                     HStack {
                         Label("Create Issue", systemImage: "paperplane")
                         Spacer()
-                        if draft.isSubmitting {
+                        if draft.submission.activeID != nil {
                             ProgressView()
                         }
                     }
@@ -170,25 +180,35 @@ struct IssueReportView: View {
                 }
             }
 
-            if draft.didSubmit {
+            switch draft.submission {
+            case .editing, .sending:
+                EmptyView()
+            case let .submitted(number):
                 Section {
                     Label(
-                        draft.submittedIssueNumber.map { "Issue #\($0) was created." } ?? "Issue was created.",
+                        number.map { "Issue #\($0) was created." } ?? "Issue was created.",
                         systemImage: "checkmark.circle.fill"
                     )
                     .foregroundStyle(.green)
                 }
-            }
-
-            if let error = draft.submitError {
+            case let .failed(message):
                 Section {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                    Label(message, systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(.red)
                 } footer: {
                     Text("You can still share the prepared Markdown report.")
                 }
             }
+            if let error = draft.exportError {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+            }
         }
+        .disabled(draft.submission.activeID != nil)
+        .task(id: draft.submission.activeID) { [id = draft.submission.activeID] in
+            if let id { await draft.submit(id: id) }
+        }
+        .onDisappear { draft.cancelSubmission() }
         .navigationTitle("Report an Issue")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $exportItem) { item in
