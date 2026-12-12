@@ -66,7 +66,9 @@ function accept(response: Response) {
         setTimeout(resolve, 100);
       });
     }
-    return frames[count - 1];
+    const frame = frames[count - 1];
+    if (!frame) throw new Error(`Timed out waiting for viewer frame ${count}`);
+    return frame;
   };
   return { socket, frames, next };
 }

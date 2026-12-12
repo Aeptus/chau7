@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Separated telemetry retention rules from SQLite operations and added a build check for macOS workspace dependencies.
 
+- Relay registrations now survive concurrent updates. Push delivery tracks partial failures, and oversized JSON streams stop at the byte limit. Issue reports only succeed with a valid GitHub issue number.
+- Proxy progress skips busy sockets and bounds stream sampling. Go test summaries retain package failures even when no individual test fails.
+- CI now runs issue worker tests when shared relay code changes and rejects expired or mismatched cached checks and build attestations.
+
 - Window opacity now shows the same percentage in the stepper and settings summary, including after repeated adjustments.
 
 - Telemetry skips unreadable turn positions and continues latency and cost backfills past malformed runs.

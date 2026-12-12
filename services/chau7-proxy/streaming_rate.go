@@ -11,6 +11,7 @@ import (
 const (
 	streamTokenCharsPerToken = 4
 	streamRateWindow         = 3 * time.Second
+	streamRateSampleInterval = 10 * time.Millisecond
 	streamRateEmitInterval   = 900 * time.Millisecond
 	maxPendingSSELineBytes   = 1 << 20
 )
@@ -70,12 +71,7 @@ func (o *streamingRateObserver) consumeSSELine(line []byte) {
 	}
 
 	now := time.Now()
-	if len(o.samples) == 0 {
-		o.samples = append(o.samples, streamRateSample{at: now, textRunes: 0})
-	}
-	o.textRunes += utf8.RuneCountInString(text)
-	o.samples = append(o.samples, streamRateSample{at: now, textRunes: o.textRunes})
-	o.pruneSamples(now)
+	o.recordSample(now, utf8.RuneCountInString(text))
 
 	totalOutputTokens := o.textRunes / streamTokenCharsPerToken
 	if totalOutputTokens <= o.lastEmittedToks || now.Sub(o.lastEmittedAt) < streamRateEmitInterval {
@@ -99,6 +95,20 @@ func (o *streamingRateObserver) consumeSSELine(line []byte) {
 	}
 }
 
+// Count every delta, but store at most one cumulative checkpoint per
+// interval, plus the starting baseline. High-rate streams otherwise retain
+// and copy thousands of samples for a counter emitted once per 900 ms.
+func (o *streamingRateObserver) recordSample(now time.Time, runes int) {
+	o.textRunes += runes
+	if len(o.samples) == 0 {
+		o.samples = append(o.samples, streamRateSample{at: now})
+	} else if now.Sub(o.samples[len(o.samples)-1].at) < streamRateSampleInterval {
+		return
+	}
+	o.samples = append(o.samples, streamRateSample{at: now, textRunes: o.textRunes})
+	o.pruneSamples(now)
+}
+
 func (o *streamingRateObserver) pruneSamples(now time.Time) {
 	cutoff := now.Add(-streamRateWindow)
 	removeCount := 0
@@ -106,7 +116,7 @@ func (o *streamingRateObserver) pruneSamples(now time.Time) {
 		removeCount++
 	}
 	if removeCount > 0 {
-		o.samples = append([]streamRateSample(nil), o.samples[removeCount:]...)
+		o.samples = o.samples[removeCount:]
 	}
 }
 

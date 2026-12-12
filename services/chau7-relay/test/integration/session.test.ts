@@ -145,6 +145,80 @@ it('rejects wrong role, scope, device, missing and expired credentials', async (
   ).toBe(503);
 });
 
+it('keeps every phone across concurrent registration and revocation', async () => {
+  const device = crypto.randomUUID();
+  const ids = Array.from({ length: 10 }, (_, index) => 'phone-' + index);
+  const register = async (id: string, authorized: boolean) => {
+    const response = await worker.fetch(
+      new Request(`https://relay.test/push/register/${device}`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${await token(device, 'mac', 'push')}` },
+        body: JSON.stringify({
+          paired_device_id: id,
+          notifications_authorized: authorized,
+          push_token: 'test-token',
+          push_topic: 'test.topic',
+          push_environment: 'development'
+        })
+      }),
+      env
+    );
+    expect(response.status).toBe(204);
+  };
+  const saved = () =>
+    runInDurableObject(stub(device), async (_, state) =>
+      Object.keys(
+        (await state.storage.get<Record<string, unknown>>('push_registrations')) ?? {}
+      ).sort()
+    );
+  await Promise.all(ids.map((id) => register(id, true)));
+  expect(await saved()).toEqual(ids);
+  await Promise.all(ids.map((id, i) => register(id, i % 2 === 0)));
+  expect(await saved()).toEqual(ids.filter((_, i) => i % 2 === 0));
+});
+
+it.each([204, 503])(
+  'accounts for other deliveries when a recipient rejects: %s',
+  async (status) => {
+    const device = crypto.randomUUID();
+    await runInDurableObject(stub(device), async (instance, state) => {
+      const recipient = (id: string) => ({
+        pairedDeviceId: id,
+        notificationsAuthorized: true,
+        pushToken: 'test-token',
+        pushTopic: 'test.topic',
+        pushEnvironment: 'development',
+        updatedAt: new Date().toISOString()
+      });
+      await state.storage.put('push_registrations', {
+        first: recipient('first'),
+        other: recipient('other')
+      });
+      const restore = Object.getOwnPropertyDescriptor(instance, 'sendAPNSNotification');
+      Object.defineProperty(instance, 'sendAPNSNotification', {
+        configurable: true,
+        value: async ({ pairedDeviceId }: { pairedDeviceId: string }) => {
+          if (pairedDeviceId === 'first') throw new Error('test network failure');
+          return { status };
+        }
+      });
+      try {
+        const result = await instance.fetch(
+          new Request(`https://relay.test/push/notify/${device}`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${await token(device, 'mac', 'push')}` },
+            body: JSON.stringify({ kind: 'approval', title: 'test', body: 'test' })
+          })
+        );
+        expect(result.status).toBe(status === 204 ? 204 : 502);
+      } finally {
+        if (restore) Object.defineProperty(instance, 'sendAPNSNotification', restore);
+        else Reflect.deleteProperty(instance, 'sendAPNSNotification');
+      }
+    });
+  }
+);
+
 it('persists and revokes a registration whose id is an object property name', async () => {
   const device = crypto.randomUUID();
   const register = async (authorized: boolean) =>

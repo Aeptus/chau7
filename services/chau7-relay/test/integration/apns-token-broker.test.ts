@@ -16,6 +16,7 @@ it('mints a valid test-only provider JWT and reuses persistent storage after evi
   const first = (await (await stub.fetch(request())).json()) as { token: string; source: string };
   expect(first.source).toBe('minted');
   const [header, claims, signature] = first.token.split('.');
+  if (!header || !claims || !signature) throw new Error('Expected three nonempty token segments');
   const decode = (s: string) =>
     Uint8Array.from(
       atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)),

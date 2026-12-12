@@ -129,9 +129,11 @@ it('consumes an acknowledgement instead of forwarding it to the Mac', async () =
   const mac = macResponse.webSocket!;
   mac.accept();
   const received: number[] = [];
-  mac.addEventListener('message', (event) =>
-    received.push(new Uint8Array(event.data as ArrayBuffer)[1])
-  );
+  mac.addEventListener('message', (event) => {
+    const type = new Uint8Array(event.data as ArrayBuffer)[1];
+    if (type === undefined) throw new Error('Missing frame type');
+    received.push(type);
+  });
   const phone = (await connect(device, await sharedToken(device, 'connect'))).webSocket!;
   phone.accept();
 

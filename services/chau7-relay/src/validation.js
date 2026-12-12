@@ -9,8 +9,7 @@
  *     cannot grow relay state without limit or smuggle oversized strings into
  *     an APNs payload.
  *
- * Pure functions (except `readJsonBody`, which only needs `request.text()` and
- * `request.headers.get()`), so everything here is unit-testable.
+ * Only readJsonBody consumes a request stream. All payload sanitizers are pure.
  */
 
 /** Max accepted JSON request body. Well under the 128 KB DO value ceiling. */
@@ -62,15 +61,30 @@ export async function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
       return { ok: false, status: 413, message: 'Payload too large' };
     }
   }
-  let text;
+  if (!request.body) return { ok: false, status: 400, message: 'Empty body' };
+  let text = '';
   try {
-    text = await request.text();
+    const reader = request.body.getReader();
+    const decoder = new TextDecoder();
+    let received = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.byteLength;
+        if (received > maxBytes) {
+          // The size violation is definitive even if the peer already closed.
+          await reader.cancel().catch(() => console.warn('Oversized body cancellation failed'));
+          return { ok: false, status: 413, message: 'Payload too large' };
+        }
+        text += decoder.decode(value, { stream: true });
+      }
+      text += decoder.decode();
+    } finally {
+      reader.releaseLock();
+    }
   } catch {
     return { ok: false, status: 400, message: 'Unreadable body' };
-  }
-  // `Content-Length` can be absent (chunked) or lie; enforce on the real bytes.
-  if (text.length > maxBytes) {
-    return { ok: false, status: 413, message: 'Payload too large' };
   }
   if (text.length === 0) {
     return { ok: false, status: 400, message: 'Empty body' };

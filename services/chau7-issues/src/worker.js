@@ -215,7 +215,12 @@ async function handleIssueCreate(request, env) {
     return authResult.response;
   }
 
-  if (!env.GITHUB_ISSUE_PAT || !env.GITHUB_ISSUE_REPO) {
+  if (
+    typeof env.GITHUB_ISSUE_PAT !== "string" ||
+    !env.GITHUB_ISSUE_PAT.trim() ||
+    typeof env.GITHUB_ISSUE_REPO !== "string" ||
+    !env.GITHUB_ISSUE_REPO
+  ) {
     return jsonResponse({ error: "Issue reporting not configured." }, 503);
   }
 
@@ -254,14 +259,17 @@ async function handleIssueCreate(request, env) {
   const rateLimitDO = env.ISSUE_RATE_LIMIT.get(rateLimitId);
   const releaseSlot = async () => {
     try {
-      await rateLimitDO.fetch(
+      const released = await rateLimitDO.fetch(
         new Request("https://internal/ratelimit/release", {
           method: "POST",
           body: rateLimitBody,
         }),
       );
-    } catch (error) {
-      console.error("Issue rate limit release error:", error);
+      if (!released.ok) {
+        console.error("Issue rate limit release rejected", released.status);
+      }
+    } catch {
+      console.error("Issue rate limit release failed");
     }
   };
 
@@ -306,18 +314,22 @@ async function handleIssueCreate(request, env) {
         body: JSON.stringify(validation.githubPayload),
       },
     );
-  } catch (error) {
+  } catch {
     await releaseSlot();
-    console.error("GitHub API request failed:", error);
+    console.error("GitHub API request failed");
     return jsonResponse({ error: "GitHub issue creation failed." }, 502);
   }
 
   if (!githubResponse.ok) {
-    await releaseSlot();
-    const errorText = await githubResponse.text();
-    console.error(
-      `GitHub API error: ${githubResponse.status} ${errorText.slice(0, 500)}`,
-    );
+    // Discard the provider's error body. It can include submitted issue text,
+    // and a broken upstream stream must not bypass the public 502 response.
+    await Promise.all([
+      releaseSlot(),
+      githubResponse.body?.cancel().catch(() => {
+        console.warn("GitHub error body could not be cancelled");
+      }),
+    ]);
+    console.error("GitHub API error", githubResponse.status);
     return jsonResponse(
       { error: `GitHub API error (${githubResponse.status}).` },
       502,
@@ -326,12 +338,20 @@ async function handleIssueCreate(request, env) {
 
   try {
     const githubData = await githubResponse.json();
-    return jsonResponse({ ok: true, issue_number: githubData.number ?? 0 });
-  } catch (error) {
+    if (
+      !isPlainObject(githubData) ||
+      !Number.isSafeInteger(githubData.number) ||
+      githubData.number <= 0
+    ) {
+      console.error("GitHub API returned an invalid issue number");
+      return jsonResponse({ error: "GitHub issue creation failed." }, 502);
+    }
+    return jsonResponse({ ok: true, issue_number: githubData.number });
+  } catch {
     // The upstream returned a successful status, so it may already have
     // created the issue. Keep the reservation to avoid allowing duplicate
     // retries to bypass the successful-creation rate limit.
-    console.error("GitHub API returned invalid JSON:", error);
+    console.error("GitHub API returned invalid JSON");
     return jsonResponse({ error: "GitHub issue creation failed." }, 502);
   }
 }

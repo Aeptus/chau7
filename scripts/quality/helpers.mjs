@@ -63,6 +63,8 @@ export const HIGH_IMPACT_PATTERNS = [
   /(^|\/)(env|environment|settings|config|build|tooling|generator)[^/]*\.(swift|go|rs|ts|js|py|json|toml|ya?ml)$/,
 ];
 
+export const ISSUE_SHARED_INPUTS = ["services/chau7-relay/src/auth.js", "services/chau7-relay/src/token.js"];
+
 export const FRONTEND_GRAPH = {
   "relay": {
     roots: ["services/chau7-relay/"],
@@ -70,7 +72,7 @@ export const FRONTEND_GRAPH = {
   },
   "issues": {
     roots: ["services/chau7-issues/"],
-    dependsOn: [],
+    dependsOn: ISSUE_SHARED_INPUTS,
   },
 };
 
@@ -191,8 +193,10 @@ export function shouldForceFullPrepush({ explicitFull = false, changedFiles = []
 export function classifyFrontendImpact(files) {
   const groups = new Set();
   for (const file of files) {
-    if (file.startsWith("services/chau7-relay/")) groups.add("relay");
-    if (file.startsWith("services/chau7-issues/")) groups.add("issues");
+    for (const [name, app] of Object.entries(FRONTEND_GRAPH)) {
+      if (app.roots.some(root => file.startsWith(root)) || app.dependsOn.includes(file)) groups.add(name);
+    }
+    if (file === "services/chau7-remote/docs/fixtures/pending_state.json") groups.add("relay");
     if (/^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(file)) groups.add("tooling");
     if (/(^|\/)(tsconfig|eslint\.config|prettier|vitest|playwright)\b/.test(file)) {
       groups.add("global-frontend-config");
@@ -342,19 +346,6 @@ export function ensureDir(dir) {
 
 export function pathExists(file) {
   return fs.existsSync(file);
-}
-
-export function rel(root, file) {
-  return path.relative(root, file).replaceAll(path.sep, "/");
-}
-
-export function quoteShell(args) {
-  return args
-    .map((arg) => {
-      if (/^[A-Za-z0-9_./:=@+-]+$/.test(arg)) return arg;
-      return `'${arg.replaceAll("'", "'\"'\"'")}'`;
-    })
-    .join(" ");
 }
 
 export function defaultConcurrency() {

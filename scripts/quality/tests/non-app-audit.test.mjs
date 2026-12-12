@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { audit, readSources } from "../../audit-non-app.mjs";
+import { gates } from "../registry.mjs";
+
+test("service checks run before tests in affected and full suites", () => {
+  const gate = gates.find(candidate => candidate.id === "non-app-audit");
+  assert.equal(gate.wave, "static");
+  for (const mode of ["prepush", "prepush-full"]) assert.ok(gate.modes.includes(mode));
+  for (const file of ["crates/chau7_optim/src/go_cmd.rs", "services/chau7-proxy/ipc.go", "scripts/quality/cache.mjs"]) {
+    assert.ok(gate.applies({ changedFiles: [file] }));
+  }
+  assert.deepEqual(audit(readSources()), []);
+});
+
+test("shared inputs both trigger and invalidate the consuming worker", () => {
+  const issues = gates.find(candidate => candidate.id === "issues-worker-build");
+  const relay = gates.find(candidate => candidate.id === "relay-typecheck-test-build");
+  for (const file of ["services/chau7-relay/src/auth.js", "services/chau7-relay/src/token.js"]) {
+    assert.ok(issues.applies({ changedFiles: [file] }));
+    assert.ok(issues.inputs.includes(file));
+  }
+  assert.ok(issues.inputs.includes("services/chau7-issues/test"));
+  assert.ok(issues.modes.includes("prepush-full"));
+  assert.ok(relay.inputs.includes("services/chau7-relay/wrangler.toml"));
+  assert.ok(relay.applies({ changedFiles: ["services/chau7-remote/docs/fixtures/pending_state.json"] }));
+});
+
+test("worker rules reject unsafe indexing, split writes, unbounded payloads and invalid receipts", () => {
+  const sources = readSources();
+  for (const [file, before, after, issue] of [
+    ["relay/tsconfig.json", '"noUncheckedIndexedAccess": true', '"noUncheckedIndexedAccess": false', "indexing"],
+    ["relay/src/session.ts", "this.changeRegistrations(", "this.saveRegistrations(", "one transaction"],
+    ["relay/src/session.ts", "Promise.all([", "sequential([", "expiry reads"],
+    ["relay/src/session.ts", "status >= 200 && status < 300", "status < 400", "push outcomes"],
+    ["relay/src/validation.js", "value.byteLength", "value.length", "streaming bytes"],
+    ["issues/src/worker.js", "Number.isSafeInteger(githubData.number)", "true", "issue number"],
+    ["issues/src/worker.js", "!released.ok", "false", "release status"],
+  ]) {
+    const path = "services/chau7-" + file;
+    assert.ok(audit({ [path]: sources[path].replaceAll(before, after) }).join().includes(issue), issue);
+  }
+});
+
+test("reject backlogged IPC, unbounded samples and missing Go failure reports", () => {
+  const sources = readSources();
+  const ipc = "services/chau7-proxy/ipc.go";
+  const rate = "services/chau7-proxy/streaming_rate.go";
+  const go = "crates/chau7_optim/src/go_cmd.rs";
+  for (const [file, before, after, issue] of [
+    [ipc, "n.mu.TryLock()", "true", "bound progress"],
+    [ipc, "n.closed = true", "n.closed = false", "honor close"],
+    [rate, "< streamRateSampleInterval", "< 0", "limit streaming"],
+    [go, '("fail", None)', '("skip", None)', "package failures"],
+    [go, "lines.len() < 5", "true", "cap diagnostics"],
+    [go, "self.active_output.remove(&test);", "", "release completed"],
+  ]) {
+    assert.ok(audit({ [file]: sources[file].replace(before, after) }).join().includes(issue), issue);
+  }
+});
+
+test("reject partial gate names, stale proofs and mismatched dependency lists", () => {
+  const sources = readSources();
+  const cache = "scripts/quality/cache.mjs";
+  const runner = "scripts/quality/runner.mjs";
+  for (const token of ["Array.isArray(attestation.gates)", "isFresh(attestation.writtenAt, maxAgeMs)", "services/chau7-issues/package-lock.json"]) {
+    assert.match(audit({ [cache]: sources[cache].replace(token, "true") }).join(), /verify prior checks/);
+  }
+  assert.match(audit({ [runner]: sources[runner].replace("root, LOCKFILE_INPUTS", "root, []") }).join(), /share lockfile/);
+});
+
+test("retire unused helper exports and keep worker imports local", () => {
+  const helper = "scripts/quality/helpers.mjs";
+  const worker = "services/chau7-issues/src/worker.js";
+  assert.deepEqual(audit({ [helper]: "export function used() {}\nused()", [worker]: readSources()[worker] }), []);
+  assert.match(audit({ [helper]: "export function abandoned() {}" }).join(), /unreferenced/);
+  assert.match(audit({ [worker]: "import 'nonlocal'" }).join(), /unexpected worker import/);
+  assert.match(audit({ [worker]: "import x from '../../chau7-relay/src/session.ts'" }).join(), /unexpected worker import/);
+  assert.match(audit({ "services/chau7-issues/package.json": '{"private":true,"dependencies":{"unused":"1"}}' }).join(), /dependency budget/);
+  assert.match(audit({ "scripts/quality/cache.mjs": "return entry" }).join(), /expire cached/);
+});

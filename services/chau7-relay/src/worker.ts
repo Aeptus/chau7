@@ -170,11 +170,11 @@ export default {
       return forwardToSession(env, deviceId, request);
     }
 
-    if (action === 'view' && parts.length === 2) {
+    if (action === 'view' && parts.length === 2 && parts[1]) {
       return handleViewerConnect(request, env, parts[1]);
     }
 
-    if (action === 'push' && parts.length === 3) {
+    if (action === 'push' && parts.length === 3 && parts[2]) {
       const operation = parts[1];
       if (operation !== 'register' && operation !== 'notify') {
         return new Response('Not Found', { status: 404 });
@@ -190,7 +190,7 @@ export default {
       return forwardToSession(env, targetDeviceID, request);
     }
 
-    if (action === 'phones' && parts.length === 2) {
+    if (action === 'phones' && parts.length === 2 && parts[1]) {
       if (request.method !== 'PUT') {
         return methodNotAllowed('PUT');
       }
@@ -201,7 +201,7 @@ export default {
       return forwardToSession(env, parts[1], request);
     }
 
-    if (action === 'pending' && parts.length === 2) {
+    if (action === 'pending' && parts.length === 2 && parts[1]) {
       const targetDeviceID = parts[1];
       if (request.method !== 'GET' && request.method !== 'POST' && request.method !== 'DELETE') {
         return methodNotAllowed('GET, POST, DELETE');

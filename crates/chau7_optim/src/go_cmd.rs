@@ -7,10 +7,9 @@ use std::ffi::OsString;
 use std::process::Command;
 
 #[derive(Debug, Deserialize)]
-#[allow(dead_code)]
 struct GoTestEvent {
-    #[serde(rename = "Time")]
-    time: Option<String>,
+    #[serde(rename = "ImportPath")]
+    import_path: Option<String>,
     #[serde(rename = "Action")]
     action: String,
     #[serde(rename = "Package")]
@@ -19,17 +18,23 @@ struct GoTestEvent {
     test: Option<String>,
     #[serde(rename = "Output")]
     output: Option<String>,
-    #[serde(rename = "Elapsed")]
-    elapsed: Option<f64>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+enum PackageFailure {
+    #[default]
+    None,
+    Package,
+    Build,
 }
 
 #[derive(Debug, Default)]
 struct PackageResult {
     pass: usize,
-    fail: usize,
     skip: usize,
-    build_failed: bool,
-    build_errors: Vec<String>,
+    failure: PackageFailure,
+    diagnostics: Vec<String>,
+    active_output: HashMap<String, Vec<String>>,
     failed_tests: Vec<(String, Vec<String>)>, // (test_name, output_lines)
 }
 
@@ -243,74 +248,80 @@ pub fn run_other(args: &[OsString], verbose: u8) -> Result<()> {
     Ok(())
 }
 
+impl PackageResult {
+    // Go emits a package failure after its individual test failures. Count
+    // that once only when there were no named failures (e.g. TestMain).
+    fn failure_count(&self) -> usize {
+        self.failed_tests
+            .len()
+            .max(usize::from(self.failure != PackageFailure::None))
+    }
+
+    fn record(&mut self, event: GoTestEvent) {
+        match (event.action.as_str(), event.test) {
+            ("pass" | "skip", Some(test)) => {
+                self.active_output.remove(&test);
+                if event.action == "pass" {
+                    self.pass += 1;
+                } else {
+                    self.skip += 1;
+                }
+            }
+            ("fail", Some(test)) => {
+                let output = self.active_output.remove(&test).unwrap_or_default();
+                self.failed_tests.push((test, output));
+            }
+            ("fail", None) if self.failure != PackageFailure::Build => {
+                self.failure = PackageFailure::Package;
+            }
+            ("build-fail", _) => self.failure = PackageFailure::Build,
+            ("output" | "build-output", test) => {
+                let Some(output) = event.output else { return };
+                let line = output.trim_end();
+                if line.is_empty() || line.starts_with("=== RUN") || line.starts_with("--- FAIL") {
+                    return;
+                }
+                if let Some(test) = test {
+                    let lines = self.active_output.entry(test).or_default();
+                    if lines.len() < 5 && relevant_failure_line(line) {
+                        lines.push(truncate(line, 100));
+                    }
+                } else if self.diagnostics.len() < 10 {
+                    self.diagnostics.push(truncate(line, 120));
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn relevant_failure_line(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    ["error", "expected", "got", "panic"]
+        .iter()
+        .any(|key| lower.contains(key))
+        || line.trim().starts_with("at ")
+}
+
 /// Parse go test -json output (NDJSON format)
 fn filter_go_test_json(output: &str) -> String {
     let mut packages: HashMap<String, PackageResult> = HashMap::new();
-    let mut current_test_output: HashMap<(String, String), Vec<String>> = HashMap::new(); // (package, test) -> outputs
-
     for line in output.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        let Ok(mut event) = serde_json::from_str::<GoTestEvent>(line) else {
             continue;
-        }
-
-        let event: GoTestEvent = match serde_json::from_str(trimmed) {
-            Ok(e) => e,
-            Err(_) => continue, // Skip non-JSON lines
         };
-
-        let package = event.package.unwrap_or_else(|| "unknown".to_string());
-        let pkg_result = packages.entry(package.clone()).or_default();
-
-        match event.action.as_str() {
-            "pass" if event.test.is_some() => {
-                pkg_result.pass += 1;
-            }
-            "fail" => {
-                if let Some(test) = &event.test {
-                    pkg_result.fail += 1;
-
-                    // Collect output for failed test
-                    let key = (package.clone(), test.clone());
-                    let outputs = current_test_output.remove(&key).unwrap_or_default();
-                    pkg_result.failed_tests.push((test.clone(), outputs));
-                }
-            }
-            "skip" if event.test.is_some() => {
-                pkg_result.skip += 1;
-            }
-            "output" | "build-output" => {
-                if event.action == "build-output" {
-                    // Build output goes to build errors for the package
-                    if let Some(output_text) = &event.output {
-                        let trimmed = output_text.trim_end().to_string();
-                        if !trimmed.is_empty() {
-                            pkg_result.build_errors.push(trimmed);
-                        }
-                    }
-                } else {
-                    // Collect output for current test
-                    if let (Some(test), Some(output_text)) = (&event.test, &event.output) {
-                        let key = (package.clone(), test.clone());
-                        current_test_output
-                            .entry(key)
-                            .or_default()
-                            .push(output_text.trim_end().to_string());
-                    }
-                }
-            }
-            "build-fail" => {
-                pkg_result.build_failed = true;
-                pkg_result.fail += 1;
-            }
-            _ => {} // run, pause, cont, etc.
-        }
+        let package = event
+            .package
+            .take()
+            .or_else(|| event.import_path.take())
+            .unwrap_or_else(|| "unknown".to_string());
+        packages.entry(package).or_default().record(event);
     }
 
     // Build summary
     let total_packages = packages.len();
     let total_pass: usize = packages.values().map(|p| p.pass).sum();
-    let total_fail: usize = packages.values().map(|p| p.fail).sum();
+    let total_fail: usize = packages.values().map(PackageResult::failure_count).sum();
     let total_skip: usize = packages.values().map(|p| p.skip).sum();
 
     if total_fail == 0 && total_pass == 0 {
@@ -337,17 +348,17 @@ fn filter_go_test_json(output: &str) -> String {
 
     // Show failed tests grouped by package
     for (package, pkg_result) in packages.iter() {
-        if pkg_result.fail == 0 && !pkg_result.build_failed {
+        if pkg_result.failure_count() == 0 {
             continue;
         }
 
-        if pkg_result.build_failed {
+        if pkg_result.failure == PackageFailure::Build {
             result.push_str(&format!(
                 "\n📦 {} (BUILD FAILED)\n",
                 compact_package_name(package),
             ));
-            for err in &pkg_result.build_errors {
-                result.push_str(&format!("     {}\n", truncate(err, 120)));
+            for err in &pkg_result.diagnostics {
+                result.push_str(&format!("     {err}\n"));
             }
             continue;
         }
@@ -356,31 +367,19 @@ fn filter_go_test_json(output: &str) -> String {
             "\n📦 {} ({} passed, {} failed)\n",
             compact_package_name(package),
             pkg_result.pass,
-            pkg_result.fail
+            pkg_result.failure_count()
         ));
+        if pkg_result.failed_tests.is_empty() {
+            for line in &pkg_result.diagnostics {
+                result.push_str(&format!("     {line}\n"));
+            }
+        }
 
         for (test, outputs) in &pkg_result.failed_tests {
             result.push_str(&format!("  ❌ {}\n", test));
 
-            // Show failure output (limit to key lines)
-            let relevant_lines: Vec<&String> = outputs
-                .iter()
-                .filter(|line| {
-                    let lower = line.to_lowercase();
-                    !line.trim().is_empty()
-                        && !line.starts_with("=== RUN")
-                        && !line.starts_with("--- FAIL")
-                        && (lower.contains("error")
-                            || lower.contains("expected")
-                            || lower.contains("got")
-                            || lower.contains("panic")
-                            || line.trim().starts_with("at "))
-                })
-                .take(5)
-                .collect();
-
-            for line in relevant_lines {
-                result.push_str(&format!("     {}\n", truncate(line, 100)));
+            for line in outputs {
+                result.push_str(&format!("     {line}\n"));
             }
         }
     }
@@ -476,6 +475,47 @@ fn compact_package_name(package: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn package_failure_cannot_be_reported_as_success() {
+        let result = filter_go_test_json(
+            r#"{"Action":"pass","Test":"Good","Package":"example"}
+{"Action":"output","Output":"TestMain returned 1","Package":"example"}
+{"Action":"fail","Package":"example"}"#,
+        );
+        assert!(result.contains("1 passed, 1 failed"));
+        assert!(result.contains("TestMain returned 1"));
+
+        let build = filter_go_test_json(
+            r#"{"Action":"build-output","ImportPath":"example","Output":"undefined: invalid"}
+{"Action":"build-fail","ImportPath":"example"}
+{"Action":"fail","Package":"example"}"#,
+        );
+        assert!(build.contains("1 failed in 1 packages"));
+        assert!(build.contains("undefined: invalid"));
+    }
+
+    #[test]
+    fn passing_and_skipped_tests_release_output_and_failed_tests_keep_five_lines() {
+        let mut package = PackageResult::default();
+        for action in ["pass", "skip", "fail"] {
+            for _ in 0..100 {
+                package.record(
+                    serde_json::from_str(
+                        r#"{"Action":"output","Test":"T","Output":"error detail"}"#,
+                    )
+                    .unwrap(),
+                );
+            }
+            assert_eq!(package.active_output["T"].len(), 5);
+            package.record(
+                serde_json::from_value(serde_json::json!({"Action":action,"Test":"T"})).unwrap(),
+            );
+            assert!(package.active_output.is_empty());
+        }
+        assert_eq!(package.failure_count(), 1);
+        assert_eq!(package.failed_tests[0].1.len(), 5);
+    }
 
     #[test]
     fn test_filter_go_test_all_pass() {
