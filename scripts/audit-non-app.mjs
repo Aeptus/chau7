@@ -19,6 +19,8 @@ export function readSources() {
     "scripts/quality/tests/cache.test.mjs",
     "services/chau7-relay/package.json", "services/chau7-issues/package.json",
     "services/chau7-relay/tsconfig.json",
+    "services/chau7-proxy/ipc.go", "services/chau7-proxy/streaming_rate.go",
+    "crates/chau7_optim/src/go_cmd.rs",
   ]) read(file);
   return sources;
 }
@@ -42,6 +44,25 @@ export function audit(sources) {
         (!text.includes("entry.schema !== CACHE_SCHEMA_VERSION") || !text.includes("entry.key !== key") ||
          !text.includes("age >= RETENTION_MS") || !text.includes("resultsDir"))) {
       fail(file, "validate and expire cached results");
+    }
+    if (file.endsWith("/ipc.go")) {
+      const progress = text.slice(text.indexOf("func (n *IPCNotifier) NotifyGenerationProgress"), text.indexOf("// NotifyTaskCandidate"));
+      const lock = progress.indexOf("n.mu.TryLock()");
+      if (lock < 0 || progress.indexOf("go func()") < lock || !progress.includes("n.closed") ||
+          !text.includes("n.closed = true")) fail(file, "bound progress before spawning and honor close");
+    }
+    if (file.endsWith("/streaming_rate.go") &&
+        (!text.includes("< streamRateSampleInterval") || text.includes("append([]streamRateSample(nil)"))) {
+      fail(file, "limit streaming checkpoints and avoid copying the window");
+    }
+    if (file.endsWith("/go_cmd.rs")) {
+      const parser = text.split("#[cfg(test)]", 1)[0];
+      if (!parser.includes("map(PackageResult::failure_count)") || !parser.includes('("fail", None)')) {
+        fail(file, "count package failures without named tests");
+      }
+      if (!parser.includes("lines.len() < 5") || !parser.includes("self.active_output.remove(&test);")) {
+        fail(file, "cap diagnostics and release completed test output");
+      }
     }
     if (file.endsWith("/tsconfig.json")) {
       const flags = JSON.parse(text).compilerOptions;
@@ -70,7 +91,7 @@ export function audit(sources) {
       }
     }
     if (/^services\/.+\/src\//.test(file)) {
-      for (const [, module] of text.matchAll(/(?:from\s+|import\s*\(\s*)['"]([^'"]+)['"]/g)) {
+      for (const [, module] of text.matchAll(/(?:\bfrom\s+|\bimport\s*(?:\(\s*)?)['"]([^'"]+)['"]/g)) {
         if (!module.startsWith(".") || (module.startsWith("..") &&
             !(file === "services/chau7-issues/src/worker.js" && /^\.\.\/\.\.\/chau7-relay\/src\/(auth|token)\.js$/.test(module)))) {
           fail(file, "unexpected worker import " + module);

@@ -42,11 +42,29 @@ test("worker rules reject unsafe indexing, split writes, unbounded payloads and 
   }
 });
 
+test("reject backlogged IPC, unbounded samples and missing Go failure reports", () => {
+  const sources = readSources();
+  const ipc = "services/chau7-proxy/ipc.go";
+  const rate = "services/chau7-proxy/streaming_rate.go";
+  const go = "crates/chau7_optim/src/go_cmd.rs";
+  for (const [file, before, after, issue] of [
+    [ipc, "n.mu.TryLock()", "true", "bound progress"],
+    [ipc, "n.closed = true", "n.closed = false", "honor close"],
+    [rate, "< streamRateSampleInterval", "< 0", "limit streaming"],
+    [go, '("fail", None)', '("skip", None)', "package failures"],
+    [go, "lines.len() < 5", "true", "cap diagnostics"],
+    [go, "self.active_output.remove(&test);", "", "release completed"],
+  ]) {
+    assert.ok(audit({ [file]: sources[file].replace(before, after) }).join().includes(issue), issue);
+  }
+});
+
 test("retire unused helper exports and keep worker imports local", () => {
   const helper = "scripts/quality/helpers.mjs";
   const worker = "services/chau7-issues/src/worker.js";
   assert.deepEqual(audit({ [helper]: "export function used() {}\nused()", [worker]: readSources()[worker] }), []);
   assert.match(audit({ [helper]: "export function abandoned() {}" }).join(), /unreferenced/);
+  assert.match(audit({ [worker]: "import 'nonlocal'" }).join(), /unexpected worker import/);
   assert.match(audit({ [worker]: "import x from '../../chau7-relay/src/session.ts'" }).join(), /unexpected worker import/);
   assert.match(audit({ "services/chau7-issues/package.json": '{"private":true,"dependencies":{"unused":"1"}}' }).join(), /dependency budget/);
   assert.match(audit({ "scripts/quality/cache.mjs": "return entry" }).join(), /expire cached/);

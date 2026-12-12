@@ -15,17 +15,14 @@ type IPCNotifier struct {
 	socketPath string
 	conn       net.Conn
 	mu         sync.Mutex
-	retryDelay time.Duration
+	closed     bool
 	db         *Database // For storing events
 }
 
 // NewIPCNotifier creates a new IPC notifier
 // If socketPath is empty, notifications are disabled (no-op)
 func NewIPCNotifier(socketPath string) *IPCNotifier {
-	return &IPCNotifier{
-		socketPath: socketPath,
-		retryDelay: 5 * time.Second,
-	}
+	return &IPCNotifier{socketPath: socketPath}
 }
 
 // SetDatabase sets the database reference for event storage
@@ -114,7 +111,21 @@ func (n *IPCNotifier) NotifyGenerationProgress(
 	if err != nil {
 		return err
 	}
-	go func() { _ = n.sendBytes(data) }()
+	// These counters are superseded by the next sample. Never queue a
+	// goroutine behind a slow socket or delay a provider's response.
+	if !n.mu.TryLock() {
+		return nil
+	}
+	if n.closed {
+		n.mu.Unlock()
+		return net.ErrClosed
+	}
+	go func() {
+		defer n.mu.Unlock()
+		if err := n.writeLocked(data); err != nil {
+			diagnosticLogf("[DEBUG] IPC progress delivery failed: %T", err)
+		}
+	}()
 	return nil
 }
 
@@ -244,7 +255,10 @@ func (n *IPCNotifier) sendEvent(msg *IPCEventMessage) error {
 
 	// Store event in database if available
 	if n.db != nil {
-		_ = n.db.InsertEvent(msg.Type, data)
+		if err := n.db.InsertEvent(msg.Type, data); err != nil {
+			// Live delivery is independent from event-history storage.
+			diagnosticLogf("[WARN] IPC event storage failed for %s: %v", msg.Type, err)
+		}
 	}
 
 	// Send via socket
@@ -256,7 +270,14 @@ func (n *IPCNotifier) sendEvent(msg *IPCEventMessage) error {
 func (n *IPCNotifier) sendBytes(data []byte) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	if n.closed {
+		return net.ErrClosed
+	}
+	return n.writeLocked(data)
+}
 
+// writeLocked owns the socket until delivery finishes or the deadline expires.
+func (n *IPCNotifier) writeLocked(data []byte) error {
 	msg := append(data, '\n')
 	for attempt := 0; attempt < 2; attempt++ {
 		if n.conn == nil {
@@ -267,8 +288,11 @@ func (n *IPCNotifier) sendBytes(data []byte) error {
 			n.conn = conn
 		}
 
-		_ = n.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
-		if _, err := n.conn.Write(msg); err != nil {
+		err := n.conn.SetWriteDeadline(time.Now().Add(2 * time.Second))
+		if err == nil {
+			_, err = n.conn.Write(msg)
+		}
+		if err != nil {
 			_ = n.conn.Close()
 			n.conn = nil
 			if attempt == 0 {
@@ -285,6 +309,7 @@ func (n *IPCNotifier) sendBytes(data []byte) error {
 func (n *IPCNotifier) Close() error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
+	n.closed = true
 
 	if n.conn != nil {
 		err := n.conn.Close()
