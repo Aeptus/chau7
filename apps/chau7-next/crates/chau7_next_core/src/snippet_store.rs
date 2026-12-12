@@ -407,16 +407,24 @@ fn remove_from(paths: &SnippetPaths, source: SnippetSource, repo_root: Option<&P
 /// and a legacy file removed afterwards is never the only copy. A hidden
 /// (deleted) id in an overlay folder shows again.
 pub fn save_snippet(dir: &Path, snippet: &Snippet) -> std::io::Result<()> {
-    if !valid_file_id(&snippet.id) {
+    let target = snippet_target(dir, &snippet.id)?;
+    crate::atomic_file::write(&target, encode_snippet(snippet).as_bytes())?;
+    unhide(dir, &snippet.id)
+}
+
+fn snippet_target(dir: &Path, id: &str) -> std::io::Result<PathBuf> {
+    if !valid_file_id(id) {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
-            format!("invalid snippet id: {}", snippet.id),
+            format!("invalid snippet id: {id}"),
         ));
     }
-    let target = dir.join(format!("{}.json", snippet.id));
-    crate::atomic_file::write(&target, encode_snippet(snippet).as_bytes())?;
+    Ok(dir.join(format!("{id}.json")))
+}
+
+fn unhide(dir: &Path, id: &str) -> std::io::Result<()> {
     if dir.join(TOMBSTONES).exists() {
-        set_tombstone(dir, &snippet.id, false)?;
+        set_tombstone(dir, id, false)?;
     }
     Ok(())
 }
@@ -822,6 +830,27 @@ fn snippet_from_draft(draft: &SnippetDraft, id: String) -> Snippet {
     }
 }
 
+/// The filesystem arbitrates collisions. Only generated IDs and explicit
+/// copies may choose a new name. Never retry a post-publication error.
+fn create_file(dir: &Path, mut snippet: Snippet, allow_suffix: bool) -> std::io::Result<Snippet> {
+    let mut retries = if allow_suffix { 8 } else { 0 };
+    loop {
+        let path = snippet_target(dir, &snippet.id)?;
+        let bytes = serde_json::to_vec_pretty(&snippet).map_err(std::io::Error::other)?;
+        match crate::atomic_file::write_new(&path, &bytes) {
+            Ok(()) => {
+                unhide(dir, &snippet.id)?;
+                return Ok(snippet);
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists && retries > 0 => {
+                retries -= 1;
+                snippet.id = make_snippet_id(&snippet.title, &random_suffix());
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
 /// Create a snippet from a draft; returns the written snippet.
 pub fn create_snippet(
     paths: &SnippetPaths,
@@ -839,8 +868,7 @@ pub fn create_snippet(
     let mut snippet = snippet_from_draft(draft, id);
     snippet.created_at = Some(now);
     snippet.updated_at = Some(now);
-    save_snippet(&dir, &snippet)?;
-    Ok(snippet)
+    create_file(&dir, snippet, draft.id.is_empty())
 }
 
 /// Apply a draft to an existing entry. A changed id or location moves the
@@ -864,18 +892,11 @@ pub fn update_snippet(
     updated.created_at = entry.snippet.created_at.or(Some(now));
     updated.updated_at = Some(now);
 
-    let old_repo = entry
-        .repo_root
-        .as_ref()
-        .map(|p| p.to_string_lossy().trim().to_string())
-        .unwrap_or_default();
-    let same_repo = entry.source != SnippetSource::Repo
-        || draft.source != SnippetSource::Repo
-        || old_repo == draft.repo_path.trim();
-    // Write the new file first, so a hidden old id never hides the new one.
-    save_snippet(&new_dir, &updated)?;
-    let moved = !(entry.source == draft.source && same_repo);
-    if moved || id != entry.snippet.id {
+    let old_dir = paths.dir_for(entry.source, entry.repo_root.as_deref());
+    if old_dir.as_ref() == Some(&new_dir) && id == entry.snippet.id {
+        save_snippet(&new_dir, &updated)?;
+    } else {
+        updated = create_file(&new_dir, updated, false)?;
         remove_from(
             paths,
             entry.source,
@@ -911,11 +932,7 @@ pub fn duplicate_snippet(
     let mut copy = entry.snippet.clone();
     copy.created_at = Some(now);
     copy.updated_at = Some(now);
-    if dir.join(format!("{}.json", copy.id)).exists() {
-        copy.id = make_snippet_id(&copy.title, &random_suffix());
-    }
-    save_snippet(&dir, &copy)?;
-    Ok(copy)
+    create_file(&dir, copy, true)
 }
 
 pub fn toggle_pin(
@@ -956,8 +973,33 @@ pub fn import_snippets(
             source: target,
             repo_path: String::new(),
         };
-        create_snippet(paths, &draft, None, now).map_err(|e| e.to_string())?;
-        count += 1;
+        match create_snippet(paths, &draft, None, now) {
+            Ok(_) => count += 1,
+            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+                let dir = paths.dir_for(target, None).ok_or_else(|| err.to_string())?;
+                let path = snippet_target(&dir, &draft.id).map_err(|e| e.to_string())?;
+                let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+                let existing: Snippet =
+                    serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+                let expected = snippet_from_draft(&draft, draft.id.clone());
+                // Creation assigns timestamps. Retrying an import must leave
+                // those and any subsequent local pin unchanged.
+                if existing.id != expected.id
+                    || existing.title != expected.title
+                    || existing.body != expected.body
+                    || existing.tags != expected.tags
+                    || existing.folder != expected.folder
+                    || existing.key != expected.key
+                    || existing.shells.unwrap_or_default() != expected.shells.unwrap_or_default()
+                {
+                    return Err(format!(
+                        "Snippet ID {} already exists with different content. Imported {count} before stopping.",
+                        draft.id
+                    ));
+                }
+            }
+            Err(err) => return Err(format!("Imported {count} before stopping: {err}")),
+        }
     }
     Ok(count)
 }
@@ -1803,6 +1845,61 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_creates_have_one_winner_and_duplicates_get_distinct_files() {
+        let root = temp("concurrent-create");
+        let p = paths(&root);
+        let barrier = std::sync::Barrier::new(10);
+        std::thread::scope(|scope| {
+            let paths = &p;
+            let start = &barrier;
+            let jobs: Vec<_> = (0..10)
+                .map(|i| {
+                    scope.spawn(move || {
+                        let draft = SnippetDraft {
+                            id: "shared".into(),
+                            title: "Test".into(),
+                            body: i.to_string(),
+                            ..Default::default()
+                        };
+                        start.wait();
+                        create_snippet(paths, &draft, None, now())
+                    })
+                })
+                .collect();
+            let mut winners = Vec::new();
+            for job in jobs {
+                match job.join().unwrap() {
+                    Ok(snippet) => winners.push(snippet.body),
+                    Err(err) => assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists),
+                }
+            }
+            assert_eq!(winners.len(), 1);
+            assert_eq!(load_dir(&paths.global)[0].body, winners[0]);
+        });
+        let entry = merge_entries(&p, load_dir(&p.global), vec![], vec![], None).remove(0);
+        std::thread::scope(|scope| {
+            for _ in 0..10 {
+                scope.spawn(|| {
+                    barrier.wait();
+                    duplicate_snippet(&p, &entry, SnippetSource::Profile, None, now()).unwrap();
+                });
+            }
+        });
+        let copies = load_dir(&p.profile);
+        assert_eq!(copies.len(), 10);
+        assert_eq!(copies.iter().filter(|s| s.id == "shared").count(), 1);
+        let draft = SnippetDraft {
+            source: SnippetSource::Profile,
+            ..SnippetDraft::from_entry(&entry)
+        };
+        let err = update_snippet(&p, &entry, &draft, None, now()).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(load_dir(&p.profile), copies);
+        assert_eq!(load_dir(&p.global), vec![entry.snippet]);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn duplicate_uses_new_id_when_file_exists() {
         let root = temp("dup");
         let p = paths(&root);
@@ -1839,6 +1936,14 @@ mod tests {
             2
         );
         assert_eq!(load_dir(&p.profile).len(), 2);
+        let later = now() + chrono::Duration::minutes(1);
+        assert_eq!(
+            import_snippets(&p, &text, SnippetSource::Profile, later).unwrap(),
+            0
+        );
+        let conflict = export_json(&[Snippet::new("a", "A", "changed")]);
+        assert!(import_snippets(&p, &conflict, SnippetSource::Profile, later).is_err());
+        assert_eq!(load_dir(&p.profile)[0].body, "x");
         assert!(import_snippets(&p, "not json", SnippetSource::Global, now()).is_err());
         let _ = std::fs::remove_dir_all(&root);
     }

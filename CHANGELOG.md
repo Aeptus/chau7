@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Snippet file dialogs ignore repeated clicks and late results from older sheets. File loads preserve edits made while waiting.
+
+- Creating, importing, moving, or duplicating a snippet no longer overwrites an existing destination. Copies get a new ID when needed.
+
 - Manual snippet cleanup reports errors and keeps each file at its original path, even when its ID matches another snippet.
 
 - Startup now keeps legacy snippets when reading or migration fails. A retry preserves newer edits to already migrated files.

@@ -39,6 +39,10 @@ fn input(
 }
 
 impl SnippetForm {
+    pub(super) fn identity(&self) -> gpui::EntityId {
+        self.title.entity_id()
+    }
+
     /// A form filled from `entry`, or empty (defaults to `source`).
     pub fn new(
         entry: Option<&SnippetEntry>,
