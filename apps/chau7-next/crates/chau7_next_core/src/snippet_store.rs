@@ -324,6 +324,13 @@ fn valid_file_id(id: &str) -> bool {
         && !id.starts_with('.')
 }
 
+fn snippet_path(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e == "json")
+        && path
+            .file_name()
+            .is_some_and(|n| !n.to_string_lossy().starts_with('.'))
+}
+
 /// Snippets in `<dir>/*.json`. Files that do not parse are skipped.
 pub fn load_dir(dir: &Path) -> Vec<Snippet> {
     let Ok(read) = std::fs::read_dir(dir) else {
@@ -332,11 +339,7 @@ pub fn load_dir(dir: &Path) -> Vec<Snippet> {
     let mut files: Vec<PathBuf> = read
         .flatten()
         .map(|e| e.path())
-        .filter(|p| {
-            p.extension().is_some_and(|e| e == "json")
-                && p.file_name()
-                    .is_some_and(|n| !n.to_string_lossy().starts_with('.'))
-        })
+        .filter(|p| snippet_path(p))
         .collect();
     files.sort();
     files
@@ -492,13 +495,32 @@ pub fn migrate_legacy_file(
     Ok(snippets.len())
 }
 
-/// Rewrite every snippet file of `dir` with the clean encoder.
-pub fn rewrite_clean(dir: &Path) -> usize {
-    let snippets = load_dir(dir);
-    for snippet in &snippets {
-        let _ = save_snippet(dir, snippet);
+/// Rewrite only the source file. Hand-edited IDs need not match filenames,
+/// and an overlay rewrite must never clear a deletion marker.
+pub fn rewrite_clean(dir: &Path) -> std::io::Result<usize> {
+    use std::io::{Error, ErrorKind};
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == ErrorKind::NotFound => return Ok(0),
+        Err(err) => return Err(err),
+    };
+    let mut rewritten = 0;
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        if !snippet_path(&path) || !entry.file_type()?.is_file() {
+            continue;
+        }
+        let bytes = std::fs::read(&path)?;
+        let snippet: Snippet = serde_json::from_slice(&bytes)
+            .map_err(|err| Error::new(ErrorKind::InvalidData, err))?;
+        let clean = serde_json::to_vec_pretty(&snippet).map_err(Error::other)?;
+        if clean != bytes {
+            crate::atomic_file::write(&path, &clean)?;
+            rewritten += 1;
+        }
     }
-    snippets.len()
+    Ok(rewritten)
 }
 
 /// Snippets of a repo: Chau7 Next's overlay, then the repo's folder, then
@@ -1562,6 +1584,30 @@ mod tests {
         assert_eq!(std::fs::read(&repo_file).unwrap(), before);
         assert_eq!(std::fs::read_dir(&repo_dir).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn cleaning_uses_the_source_path_and_reports_unreadable_data() {
+        let dir = temp("clean-source");
+        let sibling = Snippet::new("other", "Other", "kept");
+        save_snippet(&dir, &sibling).unwrap();
+        let file = dir.join("manual.json");
+        std::fs::write(&file, r#"{"id":"other","title":"Manual","body":"ls"}"#).unwrap();
+        std::fs::write(dir.join(TOMBSTONES), r#"["other"]"#).unwrap();
+        assert_eq!(rewrite_clean(&dir).unwrap(), 1);
+        assert_eq!(rewrite_clean(&dir).unwrap(), 0);
+        assert_eq!(
+            std::fs::read_to_string(dir.join("other.json")).unwrap(),
+            encode_snippet(&sibling)
+        );
+        assert!(tombstones(&dir).contains("other"));
+        std::fs::write(&file, "[").unwrap();
+        assert_eq!(
+            rewrite_clean(&dir).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidData
+        );
+        assert_eq!(std::fs::read_to_string(file).unwrap(), "[");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

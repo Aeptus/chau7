@@ -40,6 +40,14 @@ for path, pattern, message in rules:
         sys.exit(f"{relative}:{line} {message}")
 
 store = core / "snippet_store.rs"
-migration = store.read_text().split("pub fn migrate_legacy_file(", 1)[1].split("\n}", 1)[0]
+snippet_source = store.read_text()
+migration = snippet_source.split("pub fn migrate_legacy_file(", 1)[1].split("\n}", 1)[0]
 if re.search(r"\bload_legacy_file\s*\(|\blet\s+_\s*=|\.(?:ok|is_ok|unwrap_or_default)\s*\(", migration):
     sys.exit(f"{store}: propagate snippet migration failures before deleting the source")
+
+rewrite = snippet_source.split("pub fn rewrite_clean(", 1)[1].split("\n}", 1)[0]
+if re.search(r"\blet\s+_\s*=|\.(?:ok|is_ok|unwrap_or_default)\s*\(|\b(?:load_dir|save_snippet)\(", rewrite):
+    sys.exit(f"{store}: report rewrite errors and preserve the original file path")
+picker = app / "workspace/pickers.rs"
+if not re.search(r"\bmatch\s+snippets::migrate_to_clean_json\(", picker.read_text()):
+    sys.exit(f"{picker}: handle manual snippet migration errors")

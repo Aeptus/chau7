@@ -34,20 +34,18 @@ pub fn paths(root: &DataRoot, settings: &ProductivitySettings) -> SnippetPaths {
 /// (`~/.chau7-next/snippets.json`, a private file) into one file per snippet
 /// and delete it. Runs at launch.
 pub fn migrate_legacy_files(root: &DataRoot) {
-    match snippet_store::migrate_legacy_file(&root.snippets_file(), &root.user_snippets_dir(), true)
-    {
-        Ok(0) => {}
-        Ok(migrated) => {
-            crate::settings_window::invalidate_snippets(root);
-            log::info!("snippets: split snippets.json into {migrated} files");
-        }
-        Err(err) => {
-            crate::settings_window::invalidate_snippets(root);
-            log::error!(
-                "snippets: legacy migration failed, check snippets.json before retrying: {err}"
-            );
-        }
+    match split_legacy(root) {
+        Ok(0) => return,
+        Ok(migrated) => log::info!("snippets: split snippets.json into {migrated} files"),
+        Err(err) => log::error!(
+            "snippets: legacy migration failed, check snippets.json before retrying: {err}"
+        ),
     }
+    crate::settings_window::invalidate_snippets(root);
+}
+
+fn split_legacy(root: &DataRoot) -> std::io::Result<usize> {
+    snippet_store::migrate_legacy_file(&root.snippets_file(), &root.user_snippets_dir(), true)
 }
 
 /// The repo whose snippets show now: only when snippets and repo snippets
@@ -152,41 +150,24 @@ pub fn toggle_pin(root: &DataRoot, settings: &ProductivitySettings, entry: &Snip
     crate::settings_window::invalidate_snippets(root);
 }
 
-/// "Migrate Snippets to Clean JSON": rewrite every snippet file of Chau7
-/// Next's own folders pretty-printed with sorted keys, ISO 8601 dates and
-/// empty fields omitted. A repo's own files belong to the Swift app (which
-/// migrates them) and are left alone; only Chau7 Next's overlay of each repo
-/// is rewritten. Returns what was rewritten, like `user (3 snippets)`.
+/// Clean owned files only. A partial failure must also refresh the picker.
 pub fn migrate_to_clean_json(
     root: &DataRoot,
     settings: &ProductivitySettings,
     repos: &[PathBuf],
-) -> Vec<String> {
-    migrate_legacy_files(root);
+) -> std::io::Result<usize> {
     let paths = paths(root, settings);
-    let mut done = Vec::new();
-    for (label, dir) in [
-        ("global", paths.global.clone()),
-        ("default", paths.profile.clone()),
-    ] {
-        let count = snippet_store::rewrite_clean(&dir);
-        if count > 0 {
-            done.push(format!("{label} ({count} snippets)"));
-        }
-    }
-    for repo in repos {
-        let dir = paths.repo_write_dir(repo);
-        if !dir.exists() {
-            continue;
-        }
-        let count = snippet_store::rewrite_clean(&dir);
-        if count > 0 {
-            let name = repo.file_name().map(|n| n.to_string_lossy().to_string());
-            done.push(format!("repo:{} ({count})", name.unwrap_or_default()));
-        }
-    }
+    let result = split_legacy(root).and_then(|_| {
+        let overlays = repos.iter().map(|repo| paths.repo_write_dir(repo));
+        [paths.global.clone(), paths.profile.clone()]
+            .into_iter()
+            .chain(overlays)
+            .try_fold(0, |count, dir| {
+                Ok(count + snippet_store::rewrite_clean(&dir)?)
+            })
+    });
     crate::settings_window::invalidate_snippets(root);
-    done
+    result
 }
 
 /// Ask the OS for access to the protected folders (a directory listing makes
@@ -250,6 +231,18 @@ mod tests {
     }
 
     #[test]
+    fn manual_migration_reports_invalid_legacy_data() {
+        let root = DataRoot::with_home(temp("legacy-invalid"), true);
+        root.ensure_dirs().unwrap();
+        std::fs::write(root.snippets_file(), "[").unwrap();
+        let error =
+            migrate_to_clean_json(&root, &ProductivitySettings::default(), &[]).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+        assert!(root.snippets_file().exists());
+        std::fs::remove_dir_all(root.home()).unwrap();
+    }
+
+    #[test]
     fn repo_layout_with_custom_path() {
         let root = DataRoot::with_home(temp("repo"), true);
         let repo = root.home().join("repo");
@@ -275,7 +268,7 @@ mod tests {
         )
         .unwrap();
         let before = std::fs::read(&file).unwrap();
-        migrate_to_clean_json(&root, &s, std::slice::from_ref(&repo));
+        migrate_to_clean_json(&root, &s, std::slice::from_ref(&repo)).unwrap();
         assert_eq!(std::fs::read(&file).unwrap(), before);
         let _ = std::fs::remove_dir_all(root.home());
     }
