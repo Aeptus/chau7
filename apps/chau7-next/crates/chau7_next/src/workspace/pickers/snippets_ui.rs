@@ -684,6 +684,7 @@ impl Workspace {
                 .child(label)
         };
         let id = |name: &'static str| SharedString::from(format!("snip-{name}-{index}"));
+        let entry = std::rc::Rc::new(entry.clone());
         let insert_entry = entry.clone();
         let pin_entry = entry.clone();
         let edit_entry = entry.clone();
@@ -764,7 +765,7 @@ impl Workspace {
                             .text_color(chrome.text_muted)
                             .max_h(px(32.0))
                             .overflow_hidden()
-                            .child(entry.snippet.body.clone()),
+                            .child(snippets::preview(&entry.snippet.body)),
                     )
                     .when(!entry.snippet.tags.is_empty(), |d| {
                         d.child(
@@ -790,13 +791,13 @@ impl Workspace {
                     .child(small("Insert").id(id("insert")).on_click(cx.listener(
                         move |this, _, window, cx| {
                             cx.stop_propagation();
-                            this.snippet_attempt_insert(insert_entry.clone(), window, cx);
+                            this.snippet_attempt_insert(insert_entry.as_ref().clone(), window, cx);
                         },
                     )))
                     .child(small("Edit").id(id("edit")).on_click(cx.listener(
                         move |this, _, window, cx| {
                             cx.stop_propagation();
-                            this.snippet_edit(edit_entry.clone(), window, cx);
+                            this.snippet_edit(edit_entry.as_ref().clone(), window, cx);
                         },
                     )))
                     .child(small("Delete").id(id("delete")).on_click(cx.listener(
@@ -804,16 +805,15 @@ impl Workspace {
                             cx.stop_propagation();
                             if let Some(picker) = this.picker.as_mut() {
                                 picker.snip.mode =
-                                    Mode::ConfirmDelete(Box::new(delete_entry.clone()));
+                                    Mode::ConfirmDelete(Box::new(delete_entry.as_ref().clone()));
                             }
                             cx.notify();
                         },
                     ))),
             )
             .on_click({
-                let entry = entry.clone();
                 cx.listener(move |this, _, window, cx| {
-                    this.snippet_attempt_insert(entry.clone(), window, cx);
+                    this.snippet_attempt_insert(entry.as_ref().clone(), window, cx);
                 })
             })
             .into_any_element()

@@ -834,7 +834,7 @@ impl SnippetsManager {
                                     .overflow_hidden()
                                     .text_ellipsis()
                                     .whitespace_nowrap()
-                                    .child(entry.snippet.body.replace('\n', " ")),
+                                    .child(super::preview(&entry.snippet.body).replace('\n', " ")),
                             ),
                     )
                     .when(entry.is_overridden, |d| {
@@ -929,7 +929,7 @@ impl SnippetsManager {
     }
 
     fn render_detail(&self, chrome: Chrome, cx: &mut Context<Self>) -> AnyElement {
-        let Some(entry) = self.selected_entry().cloned() else {
+        let Some(entry) = self.selected_entry().cloned().map(Rc::new) else {
             return div()
                 .flex_1()
                 .flex()
@@ -1076,14 +1076,14 @@ impl SnippetsManager {
                             })
                             .child(self.text_button("mgr-edit", "Edit", false, chrome).on_click(
                                 cx.listener(move |this, _, window, cx| {
-                                    this.edit_snippet(edit_entry.clone(), window, cx)
+                                    this.edit_snippet(edit_entry.as_ref().clone(), window, cx)
                                 }),
                             ))
                             .child(
                                 self.text_button("mgr-delete", "Delete", false, chrome)
                                     .text_color(chrome.danger)
                                     .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.panel = Panel::ConfirmDelete(Box::new(delete_entry.clone()));
+                                        this.panel = Panel::ConfirmDelete(Box::new(delete_entry.as_ref().clone()));
                                         cx.notify();
                                     })),
                             ),

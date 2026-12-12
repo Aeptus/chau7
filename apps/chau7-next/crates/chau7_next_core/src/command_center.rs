@@ -920,7 +920,6 @@ fn hero_status(sessions: &[SessionSummary], monitoring: bool, lang: crate::l10n:
 pub struct QuickCommand {
     pub id: String,
     pub title: String,
-    pub body: String,
 }
 
 /// Everything the popover shows.
@@ -1267,7 +1266,6 @@ mod tests {
             .map(|i| QuickCommand {
                 id: format!("s{i}"),
                 title: format!("Snippet {i}"),
-                body: format!("echo {i}"),
             })
             .collect();
         let panel = build_panel(input);
@@ -1596,7 +1594,6 @@ mod tests {
         input.pinned = vec![QuickCommand {
             id: "p".into(),
             title: "Deploy".into(),
-            body: "make deploy".into(),
         }];
         let lines = menu_entries(&build_panel(input));
         assert_eq!(

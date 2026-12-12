@@ -100,7 +100,9 @@ pub fn live_sessions(cx: &App) -> Vec<SessionSummary> {
 }
 
 /// Pinned snippets of the active window's repo, in list order.
-fn pinned_snippets(cx: &App) -> Vec<QuickCommand> {
+fn pinned_snippets(
+    cx: &App,
+) -> impl Iterator<Item = chau7_next_core::snippet_store::Snippet> + use<> {
     let root = cx.global::<AppData>().root.clone();
     let settings = Settings::get(cx).productivity.clone();
     let git_root = crate::app_actions::active_workspace(cx)
@@ -108,12 +110,7 @@ fn pinned_snippets(cx: &App) -> Vec<QuickCommand> {
     crate::snippets::load_entries(&root, &settings, git_root.as_deref())
         .into_iter()
         .filter(|e| e.snippet.is_pinned)
-        .map(|e| QuickCommand {
-            id: e.snippet.id.clone(),
-            title: e.snippet.title.clone(),
-            body: e.snippet.body.clone(),
-        })
-        .collect()
+        .map(|e| e.snippet)
 }
 
 /// App version for the footer (`CFBundleShortVersionString`, else "dev").
@@ -135,7 +132,13 @@ pub fn panel_model(cx: &App) -> PanelModel {
             sessions,
             history: &history,
             recent_events: &events,
-            pinned: pinned_snippets(cx),
+            pinned: pinned_snippets(cx)
+                .take(cc::MAX_QUICK_COMMANDS)
+                .map(|s| QuickCommand {
+                    id: s.id,
+                    title: s.title,
+                })
+                .collect(),
             monitoring: monitoring(cx),
             version: &bundle_version(),
             now: chrono::Utc::now(),
@@ -399,7 +402,7 @@ enum SnippetOutcome {
 }
 
 fn run_snippet(id: &str, cx: &mut App) -> SnippetOutcome {
-    let Some(command) = pinned_snippets(cx).into_iter().find(|c| c.id == id) else {
+    let Some(command) = pinned_snippets(cx).find(|c| c.id == id) else {
         return SnippetOutcome::Unavailable;
     };
     if let Some((handle, workspace)) = crate::app_actions::active_workspace(cx)

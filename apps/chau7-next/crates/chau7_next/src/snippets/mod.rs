@@ -20,6 +20,17 @@ use gpui::{App, ClipboardItem};
 
 use crate::settings::{ProductivitySettings, SnippetInsertMode};
 
+/// Bound the text shaped for compact rows. Search and actions keep the original.
+const PREVIEW_BYTES: usize = 512;
+
+pub(super) fn preview(body: &str) -> String {
+    if body.len() <= PREVIEW_BYTES {
+        return body.to_owned();
+    }
+    let end = body.floor_char_boundary(PREVIEW_BYTES - '…'.len_utf8());
+    format!("{}…", &body[..end])
+}
+
 /// Where each source lives, from the settings.
 pub fn paths(root: &DataRoot, settings: &ProductivitySettings) -> SnippetPaths {
     SnippetPaths {
@@ -198,6 +209,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn compact_preview_bounds_utf8_without_cutting_the_source() {
+        let exact = "a".repeat(PREVIEW_BYTES);
+        assert_eq!(preview(&exact), exact);
+        let long = format!("{}🍎{}", "x".repeat(PREVIEW_BYTES - 4), "y".repeat(100_000));
+        let short = preview(&long);
+        assert!(short.len() <= PREVIEW_BYTES);
+        assert!(short.ends_with('…'));
+        assert!(long.starts_with(short.trim_end_matches('…')));
+        assert!(long.ends_with('y'));
     }
 
     #[test]

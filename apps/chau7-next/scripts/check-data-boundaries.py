@@ -91,3 +91,15 @@ if "load_entries(" in dialogs or not re.search(
     r"background_spawn\(\s*async move\s*\{\s*super::read_entries\(", dialogs
 ):
     sys.exit(f"{manager}: scan snippet directories on the background executor")
+
+panel = core / "command_center.rs"
+command = panel.read_text().split("pub struct QuickCommand {", 1)[1].split("}", 1)[0]
+if re.search(r"\bbody\s*:", command):
+    sys.exit(f"{panel}: keep snippet bodies out of the panel model")
+preview = app / "snippets/mod.rs"
+budget = re.search(r"const PREVIEW_BYTES: usize = (\d+);", preview.read_text())
+if not budget or int(budget[1]) > 512:
+    sys.exit(f"{preview}: compact snippet previews must stay within 512 bytes")
+for path in [manager, app / "workspace/pickers/snippets_ui.rs"]:
+    if not re.search(r"preview\(&entry\.snippet\.body\)", path.read_text()):
+        sys.exit(f"{path}: bound snippet body previews")
