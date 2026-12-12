@@ -24,6 +24,14 @@ rules = [
 ]
 for path in [app / "settings/editor.rs", app / "settings_window/editor.rs", core / "editor/config.rs"]:
     rules.append((path, r"\bas\s+u32\b", "use checked editor size conversions"))
+for path in [app / "settings_window/colors.rs", app / "settings_window/summary.rs", app / "settings/export.rs"]:
+    rules.append(
+        (
+            path,
+            r"\.opacity\s*(?:\*|[+\-]?=(?!=)[^;{}]*?\.clamp\()",
+            "use AppearanceSettings for opacity bounds and percentages",
+        )
+    )
 for path, pattern, message in rules:
     relative = path.relative_to(crates)
     text = re.sub(r"(?m)^[ \t]*//.*$", "", path.read_text())

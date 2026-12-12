@@ -310,7 +310,7 @@ pub fn import_json(settings: &mut Settings, text: &str, home: &str) -> Result<()
         a.color_scheme = ColorScheme::named(v);
     }
     if let Some(v) = f64_of("windowOpacity") {
-        a.opacity = (v as f32).clamp(0.3, 1.0);
+        a.set_opacity(v);
     }
     if let Some(v) = str_of("cursorStyle") {
         a.cursor_shape = match v {

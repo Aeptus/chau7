@@ -177,14 +177,9 @@ pub(super) fn windows(ctx: &SectionContext) -> gpui::Div {
     titled("Interface", chrome)
         .child(row(
             "Window opacity",
-            stepper(
-                "opacity",
-                format!("{:.0}%", a.opacity * 100.0),
-                chrome,
-                |s, d| {
-                    s.appearance.opacity = (s.appearance.opacity + 0.05 * d as f32).clamp(0.3, 1.0)
-                },
-            ),
+            stepper("opacity", a.opacity_label(), chrome, |s, d| {
+                s.appearance.step_opacity(d)
+            }),
             chrome,
         ))
         .child(row(

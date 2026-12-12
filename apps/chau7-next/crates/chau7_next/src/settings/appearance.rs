@@ -257,6 +257,24 @@ impl Default for AppearanceSettings {
 }
 
 impl AppearanceSettings {
+    pub fn set_opacity(&mut self, value: f64) {
+        if value.is_finite() {
+            self.opacity = value.clamp(0.3, 1.0) as f32;
+        }
+    }
+
+    fn opacity_percent(&self) -> f64 {
+        (f64::from(self.opacity) * 100.0).round()
+    }
+
+    pub fn opacity_label(&self) -> String {
+        format!("{}%", self.opacity_percent())
+    }
+
+    pub fn step_opacity(&mut self, steps: i32) {
+        self.set_opacity((self.opacity_percent() + 5.0 * f64::from(steps)) / 100.0);
+    }
+
     /// Current Swift's persisted base font setting (zoom has its own range).
     pub fn set_font_size(&mut self, size: f32) {
         if size.is_finite() {
@@ -354,7 +372,7 @@ impl SettingsDomain for AppearanceSettings {
                 self.cursor_blink = blink;
             }
             if let Some(opacity) = appearance.opacity {
-                self.opacity = (opacity as f32).clamp(0.3, 1.0);
+                self.set_opacity(opacity);
             }
         }
         if let Some(terminal) = &src.file.terminal {
@@ -461,7 +479,7 @@ impl SettingsDomain for AppearanceSettings {
             .to_string(),
         );
         appearance.cursor_blink = Some(self.cursor_blink);
-        appearance.opacity = Some((self.opacity as f64 * 100.0).round() / 100.0);
+        appearance.opacity = Some(self.opacity_percent() / 100.0);
         let terminal = out.file.terminal.get_or_insert_with(Default::default);
         terminal.sixel_enabled = Some(self.graphics.sixel);
         terminal.kitty_graphics = Some(self.graphics.kitty);
@@ -606,6 +624,29 @@ mod tests {
             loaded.color_scheme.background,
             ColorScheme::named("Dracula").background
         );
+    }
+
+    #[test]
+    fn opacity_steps_match_the_display_and_saved_value() {
+        let mut a = AppearanceSettings::default();
+        for expected in (30..100).step_by(5).rev() {
+            a.step_opacity(-1);
+            assert_eq!(a.opacity_label(), format!("{expected}%"));
+            assert_eq!(a.opacity, round_trip(&a).opacity);
+        }
+        a.step_opacity(-1);
+        assert_eq!(a.opacity, 0.3);
+        for _ in 0..15 {
+            a.step_opacity(1);
+        }
+        assert_eq!(a.opacity, 1.0);
+        a.set_opacity(0.876);
+        assert_eq!(a.opacity, 0.876);
+        assert_eq!(a.opacity_label(), "88%");
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            a.set_opacity(value);
+            assert_eq!(a.opacity, 0.876);
+        }
     }
 
     #[test]

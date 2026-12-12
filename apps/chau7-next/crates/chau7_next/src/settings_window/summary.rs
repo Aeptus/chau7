@@ -392,7 +392,7 @@ fn items(section: SettingsSection, ctx: &SectionContext) -> Vec<Card> {
                 "opacity",
                 "settings.appearance.windowOpacity",
                 "Window Opacity",
-                format!("{}%", (s.appearance.opacity * 100.0) as u32),
+                s.appearance.opacity_label(),
             ),
             Card::flag(
                 "blur",
