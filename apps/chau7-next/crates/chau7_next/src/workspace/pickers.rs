@@ -333,13 +333,16 @@ impl Workspace {
                     .map(PickerItem::Frequent)
                     .collect()
             } else {
-                let mut list = store.recent_unique(&query, 500);
-                if picker.history_folder
-                    && let Some(dir) = cwd.as_deref()
-                {
-                    list.retain(|r| r.directory.as_deref() == Some(dir));
-                }
-                list.into_iter().map(PickerItem::Record).collect()
+                let directory = if picker.history_folder {
+                    cwd.as_deref()
+                } else {
+                    None
+                };
+                store
+                    .recent_unique_in(&query, directory, 500)
+                    .into_iter()
+                    .map(PickerItem::Record)
+                    .collect()
             }
         }))
     }

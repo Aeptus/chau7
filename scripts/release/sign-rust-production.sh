@@ -62,11 +62,11 @@ INFO_PLIST="$APP_PATH/Contents/Info.plist"
   echo 'error: app Info.plist is missing' >&2
   exit 1
 }
-/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO_PLIST" | grep -Fxq "$APP_ID" || {
+/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$INFO_PLIST" | grep -Fx "$APP_ID" >/dev/null || {
   echo 'error: app bundle identity is not the production identity' >&2
   exit 1
 }
-/usr/libexec/PlistBuddy -c 'Print :Chau7BuildChannel' "$INFO_PLIST" | grep -Fxq production || {
+/usr/libexec/PlistBuddy -c 'Print :Chau7BuildChannel' "$INFO_PLIST" | grep -Fx production >/dev/null || {
   echo 'error: app bundle is not marked as production' >&2
   exit 1
 }

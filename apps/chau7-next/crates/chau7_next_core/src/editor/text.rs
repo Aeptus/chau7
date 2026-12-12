@@ -154,13 +154,23 @@ pub fn auto_indent_after_newline(text: &str, cursor: usize) -> Option<String> {
     if cursor == 0 || cursor > text.len() || text.as_bytes()[cursor - 1] != b'\n' {
         return None;
     }
-    let before = &text[..cursor - 1];
-    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
-    let indent: String = before[line_start..]
-        .chars()
-        .take_while(|c| *c == ' ' || *c == '\t')
-        .collect();
-    (!indent.is_empty()).then_some(indent)
+    let indent = indent_before(&text[..cursor - 1]);
+    (!indent.is_empty()).then(|| indent.to_owned())
+}
+
+fn line_start(text: &str, offset: usize) -> usize {
+    text[..text.floor_char_boundary(offset)]
+        .rfind('\n')
+        .map_or(0, |i| i + 1)
+}
+
+fn leading_indent(line: &str) -> &str {
+    let len = line.len() - line.trim_start_matches([' ', '\t']).len();
+    &line[..len]
+}
+
+fn indent_before(prefix: &str) -> &str {
+    leading_indent(&prefix[line_start(prefix, prefix.len())..])
 }
 
 /// What Enter inserts at `cursor` with auto-indent on (`handleAutoIndent`):
@@ -169,31 +179,19 @@ pub fn auto_indent_after_newline(text: &str, cursor: usize) -> Option<String> {
 /// Enter, no extra level is added after `{` or `:` and the next line's indent
 /// is not looked at.
 pub fn newline_with_indent(text: &str, cursor: usize) -> String {
-    let mut cursor = cursor.min(text.len());
-    while !text.is_char_boundary(cursor) {
-        cursor -= 1;
-    }
-    let mut probe = text[..cursor].to_string();
-    probe.push('\n');
-    let indent = auto_indent_after_newline(&probe, probe.len()).unwrap_or_default();
-    format!("\n{indent}")
+    let prefix = &text[..text.floor_char_boundary(cursor)];
+    format!("\n{}", indent_before(prefix))
 }
 
 /// The leading whitespace of the line containing `offset`.
 pub fn line_indent_at(text: &str, offset: usize) -> String {
-    let offset = offset.min(text.len());
-    let start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
-    text[start..]
-        .chars()
-        .take_while(|c| *c == ' ' || *c == '\t')
-        .collect()
+    leading_indent(&text[line_start(text, offset)..]).to_owned()
 }
 
 /// Shift+Tab (`handleOutdent`): the range of the line at `offset` and the
 /// number of leading bytes to delete, the tab string first, else one tab.
 pub fn outdent(text: &str, offset: usize, tab_string: &str) -> Option<(usize, usize)> {
-    let offset = offset.min(text.len());
-    let start = text[..offset].rfind('\n').map_or(0, |i| i + 1);
+    let start = line_start(text, offset);
     let line = &text[start..];
     if !tab_string.is_empty() && line.starts_with(tab_string) {
         Some((start, tab_string.len()))
@@ -321,6 +319,18 @@ mod tests {
         assert_eq!(newline_with_indent("", 0), "\n");
         assert_eq!(auto_indent_after_newline("\tx", 2), None);
         assert_eq!(line_indent_at("a\n\t  b", 5), "\t  ");
+    }
+
+    #[test]
+    fn indent_handles_offsets_inside_unicode_and_past_end() {
+        let text = "é\n\t  🦀";
+        for offset in 6..=text.len() {
+            assert_eq!(line_indent_at(text, offset), "\t  ");
+            assert_eq!(outdent(text, offset, "    "), Some((3, 1)));
+            assert_eq!(newline_with_indent(text, offset), "\n\t  ");
+        }
+        assert_eq!(newline_with_indent(text, usize::MAX), "\n\t  ");
+        assert_eq!(newline_with_indent(text, 4), "\n\t");
     }
 
     #[test]

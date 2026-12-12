@@ -324,17 +324,21 @@ impl SearchableSetting {
         self.matches_in(l10n::current(), query)
     }
     pub fn matches_in(&self, lang: Lang, query: &str) -> bool {
-        let q = query.to_lowercase();
-        l10n::localized(lang, self.title_key, self.title)
-            .to_lowercase()
-            .contains(&q)
-            || l10n::localized(lang, self.description_key, self.description)
+        self.matches_lowercase(lang, &query.to_lowercase())
+    }
+
+    fn matches_lowercase(&self, lang: Lang, q: &str) -> bool {
+        !q.is_empty()
+            && (l10n::localized(lang, self.title_key, self.title)
                 .to_lowercase()
-                .contains(&q)
-            || l10n::localized(lang, self.keywords_key, self.keywords)
-                .split(',')
-                .map(str::trim)
-                .any(|k| k.to_lowercase().contains(&q))
+                .contains(q)
+                || l10n::localized(lang, self.description_key, self.description)
+                    .to_lowercase()
+                    .contains(q)
+                || l10n::localized(lang, self.keywords_key, self.keywords)
+                    .split(',')
+                    .map(str::trim)
+                    .any(|k| k.to_lowercase().contains(q)))
     }
 }
 
@@ -1454,9 +1458,10 @@ pub fn matching_settings_in(
     if query.is_empty() {
         return Vec::new();
     }
+    let query = query.to_lowercase();
     SEARCHABLE_SETTINGS
         .iter()
-        .filter(|s| s.section == section && s.matches_in(lang, query))
+        .filter(|s| s.section == section && s.matches_lowercase(lang, &query))
         .collect()
 }
 
@@ -1467,10 +1472,20 @@ pub fn sections_matching(query: &str) -> Vec<(SettingsSection, usize)> {
 }
 
 pub fn sections_matching_in(lang: Lang, query: &str) -> Vec<(SettingsSection, usize)> {
+    if query.is_empty() {
+        return Vec::new();
+    }
+    let query = query.to_lowercase();
+    let mut counts = [0; SettingsSection::ALL.len()];
+    for setting in SEARCHABLE_SETTINGS {
+        if setting.matches_lowercase(lang, &query) {
+            counts[setting.section as usize] += 1;
+        }
+    }
     SettingsSection::ALL
-        .iter()
-        .filter_map(|&section| {
-            let count = matching_settings_in(lang, section, query).len();
+        .into_iter()
+        .filter_map(|section| {
+            let count = counts[section as usize];
             (count > 0).then_some((section, count))
         })
         .collect()
@@ -1585,6 +1600,22 @@ mod tests {
         // Description only.
         let by_desc = sections_matching_in(Lang::En, "Cursor appearance");
         assert_eq!(by_desc, vec![(SettingsSection::Shell, 1)]);
+    }
+
+    #[test]
+    fn sidebar_counts_agree_with_visible_hits_in_every_language() {
+        for lang in Lang::ALL {
+            for query in ["a", "É", "لغة", "ש", ""] {
+                let expected: Vec<_> = SettingsSection::ALL
+                    .into_iter()
+                    .filter_map(|section| {
+                        let count = matching_settings_in(lang, section, query).len();
+                        (count > 0).then_some((section, count))
+                    })
+                    .collect();
+                assert_eq!(sections_matching_in(lang, query), expected);
+            }
+        }
     }
 
     #[test]

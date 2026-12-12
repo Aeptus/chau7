@@ -11,11 +11,18 @@ pub const MAX_MATCHES: usize = 400;
 pub const MAX_PREVIEW_LINES: usize = 12;
 
 #[derive(Debug, Clone, Default, PartialEq)]
+pub struct Preview {
+    pub text: String,
+    /// UTF-8 byte ranges for styled text, distinct from grid columns.
+    pub highlights: Vec<Range<usize>>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct SearchSummary {
     /// (grid line, column range in characters).
     pub matches: Vec<(i32, Range<usize>)>,
     /// Text of the first matching lines, in order, each once.
-    pub preview: Vec<String>,
+    pub preview: Vec<Preview>,
     /// "Invalid regex" when the pattern does not compile.
     pub error: Option<String>,
 }
@@ -49,6 +56,19 @@ pub fn search(
 /// Search `lines` with all options. Whole word wraps the pattern (escaped
 /// unless regex is on) in `\b` boundaries.
 pub fn search_with(lines: &[(i32, String)], query: &str, options: SearchOptions) -> SearchSummary {
+    search_lines(
+        lines.iter().map(|(line, text)| (*line, text)),
+        query,
+        options,
+    )
+}
+
+/// Fetch terminal rows only after compilation, stopping at the match cap.
+pub fn search_lines<T: AsRef<str>>(
+    lines: impl IntoIterator<Item = (i32, T)>,
+    query: &str,
+    options: SearchOptions,
+) -> SearchSummary {
     let mut summary = SearchSummary::default();
     if query.is_empty() {
         return summary;
@@ -70,28 +90,44 @@ pub fn search_with(lines: &[(i32, String)], query: &str, options: SearchOptions)
         summary.error = Some("Invalid regex".into());
         return summary;
     };
-    'lines: for (line, text) in lines {
-        let mut matched = false;
-        for m in re.find_iter(text) {
-            if m.start() == m.end() {
-                continue;
+    for (line, row) in lines {
+        let text = row.as_ref();
+        let mut highlights = Vec::new();
+        let mut byte = 0;
+        let mut column = 0;
+        for m in re.find_iter(text).filter(|m| !m.is_empty()) {
+            let start = column + text[byte..m.start()].chars().count();
+            column = start + m.as_str().chars().count();
+            byte = m.end();
+            summary.matches.push((line, start..column));
+            if summary.preview.len() < MAX_PREVIEW_LINES {
+                highlights.push(m.range());
             }
-            let start = text[..m.start()].chars().count();
-            let len = m.as_str().chars().count();
-            summary.matches.push((*line, start..start + len));
-            matched = true;
-            if summary.matches.len() >= MAX_MATCHES {
-                if summary.preview.len() < MAX_PREVIEW_LINES {
-                    summary.preview.push(text.clone());
-                }
-                break 'lines;
+            if summary.matches.len() == MAX_MATCHES {
+                break;
             }
         }
-        if matched && summary.preview.len() < MAX_PREVIEW_LINES {
-            summary.preview.push(text.clone());
+        if !highlights.is_empty() {
+            summary.preview.push(Preview {
+                text: text.to_owned(),
+                highlights,
+            });
+        }
+        if summary.matches.len() == MAX_MATCHES {
+            break;
         }
     }
     summary
+}
+
+/// Scroll only when the match is outside the viewport. A session refresh
+/// emits output, which would otherwise schedule another search indefinitely.
+pub fn scroll_delta(line: i32, rows: i32, offset: i32) -> Option<i32> {
+    if rows <= 0 || (0..rows).contains(&(line + offset)) {
+        return None;
+    }
+    let delta = (rows / 2 - line).max(0) - offset;
+    (delta != 0).then_some(delta)
 }
 
 /// Delay before refreshing matches after new output, by buffer size in
@@ -106,16 +142,24 @@ pub fn refresh_debounce_ms(buffer_lines: usize) -> u64 {
     }
 }
 
-/// Ranges of `query` in `line` for the preview highlight
-/// (`SearchResultRow.attributedLine`): plain text only, character ranges.
-pub fn highlight_ranges(line: &str, query: &str, case_sensitive: bool) -> Vec<Range<usize>> {
-    if query.is_empty() {
-        return Vec::new();
-    }
-    search(&[(0, line.to_string())], query, case_sensitive, false)
-        .matches
+/// Command search is always literal and case insensitive.
+pub fn command_previews(lines: Vec<String>, query: &str) -> Vec<Preview> {
+    let pattern = regex::RegexBuilder::new(&regex::escape(query))
+        .case_insensitive(true)
+        .build()
+        .ok();
+    lines
         .into_iter()
-        .map(|(_, r)| r)
+        .map(|text| {
+            let highlights = pattern
+                .iter()
+                .flat_map(|re| re.find_iter(&text))
+                .filter(|m| !m.is_empty())
+                .take(MAX_MATCHES)
+                .map(|m| m.range())
+                .collect();
+            Preview { text, highlights }
+        })
         .collect()
 }
 
@@ -135,7 +179,13 @@ mod tests {
     fn plain_case_insensitive_and_sensitive() {
         let s = search(&lines(), "error", false, false);
         assert_eq!(s.matches, vec![(-2, 0..5), (-2, 11..16), (1, 2..7)]);
-        assert_eq!(s.preview, vec!["Error: foo error", "é error"]);
+        assert_eq!(
+            s.preview
+                .iter()
+                .map(|p| p.text.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Error: foo error", "é error"]
+        );
         let s = search(&lines(), "Error", true, false);
         assert_eq!(s.matches, vec![(-2, 0..5)]);
     }
@@ -160,12 +210,45 @@ mod tests {
     }
 
     #[test]
-    fn highlights() {
+    fn preview_ranges_are_bytes_and_respect_options() {
+        let options = SearchOptions {
+            regex: true,
+            whole_word: true,
+            ..Default::default()
+        };
+        let s = search_lines([(1, "é foo food 🦀 FOO")], "f.o", options);
+        assert_eq!(s.matches, vec![(1, 2..5), (1, 13..16)]);
+        assert_eq!(s.preview[0].highlights, vec![3..6, 17..20]);
         assert_eq!(
-            highlight_ranges("a foo FOO", "foo", false),
-            vec![2..5, 6..9]
+            command_previews(vec!["é F.O foo".into()], "f.o")[0].highlights,
+            vec![3..6]
         );
-        assert_eq!(highlight_ranges("a foo FOO", "foo", true), vec![2..5]);
+    }
+
+    #[test]
+    fn avoids_unneeded_row_reads() {
+        let unread =
+            || std::iter::from_fn(|| -> Option<(i32, String)> { panic!("unexpected row read") });
+        let options = SearchOptions {
+            regex: true,
+            ..Default::default()
+        };
+        assert!(search_lines(unread(), "(", options).error.is_some());
+        assert!(search_lines(unread(), "", options).matches.is_empty());
+        let rows = std::iter::once((0, "x".repeat(MAX_MATCHES))).chain(unread());
+        let s = search_lines(rows, "x", options);
+        assert_eq!(s.preview[0].highlights.len(), MAX_MATCHES);
+    }
+
+    #[test]
+    fn visible_matches_need_no_refresh_after_scrolling() {
+        assert_eq!(scroll_delta(-10, 5, 10), None);
+        assert_eq!(scroll_delta(-6, 5, 10), None);
+        assert_eq!(scroll_delta(-11, 5, 10), Some(3));
+        assert_eq!(scroll_delta(-5, 5, 10), Some(-3));
+        assert_eq!(scroll_delta(4, 5, 10), Some(-10));
+        assert_eq!(scroll_delta(4, 5, 0), None);
+        assert_eq!(scroll_delta(-1, 0, 0), None);
     }
 
     #[test]

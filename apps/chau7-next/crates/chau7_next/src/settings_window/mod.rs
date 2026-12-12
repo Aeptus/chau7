@@ -820,12 +820,13 @@ impl SettingsView {
         if !self.navigation.search_query.is_empty() {
             let hits = matching_settings(section, &self.navigation.search_query);
             if !hits.is_empty() {
+                let active = self.active_search_anchor_id();
                 page = page.child(div().flex().flex_wrap().gap_2().pb_3().children(
                     hits.into_iter().map(|setting| {
                         widgets::chip(
                             gpui::SharedString::from(format!("search-hit-{}", setting.id)),
                             setting.localized_title(),
-                            self.active_search_anchor_id() == Some(setting.anchor_id),
+                            active == Some(setting.anchor_id),
                             chrome,
                         )
                         .on_click(cx.listener(

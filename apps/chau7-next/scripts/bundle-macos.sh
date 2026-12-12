@@ -299,7 +299,7 @@ if [ "$BUILD_MODE" = fast ]; then
     *) echo "error: unsupported symbol map architecture" >&2; exit 1 ;;
   esac
   SYMBOL_UUID="$(printf '%s\n' "$SYMBOL_UUID_ROWS" | sed -nE "s/^UUID: ([[:xdigit:]-]+) \\($SYMBOL_ARCH\\) .*/\\1/p")"
-  if ! printf '%s\n' "$SYMBOL_UUID" | grep -Eq '^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$'; then
+  if ! printf '%s\n' "$SYMBOL_UUID" | grep -E '^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$' >/dev/null; then
     echo "error: symbol map requires exactly one matching Mach-O UUID" >&2
     exit 1
   fi

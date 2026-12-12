@@ -56,7 +56,7 @@ ci_gofmt_check_dir() {
   local gofmt_bin
   gofmt_bin="$(command -v gofmt)"
 
-  if ! "$find_bin" "$CI_REPO_ROOT/$dir" -type f -name '*.go' -print -quit | grep -q .; then
+  if ! "$find_bin" "$CI_REPO_ROOT/$dir" -type f -name '*.go' -print -quit | grep . >/dev/null; then
     return 0
   fi
 

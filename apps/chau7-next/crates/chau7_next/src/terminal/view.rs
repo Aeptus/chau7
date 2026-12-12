@@ -11,7 +11,6 @@ mod input;
 #[path = "mouse.rs"]
 mod mouse;
 
-use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use chau7_next_core::key_encoding;
@@ -95,7 +94,7 @@ pub struct TerminalView {
     /// Search matches to highlight: (absolute line, column range), where the
     /// absolute line is the scrollback size plus the grid line, so matches
     /// follow scrolling and new output. `active_match` indexes the current one.
-    pub search_matches: Vec<(i64, Range<usize>)>,
+    pub search_matches: paint::SearchMatches,
     pub active_match: Option<usize>,
     /// Images, line timestamps and blink state drawn over the grid.
     pub(crate) overlays: Overlays,
@@ -264,7 +263,7 @@ impl TerminalView {
             cursor_focused: false,
             marked_text: None,
             reporting_button: None,
-            search_matches: Vec::new(),
+            search_matches: Default::default(),
             active_match: None,
             overlays: Overlays::default(),
             link_hover: false,
