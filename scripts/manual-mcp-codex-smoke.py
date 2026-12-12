@@ -6,9 +6,9 @@ import sys
 import time
 from pathlib import Path
 
-SOCKET_PATH = Path.home() / ".chau7" / "mcp.sock"
-DEFAULT_DIRECTORY = "/Users/christophehenner/Downloads/Repositories/Chau7"
-DEFAULT_CODEX_COMMAND = "codex --model gpt-5.3-codex"
+SOCKET_PATH = Path.home() / ".chau7" / "rust-v1" / "mcp.sock"
+DEFAULT_DIRECTORY = str(Path(__file__).resolve().parents[1])
+DEFAULT_CODEX_COMMAND = "codex"
 DEFAULT_INPUT = "Are you ready"
 DEFAULT_WAIT_FOR_RESPONSE_SECONDS = 20.0
 

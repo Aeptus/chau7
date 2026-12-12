@@ -240,24 +240,9 @@ test("staged forbidden-file guard runs through the registered legacy gate", asyn
   assert.equal(calls[0], "./scripts/check-forbidden-files");
 });
 
-test("pre-commit review is a live registered staged gate", async () => {
-  const candidate = gate("staged-precommit-review");
-  let invocation;
-  const result = await candidate.run({
-    root: "/repo",
-    mode: "staged",
-    stagedFiles: ["Sources/App.swift"],
-    exec: async (command, args, options) => {
-      invocation = [command, args, options.cwd];
-      return { status: "passed", summary: "review skipped because Chau7 is unavailable" };
-    },
-  });
-
-  assert.ok(candidate.modes.includes("staged"));
-  assert.equal(candidate.cacheable, false);
-  assert.equal(candidate.applies({ stagedFiles: ["Sources/App.swift"] }), true);
-  assert.equal(result.status, "passed");
-  assert.deepEqual(invocation, ["./scripts/pre-commit-review", [], "."]);
+test("staged gates cannot reintroduce the retired Swift review hook", () => {
+  const legacy = { ...gates[0], id: "staged-precommit-review" };
+  assert.ok(validateRegistry([legacy]).includes("retired Swift review hook"));
 });
 
 async function scanStagedLine(line) {

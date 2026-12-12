@@ -13,10 +13,9 @@ Build orchestration and CI scripts that operate across the entire monorepo. The 
 | `check-docs-staged` | Blocking indexed documentation gate. App behavior changes need a root `CHANGELOG.md` change or a reviewed exact-path exemption; tooling edits need neither. Validates link hygiene in staged Markdown; unstaged repairs do not mask failures. |
 | `check-forbidden-files` | Registered through `staged-legacy-guardrails`; blocks staged secret/credential paths (`.env*`, `*.pem`, `id_rsa*`, etc.) and blobs at least 5 MiB. Skip with `CHAU7_SKIP_FORBIDDEN_CHECK=1`. |
 | `check-anti-slop` | Regex slop check on added diff lines only. Catches new force-unwraps/`print`/`AnyView` in Swift, `console.log`/`as any`/`@ts-ignore` in TS, `fmt.Println`/`panic` in Go, bare `except:` in Python, and AI ghost comments across all. Skip with `CHAU7_SKIP_ANTISLOP=1`. |
-| `pre-commit-review` | Registered staged advisory review via the running Chau7 app. It skips if the app isn't reachable, and honors `CHAU7_PRE_COMMIT_REVIEW_ENABLED=0`; silence the skip banner with `CHAU7_PRE_COMMIT_REVIEW_QUIET=1`. |
 | `pentagi-mcp-local-preflight` | Local PentAGI MCP shakedown helper. Verifies the host HTTPS target, keeps upstream PentAGI off the target port, ensures a `pentagi-sandbox` Kali tool container exists, checks required pentest tools, and can start a sandbox-local SNI proxy for `localhost`-only TLS services. |
 | `install-hooks` | Compatibility wrapper for `pnpm hooks:install`, which points Git at `.husky/`. |
-| `manual-mcp-codex-smoke.py` | Explicit manual MCP/Codex smoke tool; configured with CHAU7_SMOKE environment variables in its source. It is not a mandatory CI gate and exercises the running app. |
+| `manual-mcp-codex-smoke.py` | Manual smoke check using the production Rust socket and current checkout. Set CHAU7_MCP_SOCKET for Next and CHAU7_SMOKE_DIR to change the working directory. |
 | `git/install-hooks.mjs` | Clone/worktree-safe automatic `.husky` setup and verification; copied packages outside their repository are skipped during prepare. |
 | `git/check-prerequisites.mjs` | Read-only setup verification against the pinned development tools; does not install or build Chau7. |
 | `git/run-python-tests.mjs` | Runs both Python suites with `CHAU7_TEST_PYTHON`, repository `.venv`, or system Python; missing test dependencies fail with setup guidance. |
