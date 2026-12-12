@@ -642,51 +642,6 @@ func (d *Database) UpdateTask(task *Task) error {
 	return err
 }
 
-// GetTask retrieves a task by ID
-func (d *Database) GetTask(taskID string) (*Task, error) {
-	row := d.db.QueryRow(`
-		SELECT id, candidate_id, tab_id, session_id, project_path,
-			   name, state, start_method, trigger, started_at, completed_at
-		FROM tasks WHERE id = ?
-	`, taskID)
-
-	var task Task
-	var candidateID, sessionID, projectPath, name sql.NullString
-	var startMethod, trigger, completedAt sql.NullString
-	var startedAt string
-
-	err := row.Scan(
-		&task.ID,
-		&candidateID,
-		&task.TabID,
-		&sessionID,
-		&projectPath,
-		&name,
-		&task.State,
-		&startMethod,
-		&trigger,
-		&startedAt,
-		&completedAt,
-	)
-	if err != nil {
-		return nil, err
-	}
-
-	task.CandidateID = candidateID.String
-	task.SessionID = sessionID.String
-	task.ProjectPath = projectPath.String
-	task.Name = name.String
-	task.StartMethod = TaskStartMethod(startMethod.String)
-	task.Trigger = TaskTrigger(trigger.String)
-	task.StartedAt, _ = time.Parse(time.RFC3339, startedAt)
-	if completedAt.Valid {
-		t, _ := time.Parse(time.RFC3339, completedAt.String)
-		task.CompletedAt = &t
-	}
-
-	return &task, nil
-}
-
 // GetTaskMetrics returns aggregated metrics for a task
 func (d *Database) GetTaskMetrics(taskID string) (*TaskMetrics, error) {
 	row := d.db.QueryRow(`
@@ -709,31 +664,6 @@ func (d *Database) GetTaskMetrics(taskID string) (*TaskMetrics, error) {
 // UpdateCallTaskID updates the task_id for an API call
 func (d *Database) UpdateCallTaskID(callID string, taskID string) error {
 	_, err := d.db.Exec(`UPDATE api_calls SET task_id = ? WHERE id = ?`, taskID, callID)
-	return err
-}
-
-// InsertTaskAssessment records a task assessment
-func (d *Database) InsertTaskAssessment(assessment *TaskAssessment) error {
-	approved := 0
-	if assessment.Approved {
-		approved = 1
-	}
-
-	_, err := d.db.Exec(`
-		INSERT INTO task_assessments (
-			task_id, approved, note, total_api_calls,
-			total_tokens, total_cost_usd, duration_seconds, assessed_at
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	`,
-		assessment.TaskID,
-		approved,
-		assessment.Note,
-		assessment.TotalAPICalls,
-		assessment.TotalTokens,
-		assessment.TotalCostUSD,
-		assessment.DurationSeconds,
-		assessment.AssessedAt.UTC().Format(time.RFC3339),
-	)
 	return err
 }
 
@@ -835,45 +765,6 @@ func (d *Database) GetEvents(limit, offset int) ([]Event, int, error) {
 
 // --- v1.2 Baseline Methods ---
 
-// UpdateModelOutputStats updates the output statistics for a model
-func (d *Database) UpdateModelOutputStats(model string, outputTokens int) error {
-	_, err := d.db.Exec(`
-		INSERT INTO model_output_stats (model, total_calls, total_output, avg_output, last_updated)
-		VALUES (?, 1, ?, ?, datetime('now'))
-		ON CONFLICT(model) DO UPDATE SET
-			total_calls = total_calls + 1,
-			total_output = total_output + excluded.total_output,
-			avg_output = CAST((total_output + excluded.total_output) AS REAL) / (total_calls + 1),
-			last_updated = datetime('now')
-	`, model, outputTokens, float64(outputTokens))
-	return err
-}
-
-// GetModelOutputStats retrieves all model output statistics
-func (d *Database) GetModelOutputStats() ([]*ModelOutputStats, error) {
-	rows, err := d.db.Query(`
-		SELECT model, total_calls, total_output, avg_output, last_updated
-		FROM model_output_stats
-		WHERE total_calls > 0
-	`)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-
-	var stats []*ModelOutputStats
-	for rows.Next() {
-		var s ModelOutputStats
-		var lastUpdated string
-		if err := rows.Scan(&s.Model, &s.TotalCalls, &s.TotalOutput, &s.AvgOutput, &lastUpdated); err != nil {
-			continue
-		}
-		s.LastUpdated, _ = time.Parse(time.RFC3339, lastUpdated)
-		stats = append(stats, &s)
-	}
-	return stats, rows.Err()
-}
-
 // InsertAPICallWithBaseline inserts an API call with task and baseline data
 func (d *Database) InsertAPICallWithBaseline(record *APICallRecord, taskID, tabID, projectPath string, baseline *BaselineEstimate) (int64, error) {
 	if record.RequestID == "" {
@@ -947,10 +838,10 @@ func (d *Database) GetTaskBaselineMetrics(taskID string) (*TaskBaselineMetrics, 
 		SELECT
 			COALESCE(SUM(baseline_total_tokens), 0) as baseline_total,
 			COALESCE(SUM(tokens_saved), 0) as tokens_saved,
-			COUNT(CASE WHEN baseline_method IS NOT NULL THEN 1 END) as baseline_count
+			COUNT(*) as baseline_count
 		FROM api_calls
-		WHERE task_id = ?
-	`, taskID)
+		WHERE task_id = ? AND baseline_method = ? AND baseline_version = ?
+	`, taskID, BaselineMethodContextPack, BaselineVersion)
 
 	var metrics TaskBaselineMetrics
 	err := row.Scan(&metrics.BaselineTotalTokens, &metrics.TokensSaved, &metrics.BaselineCallCount)

@@ -19,8 +19,8 @@ type ProxyHandler struct {
 	db          *Database
 	ipc         *IPCNotifier
 	taskManager *TaskManager
-	baseline    *BaselineEstimator // v1.2
-	mockup      *MockupClient      // v1.2
+	aethyme     *AethymeClient
+	mockup      *MockupClient // v1.2
 	injector    *Injector
 	client      *http.Client
 	attribution *AttributionDiagnostics
@@ -28,13 +28,13 @@ type ProxyHandler struct {
 }
 
 // NewProxyHandler creates a new proxy handler
-func NewProxyHandler(config *Config, db *Database, ipc *IPCNotifier, taskManager *TaskManager, baseline *BaselineEstimator, mockup *MockupClient, injector *Injector) *ProxyHandler {
+func NewProxyHandler(config *Config, db *Database, ipc *IPCNotifier, taskManager *TaskManager, aethyme *AethymeClient, mockup *MockupClient, injector *Injector) *ProxyHandler {
 	return &ProxyHandler{
 		config:      config,
 		db:          db,
 		ipc:         ipc,
 		taskManager: taskManager,
-		baseline:    baseline,
+		aethyme:     aethyme,
 		mockup:      mockup,
 		injector:    injector,
 		attribution: &AttributionDiagnostics{},
@@ -246,32 +246,10 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		cost = FloatPointer(calculatedCost)
 	}
 
-	// v1.2: Calculate baseline estimate
+	// Do not attribute estimated usage or shorter responses to compression.
 	var baseline *BaselineEstimate
-	if p.baseline != nil && resp.StatusCode == 200 && usagePresent {
-		// Extract context pack ID from headers if present
-		contextPackID := r.Header.Get("X-Chau7-Context-Pack")
-
-		baseline = p.baseline.EstimateBaseline(
-			provider,
-			model,
-			promptPreview,
-			respMeta.InputTokens,
-			respMeta.OutputTokens,
-			contextPackID,
-		)
-
-		// Record call for historical stats
-		p.baseline.RecordCall(model, respMeta.OutputTokens)
-
-		// Update database with output stats
-		if p.db != nil {
-			if err := p.db.UpdateModelOutputStats(model, respMeta.OutputTokens); err != nil {
-				if p.config.LogLevel == "debug" {
-					diagnosticLogf("[DEBUG] Failed to update model stats: %v", err)
-				}
-			}
-		}
+	if resp.StatusCode == 200 && usagePresent && !usedTokenEstimate {
+		baseline = p.aethyme.contextBaseline(r.Header.Get("X-Chau7-Context-Pack"), respMeta.InputTokens, respMeta.OutputTokens)
 	}
 
 	// Create record

@@ -44,6 +44,7 @@ func main() {
 		log.Printf("Configuration error: %v", err)
 		os.Exit(78) // EX_CONFIG: the host must not retry unchanged settings.
 	}
+	LoadCustomPricing()
 	go watchParentProcess(config.ParentPID)
 
 	// Initialize database
@@ -60,7 +61,7 @@ func main() {
 
 	// v1.2: Initialize Aethyme client (optional)
 	var aethymeClient *AethymeClient
-	if config.AethymeURL != "" {
+	if config.EnableBaseline && config.AethymeURL != "" {
 		client, err := NewAethymeClient(config.AethymeURL, config.AethymeAPIKey)
 		if err != nil {
 			log.Printf("[WARN] Aethyme integration disabled: %v", err)
@@ -83,16 +84,6 @@ func main() {
 		}
 	}
 
-	// v1.2: Initialize baseline estimator
-	var baselineEstimator *BaselineEstimator
-	if config.EnableBaseline {
-		baselineEstimator = NewBaselineEstimator(db, aethymeClient)
-		if err := baselineEstimator.LoadHistoricalStats(); err != nil {
-			log.Printf("[WARN] Failed to load historical stats: %v", err)
-		}
-		log.Printf("[INFO] Baseline estimation enabled")
-	}
-
 	// Initialize task manager
 	taskManager := NewTaskManager(db, ipc, config.CandidateGracePeriod, config.IdleTimeout)
 	defer taskManager.Close()
@@ -106,7 +97,7 @@ func main() {
 	injector := NewInjector(config.InjectionRulesPath, config.InjectionRepoOverridesDir)
 
 	// Create proxy handler
-	proxy := NewProxyHandler(config, db, ipc, taskManager, baselineEstimator, mockupClient, injector)
+	proxy := NewProxyHandler(config, db, ipc, taskManager, aethymeClient, mockupClient, injector)
 
 	// Create task endpoints handler
 	taskEndpoints := NewTaskEndpoints(taskManager, db)

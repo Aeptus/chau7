@@ -30,11 +30,6 @@ func (n *IPCNotifier) SetDatabase(db *Database) {
 	n.db = db
 }
 
-// NotifyAPICall sends an API call completion notification to the host app
-func (n *IPCNotifier) NotifyAPICall(record *APICallRecord) error {
-	return n.NotifyAPICallWithTask(record, "", "", "")
-}
-
 // NotifyAPICallWithTask sends an API call notification with task context
 func (n *IPCNotifier) NotifyAPICallWithTask(record *APICallRecord, taskID, tabID, projectPath string) error {
 	if n.socketPath == "" {
@@ -204,11 +199,6 @@ func (n *IPCNotifier) NotifyTaskCandidateDismissed(candidate *TaskCandidate, dis
 	}
 
 	return n.sendEvent(msg)
-}
-
-// NotifyTaskAssessment sends a task assessment notification (legacy, without baseline)
-func (n *IPCNotifier) NotifyTaskAssessment(task *Task, assessment *TaskAssessment) error {
-	return n.NotifyTaskAssessmentWithBaseline(task, assessment, nil)
 }
 
 // NotifyTaskAssessmentWithBaseline sends a task assessment notification with baseline metrics

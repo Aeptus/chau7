@@ -4,10 +4,10 @@
 //!
 //! - a banner at the top while the proxy suggests a task: "New task
 //!   detected", the name, the grace countdown, Confirm and Dismiss;
-//! - a bar at the bottom while a task runs: its name, tokens, tokens saved,
+//! - a bar at the bottom while a task runs: its name, tokens,
 //!   cost, and approve / fail buttons (fail opens the assessment panel);
-//! - the "Task Complete?" panel: calls, tokens, cost, duration, tokens
-//!   saved, an optional note, Failed and Success.
+//! - the "Task Complete?" panel: calls, tokens, cost, duration,
+//!   an optional note, Failed and Success.
 
 use chau7_next_core::l10n::numbers;
 use chrono::Utc;
@@ -28,20 +28,8 @@ pub(super) struct TaskUi {
     show_note: bool,
 }
 
-fn signed_saved(saved: i64) -> String {
-    format!(
-        "{}{}",
-        if saved > 0 { "+" } else { "" },
-        numbers::integer(saved)
-    )
-}
-
 fn green() -> gpui::Hsla {
     gpui::hsla(0.36, 0.65, 0.45, 1.0)
-}
-
-fn orange() -> gpui::Hsla {
-    gpui::hsla(0.08, 0.9, 0.55, 1.0)
 }
 
 fn red() -> gpui::Hsla {
@@ -185,13 +173,8 @@ impl Workspace {
             }
             return out;
         };
-        let saved_color = if task.has_savings() {
-            green()
-        } else {
-            orange()
-        };
         if self.task_ui.assessing {
-            let mut stats = div()
+            let stats = div()
                 .flex()
                 .gap_3()
                 .text_xs()
@@ -207,17 +190,6 @@ impl Workspace {
                 ))
                 .child(numbers::cost_precise(task.total_cost_usd))
                 .child(format!("\u{23f1} {}", task.formatted_duration(now)));
-            if task.tokens_saved != 0 {
-                stats = stats.child(div().text_color(saved_color).child(format!(
-                    "{} {} tokens",
-                    if task.has_savings() {
-                        "\u{2193}"
-                    } else {
-                        "\u{2191}"
-                    },
-                    signed_saved(task.tokens_saved)
-                )));
-            }
             let note = self.task_ui.note.clone().filter(|_| self.task_ui.show_note);
             out.push(
                 div()
@@ -349,14 +321,6 @@ impl Workspace {
                             .text_color(chrome.text_muted)
                             .child(numbers::integer(task.total_tokens)),
                     )
-                    .when(task.tokens_saved != 0, |d| {
-                        d.child(
-                            div()
-                                .text_size(px(10.0))
-                                .text_color(saved_color)
-                                .child(format!("({})", signed_saved(task.tokens_saved))),
-                        )
-                    })
                     .child(
                         div()
                             .text_size(px(10.0))

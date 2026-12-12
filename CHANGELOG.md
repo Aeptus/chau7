@@ -11,11 +11,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Copying a filename repeatedly refreshes one “Copied” indicator. Switching files clears it immediately.
 
+- Task analytics only report token savings supplied by a matching Aethyme context pack. Ordinary short replies no longer count as savings.
+
 - Log followers stop delivering queued lines when closed and use less memory during bursts of output.
 
 - Timeline, usage and repository snooze dates now follow your selected app language, like SSH sync dates.
 
 - Transcript repair and normal run completion now save latency and usage records through the same transaction logic.
+
+- Versioned model cost estimates use the most specific matching rate and honor pricing overrides in ~/.chau7/pricing.json.
 
 - Snippet file dialogs ignore repeated clicks and late results from older sheets. File loads preserve edits made while waiting.
 

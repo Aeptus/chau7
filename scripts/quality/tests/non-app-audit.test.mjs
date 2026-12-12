@@ -3,6 +3,11 @@ import test from "node:test";
 import { audit, readSources } from "../../audit-non-app.mjs";
 import { gates } from "../registry.mjs";
 
+
+test("reject historical output as a measure of token savings", () => {
+  assert.match(audit({ "services/chau7-proxy/proxy.go": "p.db.UpdateModelOutputStats(model, 1)" }).join(), /speculative/);
+});
+
 test("service checks run before tests in affected and full suites", () => {
   const gate = gates.find(candidate => candidate.id === "non-app-audit");
   assert.equal(gate.wave, "static");
@@ -74,4 +79,9 @@ test("retire unused helper exports and keep worker imports local", () => {
   assert.match(audit({ [worker]: "import x from '../../chau7-relay/src/session.ts'" }).join(), /unexpected worker import/);
   assert.match(audit({ "services/chau7-issues/package.json": '{"private":true,"dependencies":{"unused":"1"}}' }).join(), /dependency budget/);
   assert.match(audit({ "scripts/quality/cache.mjs": "return entry" }).join(), /expire cached/);
+});
+
+test("pricing requires ordered resolution and startup configuration", () => {
+  assert.match(audit({ "proxy/pricing.go": "for name := range PricingTable {" }).join(), /deterministic/);
+  assert.match(audit({ "proxy/main.go": "func main() {}" }).join(), /custom rates/);
 });
