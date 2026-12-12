@@ -310,6 +310,62 @@ fn insert_latency(
     conn.execute("INSERT INTO provider_latency_samples (sample_id,provider,metric_kind,latency_ms,model,session_id,run_id,round_index,project_path,source_kind,observed_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(sample_id) DO UPDATE SET provider=excluded.provider,metric_kind=excluded.metric_kind,latency_ms=excluded.latency_ms,model=excluded.model,session_id=excluded.session_id,run_id=excluded.run_id,round_index=excluded.round_index,project_path=excluded.project_path,source_kind=excluded.source_kind,observed_at=excluded.observed_at", params![sample.id,sample.provider,match sample.metric_kind {super::latency::MetricKind::ApiRequest=>"api_request",super::latency::MetricKind::FirstResponse=>"first_response"},sample.latency_ms,sample.model,sample.session_id,sample.run_id,sample.round_index,sample.project_path,sample.source_kind,iso(&sample.timestamp)])?;
     Ok(())
 }
+
+// Insert and repair bind the same complete row, with the run ID last for WHERE.
+fn execute_full_run(conn: &Connection, sql: &str, run: &TelemetryRun) -> rusqlite::Result<usize> {
+    conn.execute(
+        sql,
+        params![
+            run.session_id,
+            run.tab_id,
+            run.provider,
+            run.model,
+            run.cwd,
+            run.repo_path,
+            iso(&run.started_at),
+            run.ended_at.as_ref().map(iso),
+            run.duration_ms,
+            run.exit_status,
+            run.total_input_tokens,
+            run.total_cached_input_tokens,
+            run.total_cache_creation_input_tokens,
+            run.total_cache_read_input_tokens,
+            run.total_output_tokens,
+            run.total_reasoning_output_tokens,
+            run.cost_usd,
+            run.token_usage_source.as_ref().and_then(raw),
+            raw(&run.token_usage_state),
+            run.cost_source.as_ref().and_then(raw),
+            raw(&run.cost_state),
+            run.turn_count,
+            encode_json(&run.tags),
+            encode_json(&run.metadata),
+            run.raw_transcript_ref,
+            run.parent_run_id,
+            run.error_message,
+            run.id,
+        ],
+    )
+}
+
+fn commit_completed_run(
+    tx: rusqlite::Transaction<'_>,
+    run: &TelemetryRun,
+    turns: &[TelemetryTurn],
+    tool_calls: &[TelemetryToolCall],
+) -> rusqlite::Result<()> {
+    for turn in turns {
+        try_insert_turn(&tx, turn)?;
+    }
+    for call in tool_calls {
+        try_insert_tool_call(&tx, call)?;
+    }
+    replace_completed_latency(&tx, run, turns)?;
+    insert_evidence(&tx, &super::evidence::UsageEvidence::run_summary(run))?;
+    reconcile_proxy_window(&tx, run.started_at)?;
+    tx.commit()
+}
+
 fn replace_completed_latency(
     conn: &Connection,
     run: &TelemetryRun,
@@ -774,44 +830,15 @@ impl TelemetryStore {
     pub fn try_insert_run(&self, run: &TelemetryRun) -> rusqlite::Result<()> {
         self.with_result( |c| {
             let tx=c.unchecked_transaction()?;
-            tx.execute(
+            execute_full_run(&tx,
                 "INSERT OR IGNORE INTO runs
-                (run_id, session_id, tab_id, provider, model, cwd, repo_path,
+                (session_id, tab_id, provider, model, cwd, repo_path,
                  started_at, ended_at, duration_ms, exit_status,
                  total_input_tokens, total_cached_input_tokens, total_cache_creation_input_tokens, total_cache_read_input_tokens, total_output_tokens, total_reasoning_output_tokens,
                  cost_usd, token_usage_source, token_usage_state, cost_source, cost_state,
-                 turn_count, tags, metadata, raw_transcript_ref, parent_run_id, error_message)
+                 turn_count, tags, metadata, raw_transcript_ref, parent_run_id, error_message, run_id)
                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                params![
-                    run.id,
-                    run.session_id,
-                    run.tab_id,
-                    run.provider,
-                    run.model,
-                    run.cwd,
-                    run.repo_path,
-                    iso(&run.started_at),
-                    run.ended_at.as_ref().map(iso),
-                    run.duration_ms,
-                    run.exit_status,
-                    run.total_input_tokens,
-                    run.total_cached_input_tokens,
-                    run.total_cache_creation_input_tokens,
-                    run.total_cache_read_input_tokens,
-                    run.total_output_tokens,
-                    run.total_reasoning_output_tokens,
-                    run.cost_usd,
-                    run.token_usage_source.as_ref().and_then(raw),
-                    raw(&run.token_usage_state),
-                    run.cost_source.as_ref().and_then(raw),
-                    raw(&run.cost_state),
-                    run.turn_count,
-                    encode_json(&run.tags),
-                    encode_json(&run.metadata),
-                    run.raw_transcript_ref,
-                    run.parent_run_id,
-                    run.error_message,
-                ],
+                run,
             )?;
             insert_evidence(&tx,&super::evidence::UsageEvidence::run_summary(run))?;
             reconcile_proxy_window(&tx,run.started_at)?;
@@ -1065,16 +1092,7 @@ impl TelemetryStore {
                     run.id,
                 ],
             )?;
-            for turn in turns {
-                try_insert_turn(&tx, turn)?;
-            }
-            for call in tool_calls {
-                try_insert_tool_call(&tx, call)?;
-            }
-            replace_completed_latency(&tx, run, turns)?;
-            insert_evidence(&tx,&super::evidence::UsageEvidence::run_summary(run))?;
-            reconcile_proxy_window(&tx,run.started_at)?;
-            tx.commit()
+            commit_completed_run(tx, run, turns, tool_calls)
         })
     }
 
@@ -1099,7 +1117,7 @@ impl TelemetryStore {
             let tx = c.unchecked_transaction()?;
             tx.execute("DELETE FROM tool_calls WHERE run_id = ?", [&run.id])?;
             tx.execute("DELETE FROM turns WHERE run_id = ?", [&run.id])?;
-            tx.execute(
+            execute_full_run(&tx,
                 "UPDATE runs SET
                     session_id = ?, tab_id = ?, provider = ?, model = ?, cwd = ?, repo_path = ?,
                     started_at = ?, ended_at = ?, duration_ms = ?, exit_status = ?,
@@ -1108,47 +1126,9 @@ impl TelemetryStore {
                     token_usage_state = ?, cost_source = ?, cost_state = ?, turn_count = ?,
                     tags = ?, metadata = ?, raw_transcript_ref = ?, parent_run_id = ?, error_message = ?
                 WHERE run_id = ?",
-                params![
-                    run.session_id,
-                    run.tab_id,
-                    run.provider,
-                    run.model,
-                    run.cwd,
-                    run.repo_path,
-                    iso(&run.started_at),
-                    run.ended_at.as_ref().map(iso),
-                    run.duration_ms,
-                    run.exit_status,
-                    run.total_input_tokens,
-                    run.total_cached_input_tokens,
-                    run.total_cache_creation_input_tokens,
-                    run.total_cache_read_input_tokens,
-                    run.total_output_tokens,
-                    run.total_reasoning_output_tokens,
-                    run.cost_usd,
-                    run.token_usage_source.as_ref().and_then(raw),
-                    raw(&run.token_usage_state),
-                    run.cost_source.as_ref().and_then(raw),
-                    raw(&run.cost_state),
-                    run.turn_count,
-                    encode_json(&run.tags),
-                    encode_json(&run.metadata),
-                    run.raw_transcript_ref,
-                    run.parent_run_id,
-                    run.error_message,
-                    run.id,
-                ],
+                run,
             )?;
-            for turn in turns {
-                try_insert_turn(&tx, turn)?;
-            }
-            for call in tool_calls {
-                try_insert_tool_call(&tx, call)?;
-            }
-            replace_completed_latency(&tx, run, turns)?;
-            insert_evidence(&tx,&super::evidence::UsageEvidence::run_summary(run))?;
-            reconcile_proxy_window(&tx,run.started_at)?;
-            tx.commit()
+            commit_completed_run(tx, run, turns, tool_calls)
         })
     }
 
