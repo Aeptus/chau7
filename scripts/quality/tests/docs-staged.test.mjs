@@ -41,3 +41,13 @@ test("a changelog turned from a symlink into a file counts as updated", (t) => {
   fs.rmSync(path.join(f.root, "CHANGELOG.md")); f.write("CHANGELOG.md", "Fixed terminal hang.\n");
   f.write("apps/chau7-next/crates/chau7_next/src/fix.rs", "// fixed\n"); f.git("add", "-A"); assert.equal(f.run().status, 0);
 });
+
+test("staged docs reject obsolete relative paths but allow historical permalinks", (t) => {
+  const f = fixture(t);
+  f.write("docs/index.md", "[plan](repo-audit-2026-06-20-plan.md)\n");
+  f.git("add", "docs/index.md");
+  assert.match(f.run().stderr, /archived link/);
+  f.write("docs/index.md", "[proposal](https://github.com/Aeptus/chau7/blob/208c34f7/spikes/gpui-tabbar/SPEC.md)\n");
+  f.git("add", "docs/index.md");
+  assert.equal(f.run().status, 0);
+});

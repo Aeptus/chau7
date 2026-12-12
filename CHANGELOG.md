@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Restore writes now release invalidated history slots while protecting newer terminal captures and pending deletions from late acknowledgements.
 
+- The documentation map links to archived versions of the Swift audit and GPUI proposal.
+
 - Settings switches now share one visual style and show a pointer when clickable. Disabled switches remain inactive.
 
 - Separated telemetry retention rules from SQLite operations and added a build check for macOS workspace dependencies.
