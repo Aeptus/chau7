@@ -1910,7 +1910,7 @@ mod tests {
         let mut stmt = conn
             .prepare(&format!("SELECT {columns} FROM threads"))
             .unwrap();
-        assert_eq!(stmt.column_names(), ["tokens_used", "rollout_path"]);
+        assert!(stmt.column_names().eq(["tokens_used", "rollout_path"]));
         let values: (i64, Option<String>) = stmt
             .query_row([], |row| Ok((row.get(0)?, row.get(1)?)))
             .unwrap();
