@@ -276,6 +276,8 @@ pub struct RemoteClientStatePayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub terminal_presentation: Option<RemoteTerminalPresentation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub supports_output_timing: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_token: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub push_topic: Option<String>,
@@ -454,6 +456,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(state.app_state, RemoteClientAppState::Background);
+        assert_eq!(state.supports_output_timing, None);
         assert_eq!(state.stream_mode, RemoteClientStreamMode::ApprovalsOnly);
         assert_eq!(
             state.push_environment,

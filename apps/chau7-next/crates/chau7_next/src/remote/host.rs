@@ -441,6 +441,12 @@ struct TerminalViewportLease {
     expires_at: Instant,
 }
 
+struct PendingOutput {
+    tab_id: u32,
+    bytes: Vec<u8>,
+    captured_us: Option<u64>,
+}
+
 #[derive(Default)]
 pub struct RemoteHost {
     registry: RemoteTabRegistry<TabKey>,
@@ -478,7 +484,8 @@ pub struct RemoteHost {
     last_tab_list: Option<Vec<RemoteTabDescriptor>>,
     selected_tab_id: Option<u32>,
     /// Output of the selected tab not sent yet, with its tab ID.
-    pending_output: Option<(u32, Vec<u8>)>,
+    pending_output: Option<PendingOutput>,
+    output_timing: bool,
     /// The paired devices may have changed: reread the agent's state file.
     pub devices_dirty: bool,
     /// Viewer joins and leaves from the agent, for the app's viewer state
@@ -725,6 +732,7 @@ impl RemoteHost {
         self.app_state = RemoteClientAppState::Foreground;
         self.stream_mode = RemoteClientStreamMode::Full;
         self.presentation = None;
+        self.output_timing = false;
         self.terminal_size_sent = None;
         self.grid_sent = None;
         self.activity = None;
@@ -734,6 +742,7 @@ impl RemoteHost {
 
     /// The agent was stopped (`stopAgent`).
     pub fn on_agent_stopped(&mut self) {
+        self.output_timing = false;
         self.pending_output = None;
         self.pending_protected.clear();
     }
@@ -744,6 +753,8 @@ impl RemoteHost {
             self.connected_device_id = None;
             self.connected_device_name = None;
             self.session_status = Some("disconnected".into());
+            self.output_timing = false;
+            self.pending_output = None;
         }
         self.devices_dirty = true;
     }
@@ -784,6 +795,9 @@ impl RemoteHost {
                 }
             }
             RemoteFrameType::SessionReady => {
+                // A new phone can use the same helper and IPC connection.
+                self.output_timing = false;
+                self.pending_output = None;
                 self.release_terminal_viewport(env);
                 self.ipc_connected = true;
                 self.send_initial_state(env, sink);
@@ -794,6 +808,8 @@ impl RemoteHost {
                 };
                 let ready = status.status == "ready";
                 if !ready {
+                    self.output_timing = false;
+                    self.pending_output = None;
                     self.release_terminal_viewport(env);
                 }
                 self.session_status = Some(status.status);
@@ -850,6 +866,7 @@ impl RemoteHost {
                 let previous = self.stream_mode;
                 self.stream_mode = payload.stream_mode;
                 self.presentation = payload.terminal_presentation;
+                self.output_timing = payload.supports_output_timing.unwrap_or(false);
                 if previous != payload.stream_mode
                     && payload.stream_mode == RemoteClientStreamMode::ApprovalsOnly
                 {
@@ -1898,12 +1915,20 @@ impl RemoteHost {
             return false;
         }
         match &mut self.pending_output {
-            Some((id, buf)) if *id == tab_id => buf.extend_from_slice(data),
-            _ => self.pending_output = Some((tab_id, data.to_vec())),
+            Some(batch) if batch.tab_id == tab_id => batch.bytes.extend_from_slice(data),
+            _ => {
+                self.pending_output = Some(PendingOutput {
+                    tab_id,
+                    bytes: data.to_vec(),
+                    captured_us: self
+                        .output_timing
+                        .then(|| Utc::now().timestamp_micros() as u64),
+                });
+            }
         }
         self.pending_output
             .as_ref()
-            .is_some_and(|(_, b)| b.len() >= RemoteOutputTuning::MAX_PENDING_BYTES_PER_TAB)
+            .is_some_and(|batch| batch.bytes.len() >= RemoteOutputTuning::MAX_PENDING_BYTES_PER_TAB)
     }
 
     pub fn has_pending_output(&self) -> bool {
@@ -1921,11 +1946,18 @@ impl RemoteHost {
         env: &mut dyn HostEnv,
         sink: &mut dyn FrameSink,
     ) -> Option<Vec<u8>> {
-        let (tab_id, data) = self.pending_output.take()?;
+        let PendingOutput {
+            tab_id,
+            bytes: data,
+            captured_us,
+        } = self.pending_output.take()?;
         if !self.full() || !self.ipc_connected || Some(tab_id) != self.stream_tab_id() {
             return None;
         }
-        self.send(sink, RemoteFrameType::Output, tab_id, data.clone());
+        let timing = captured_us
+            .filter(|_| self.output_timing)
+            .map(|start| (start, Utc::now().timestamp_micros() as u64));
+        sink.send(RemoteFrame::output(tab_id, self.next_seq(), &data, timing));
         // Output is what switches a program to or from the alternate screen.
         self.sync_terminal_size(env, sink, tab_id, false);
         self.send_grid_snapshot(env, sink, tab_id, false);
@@ -3421,6 +3453,43 @@ pub(crate) mod tests {
             &mut out,
         );
         assert_eq!(types(&out)[0], RemoteFrameType::TabList);
+    }
+
+    #[test]
+    fn output_timing_is_negotiated_per_phone_and_never_sent_to_viewers() {
+        let (mut host, mut env, _) = connected();
+        let mut out = Vec::new();
+        host.handle_frame(
+            frame(
+                RemoteFrameType::ClientState,
+                0,
+                r#"{"app_state":"foreground","stream_mode":"full","supports_output_timing":true}"#,
+            ),
+            &mut env,
+            &mut out,
+        );
+        out.clear();
+        host.record_output(100, b"one ");
+        let first = host.pending_output.as_ref().unwrap().captured_us.unwrap();
+        host.record_output(100, b"two");
+        let raw = host.flush_output(&mut env, &mut out).unwrap();
+        assert_eq!(raw, b"one two");
+        assert_eq!(out[0].flags, RemoteFrame::FLAG_OUTPUT_TIMING);
+        assert_eq!(&out[0].payload[8..16], &first.to_le_bytes());
+        assert_eq!(&out[0].payload[24..], raw.as_slice());
+
+        host.record_output(100, b"old");
+        host.handle_frame(
+            frame(RemoteFrameType::SessionReady, 0, "{}"),
+            &mut env,
+            &mut out,
+        );
+        assert!(!host.has_pending_output());
+        out.clear();
+        host.record_output(100, b"legacy");
+        host.flush_output(&mut env, &mut out).unwrap();
+        assert_eq!(out[0].flags, 0);
+        assert_eq!(out[0].payload, b"legacy");
     }
 
     #[test]

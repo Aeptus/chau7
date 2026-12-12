@@ -1754,6 +1754,21 @@ final class RemotePairingStoreDeviceKeyTests: XCTestCase {
     }
 }
 
+final class DeferredLiveActivityTests: XCTestCase {
+    func testOnlyTheCurrentLiveTaskCanResumeBeforeItsStaleDate() {
+        let now = Date(timeIntervalSince1970: 1234)
+        let pending = DeferredLiveActivity(activityID: "one", staleDate: now.addingTimeInterval(120))
+        for status in [RemoteActivityStatus.running, .approvalRequired, .waitingInput] {
+            XCTAssertTrue(pending.canResume(id: "one", status: status, now: now))
+            XCTAssertFalse(pending.canResume(id: "two", status: status, now: now))
+            XCTAssertFalse(pending.canResume(id: "one", status: status, now: pending.staleDate))
+        }
+        for status in [RemoteActivityStatus.idle, .completed, .failed] {
+            XCTAssertFalse(pending.canResume(id: "one", status: status, now: now))
+        }
+    }
+}
+
 final class RemoteLiveActivityPolicyTests: XCTestCase {
     func testStaleActivityIsUpdatedInPlaceInsteadOfDuplicated() {
         XCTAssertTrue(RemoteLiveActivityPolicy.acceptsUpdates(.active))

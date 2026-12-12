@@ -564,6 +564,9 @@ final class RemoteClient {
             refreshNotificationAuthorization()
             currentAppState = .foreground
             desiredStreamMode = .full
+            if isConnected, let liveActivityState {
+                RemoteLiveActivityManager.shared.resumeIfDeferred(liveActivityState)
+            }
             if !transport.isOpen, pairingInfo != nil {
                 connectIfNeeded(trigger: .sceneActive)
             } else {
