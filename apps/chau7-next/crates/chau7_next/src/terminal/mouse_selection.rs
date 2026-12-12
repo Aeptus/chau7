@@ -109,11 +109,20 @@ impl AltScreenSelection {
         })
     }
 
+    pub(super) fn is_frozen(&self) -> bool {
+        self.frozen
+    }
+
     /// Observe a complete screen. `false` freezes the snapshot and tells the
     /// caller to stop sending further scroll input for this gesture.
     pub(super) fn observe(&mut self, screen: StyledScreen) -> bool {
         if self.frozen {
             return false;
+        }
+        // Pointer moves often outnumber redraws. Avoid rebuilding plain
+        // text and cloning the retained rows when even the styles match.
+        if screen == self.screen {
+            return true;
         }
         if screen.columns != self.screen.columns
             || screen.rows.len() != self.screen.rows.len()
@@ -780,6 +789,7 @@ mod tests {
             AltScreenSelection::start(screen(&["one", "two", "three", "four"]), 0, 1, false)
                 .unwrap();
         assert!(down.observe(screen(&["two", "three", "four", "five"])));
+        assert!(down.observe(screen(&["two", "three", "four", "five"])));
         down.set_endpoint(3, 3).unwrap();
         assert_eq!(text(down.selection()), "two\nthree\nfour\nfive");
 
@@ -906,6 +916,9 @@ mod tests {
         selection.set_endpoint(5, 0).unwrap();
         assert!(!selection.observe(screen(&["header", "", "changed", "footer"])));
         assert_eq!(text(selection.selection()), "header");
+        // An identical frame must never resume an ambiguous selection.
+        assert!(!selection.observe(blanks));
+        assert!(selection.is_frozen());
 
         let mut selection = AltScreenSelection::start(
             screen(&["header", "alpha", "busy 01", "beta", "footer"]),

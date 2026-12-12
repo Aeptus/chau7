@@ -587,41 +587,18 @@ impl TerminalView {
             self.cancel_alternate_screen_selection(cx);
             return false;
         }
-        let screen = self.session.read(cx).visible_styled_screen();
-        let observed = self
-            .input
-            .mouse
-            .alt_selection
-            .as_mut()
-            .is_some_and(|selection| selection.observe(screen));
-        if !observed {
+        let Some(selection) = self.input.mouse.alt_selection.as_mut() else {
+            self.stop_auto_scroll();
+            return false;
+        };
+        if !selection.can_send_wheel()
+            || !selection.observe(self.session.read(cx).visible_styled_screen())
+            || selection.set_endpoint(col as usize, row as usize).is_none()
+        {
             self.stop_auto_scroll();
             return false;
         }
-        let can_send = self
-            .input
-            .mouse
-            .alt_selection
-            .as_ref()
-            .is_some_and(AltScreenSelection::can_send_wheel);
-        let endpoint_set = self
-            .input
-            .mouse
-            .alt_selection
-            .as_mut()
-            .and_then(|selection| selection.set_endpoint(col as usize, row as usize))
-            .is_some();
-        let wheel_target = self
-            .input
-            .mouse
-            .alt_selection
-            .as_ref()
-            .and_then(AltScreenSelection::wheel_target);
-        if !can_send || !endpoint_set {
-            self.stop_auto_scroll();
-            return false;
-        }
-        let Some((wheel_col, wheel_row)) = wheel_target else {
+        let Some((wheel_col, wheel_row)) = selection.wheel_target() else {
             self.stop_auto_scroll();
             return false;
         };
@@ -689,9 +666,10 @@ impl TerminalView {
         column: usize,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
-        let screen = self.session.read(cx).visible_styled_screen();
         let selection = self.input.mouse.alt_selection.as_mut()?;
-        if !selection.observe(screen) {
+        if selection.is_frozen()
+            || !selection.observe(self.session.read(cx).visible_styled_screen())
+        {
             return None;
         }
         selection.set_endpoint(column, row)
