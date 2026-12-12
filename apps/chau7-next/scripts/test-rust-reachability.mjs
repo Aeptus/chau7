@@ -37,6 +37,14 @@ try {
   writeFileSync(join(app, "main.rs"),
     '#[cfg(target_os = "macos")]\n#[path = "panel/mod.rs"]\nmod controls;\n' +
     'fn main() { chau7_next_core::stray_export(); }\n');
+  const states = join(core, "state.rs");
+  writeFileSync(states, "struct Write { is_pending: bool, has_failed: bool, is_completed: bool }");
+  const before = performance.now();
+  const invalid = run();
+  assert.equal(invalid.status, 1, invalid.stderr);
+  assert.match(invalid.stderr, /state\.rs:1 model lifecycle flags with an enum in Write/);
+  process.stdout.write("Rejected lifecycle flags in " + (performance.now() - before).toFixed(1) + " ms\n");
+  writeFileSync(states, "struct View { is_ready: bool, is_visible: bool, has_focus: bool }");
   const good = run();
   assert.equal(good.status, 0, good.stderr);
 } finally {

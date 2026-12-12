@@ -237,12 +237,44 @@ impl ScrollbackCaptureKey {
 struct BufferEntry {
     capture_key: Option<ScrollbackCaptureKey>,
     export_key: Option<ScrollbackCaptureKey>,
-    version: u64,
     hash: Option<u64>,
-    text: Option<Arc<String>>,
-    pending: bool,
-    persisted: bool,
+    state: CaptureState,
 }
+
+// Missing entries have no reusable capture. A pending buffer with no text
+// is an explicit deletion and must still reach the writer.
+enum CaptureState {
+    Pending(ContextBuffer),
+    Persisted,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum InvalidStateTransitionError {
+    StaleVersion,
+    AlreadyPersisted,
+}
+
+impl CaptureState {
+    fn pending(&self) -> Option<&ContextBuffer> {
+        match self {
+            Self::Pending(buffer) => Some(buffer),
+            Self::Persisted => None,
+        }
+    }
+
+    fn acknowledge(&mut self, version: u64) -> Result<usize, InvalidStateTransitionError> {
+        match self {
+            Self::Pending(buffer) if buffer.version == version => {
+                let bytes = buffer.text.as_ref().map_or(0, |text| text.len());
+                *self = Self::Persisted;
+                Ok(bytes)
+            }
+            Self::Pending(_) => Err(InvalidStateTransitionError::StaleVersion),
+            Self::Persisted => Err(InvalidStateTransitionError::AlreadyPersisted),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct BufferLedger {
     entries: HashMap<u64, BufferEntry>,
@@ -255,7 +287,7 @@ impl BufferLedger {
     pub fn reuse_export(&self, pane: u64, key: ScrollbackCaptureKey) -> Option<bool> {
         self.entries
             .get(&pane)
-            .filter(|entry| entry.export_key == Some(key) && (entry.pending || entry.persisted))
+            .filter(|entry| entry.export_key == Some(key))
             .map(|entry| entry.hash.is_some())
     }
 
@@ -291,7 +323,7 @@ impl BufferLedger {
     pub fn reuse_capture(&self, pane: u64, key: ScrollbackCaptureKey) -> Option<bool> {
         self.entries
             .get(&pane)
-            .filter(|entry| entry.capture_key == Some(key) && (entry.pending || entry.persisted))
+            .filter(|entry| entry.capture_key == Some(key))
             .map(|entry| entry.hash.is_some())
     }
 
@@ -334,12 +366,9 @@ impl BufferLedger {
             text.hash(&mut value);
             value.finish()
         });
-        if self
-            .entries
-            .get(&pane)
-            .is_some_and(|entry| entry.hash == hash && (entry.pending || entry.persisted))
+        if let Some(entry) = self.entries.get_mut(&pane)
+            && entry.hash == hash
         {
-            let entry = self.entries.get_mut(&pane).expect("existing capture");
             entry.capture_key = None;
             entry.export_key = None;
             return Ok(hash.is_some());
@@ -347,7 +376,8 @@ impl BufferLedger {
         let previous_bytes = self
             .entries
             .get(&pane)
-            .and_then(|entry| entry.text.as_ref())
+            .and_then(|entry| entry.state.pending())
+            .and_then(|buffer| buffer.text.as_ref())
             .map_or(0, |text| text.len());
         let pending_bytes = self
             .pending_bytes
@@ -362,11 +392,11 @@ impl BufferLedger {
             BufferEntry {
                 capture_key: None,
                 export_key: None,
-                version: self.next_version,
                 hash,
-                text: text.map(Arc::new),
-                pending: true,
-                persisted: false,
+                state: CaptureState::Pending(ContextBuffer {
+                    version: self.next_version,
+                    text: text.map(Arc::new),
+                }),
             },
         );
         self.pending_bytes = pending_bytes;
@@ -375,21 +405,12 @@ impl BufferLedger {
     pub fn has_context(&self, pane: u64) -> bool {
         self.entries
             .get(&pane)
-            .is_some_and(|entry| entry.hash.is_some() && (entry.pending || entry.persisted))
+            .is_some_and(|entry| entry.hash.is_some())
     }
     pub fn snapshot(&self) -> HashMap<u64, ContextBuffer> {
         self.entries
             .iter()
-            .filter(|(_, entry)| entry.pending)
-            .map(|(pane, entry)| {
-                (
-                    *pane,
-                    ContextBuffer {
-                        version: entry.version,
-                        text: entry.text.clone(),
-                    },
-                )
-            })
+            .filter_map(|(pane, entry)| Some((*pane, entry.state.pending()?.clone())))
             .collect()
     }
     /// Only pending in-memory text overrides the durable canonical context.
@@ -397,31 +418,25 @@ impl BufferLedger {
         panes
             .iter()
             .filter_map(|pane| {
-                self.entries
-                    .get(pane)
-                    .filter(|entry| entry.pending)
-                    .map(|entry| (*pane, entry.text.clone()))
+                let buffer = self.entries.get(pane)?.state.pending()?;
+                Some((*pane, buffer.text.clone()))
             })
             .collect()
     }
     pub fn pending_ids(&self) -> HashSet<u64> {
         self.entries
             .iter()
-            .filter_map(|(id, entry)| entry.pending.then_some(*id))
+            .filter_map(|(id, entry)| entry.state.pending().map(|_| *id))
             .collect()
     }
     pub fn acknowledge(&mut self, committed: &HashMap<u64, ContextBuffer>) {
+        // Coalescing can deliver stale or duplicate acknowledgements. Only
+        // a transition of the current generation releases its byte budget.
         for (pane, buffer) in committed {
             if let Some(entry) = self.entries.get_mut(pane)
-                && entry.pending
-                && entry.version == buffer.version
+                && let Ok(bytes) = entry.state.acknowledge(buffer.version)
             {
-                self.pending_bytes = self
-                    .pending_bytes
-                    .saturating_sub(entry.text.as_ref().map_or(0, |text| text.len()));
-                entry.text = None;
-                entry.pending = false;
-                entry.persisted = true;
+                self.pending_bytes -= bytes;
             }
         }
     }
@@ -429,14 +444,18 @@ impl BufferLedger {
     /// newer versions remain available to closed/reopened and parked tabs.
     pub fn invalidate_persisted(&mut self, panes: &HashSet<u64>) {
         for pane in panes {
-            if let Some(entry) = self.entries.get_mut(pane) {
-                entry.persisted = false;
+            if self
+                .entries
+                .get(pane)
+                .is_some_and(|entry| matches!(entry.state, CaptureState::Persisted))
+            {
+                self.entries.remove(pane);
             }
         }
     }
     pub fn retain(&mut self, keep: &HashSet<u64>) {
         self.entries
-            .retain(|pane, entry| entry.pending || keep.contains(pane));
+            .retain(|pane, entry| entry.state.pending().is_some() || keep.contains(pane));
     }
     pub fn pending_bytes(&self) -> usize {
         self.pending_bytes
@@ -446,6 +465,47 @@ impl BufferLedger {
 #[cfg(test)]
 mod ledger_tests {
     use super::*;
+
+    #[test]
+    fn only_a_matching_pending_version_can_commit() {
+        let mut state = CaptureState::Pending(ContextBuffer {
+            version: 2,
+            text: Some(Arc::new("new".into())),
+        });
+        for version in [1, 3] {
+            assert_eq!(
+                state.acknowledge(version),
+                Err(InvalidStateTransitionError::StaleVersion)
+            );
+        }
+        assert_eq!(state.acknowledge(2), Ok(3));
+        assert_eq!(
+            state.acknowledge(2),
+            Err(InvalidStateTransitionError::AlreadyPersisted)
+        );
+        assert!(state.pending().is_none());
+    }
+
+    #[test]
+    fn invalidation_releases_capacity_but_keeps_pending_deletions() {
+        let mut ledger = BufferLedger::default();
+        for pane in 0..MAX_CONTEXT_ENTRIES as u64 {
+            ledger.record(pane, Some("saved".into())).unwrap();
+        }
+        let committed = ledger.snapshot();
+        ledger.acknowledge(&committed);
+        ledger.record(0, None).unwrap();
+        ledger.invalidate_persisted(&HashSet::from([0, 1]));
+        ledger.acknowledge(&committed);
+        assert!(
+            ledger
+                .record(MAX_CONTEXT_ENTRIES as u64, Some("next".into()))
+                .is_ok()
+        );
+        assert!(ledger.contexts_for(&[0])[&0].is_none());
+        assert_eq!(ledger.pending_bytes(), 4);
+        assert!(!ledger.has_context(1));
+    }
 
     #[test]
     fn revision_reuse_requires_identity_content_retention_and_policy_and_retries_io() {
