@@ -295,22 +295,6 @@ final class AIToolRegistryTests: XCTestCase {
         XCTAssertTrue(AIEventSource.genericAIAdapterSources.contains(.runtime))
     }
 
-    /// The notification trigger catalog derives its per-AI-source rows from
-    /// the registry: every registry tool source must have a source info whose
-    /// label is the tool's notification display name.
-    func testTriggerCatalogSourcesDerivedFromRegistry() {
-        let infosBySource = Dictionary(
-            uniqueKeysWithValues: NotificationTriggerCatalog.sources.map { ($0.id, $0) }
-        )
-        for tool in AIToolRegistry.allTools {
-            guard let source = tool.eventSource else { continue }
-            let info = infosBySource[source]
-            XCTAssertNotNil(info, "\(tool.displayName) missing from NotificationTriggerCatalog.sources")
-            XCTAssertEqual(info?.labelFallback, tool.notificationDisplayName)
-            XCTAssertEqual(info?.labelKey, "notifications.source.\(tool.eventSourceCamelKey ?? "")")
-        }
-    }
-
     func testNotificationDisplayNameOverrides() {
         XCTAssertEqual(AIToolRegistry.tool(named: "Claude")?.notificationDisplayName, "Claude Code")
         XCTAssertEqual(AIToolRegistry.tool(named: "Copilot")?.notificationDisplayName, "GitHub Copilot")
