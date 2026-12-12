@@ -7,6 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use chau7_next_core::snippet_store::{self, Snippet, SnippetEntry, SnippetSource};
+use futures::{FutureExt, StreamExt, channel::mpsc};
 use gpui::{
     AnyElement, AnyWindowHandle, App, Bounds, ClipboardItem, Context, Entity, Global,
     PathPromptOptions, Render, SharedString, Window, WindowBounds, WindowOptions, div, prelude::*,
@@ -107,13 +108,47 @@ struct Sheet {
     status: Option<(String, bool)>,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Selection {
+    source: SnippetSource,
+    id: String,
+    repo: Option<PathBuf>,
+}
+
+impl Selection {
+    fn matches(&self, entry: &SnippetEntry) -> bool {
+        self.source == entry.source && self.id == entry.snippet.id && self.repo == entry.repo_root
+    }
+}
+
+#[derive(PartialEq)]
+struct Sources {
+    enabled: bool,
+    repo: Option<PathBuf>,
+    relative: String,
+}
+
+impl Sources {
+    fn current(cx: &App) -> Self {
+        let git = frontmost_workspace(cx).and_then(|ws| ws.read(cx).active_git_root(cx));
+        let settings = &Settings::get(cx).productivity;
+        Self {
+            enabled: settings.snippets_enabled,
+            repo: super::active_repo(settings, git.as_deref()),
+            relative: settings.repo_snippet_path.clone(),
+        }
+    }
+}
+
 pub struct SnippetsManager {
     /// `None` is "All".
     filter: Option<SnippetSource>,
     search: Entity<InputState>,
     entries: Vec<SnippetEntry>,
     repo: Option<PathBuf>,
-    selected: Option<String>,
+    selected: Option<Selection>,
+    loaded: bool,
+    refresh: mpsc::Sender<()>,
     panel: Panel,
     /// Shown in the detail panel (for example an invalid repository).
     notice: Option<String>,
@@ -132,18 +167,56 @@ impl SnippetsManager {
                 cx.notify();
             }
         });
-        // Pick up edits made on disk and a change of the active repository.
+        // A single sender has one reserved slot. A pending wakeup covers
+        // all writes until the next scan, even if the disk is slow.
+        let (refresh, mut wake) = mpsc::channel::<()>(0);
         let reload = cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(1000))
-                    .await;
-                if this.update(cx, |this, cx| this.reload(cx)).is_err() {
+                let Ok((sources, paths)) = this.update(cx, |_, cx| {
+                    let root = &cx.global::<AppData>().root;
+                    (
+                        Sources::current(cx),
+                        super::paths(root, &Settings::get(cx).productivity),
+                    )
+                }) else {
                     break;
+                };
+                let repo = sources.repo.clone();
+                let entries = if sources.enabled {
+                    cx.background_spawn(async move { super::read_entries(&paths, repo.as_deref()) })
+                        .await
+                } else {
+                    Vec::new()
+                };
+                if wake.try_recv().is_ok() {
+                    continue;
+                }
+                let Ok(current) = this.update(cx, |this, cx| {
+                    if sources != Sources::current(cx) {
+                        return false;
+                    }
+                    if !this.loaded || entries != this.entries || sources.repo != this.repo {
+                        this.loaded = true;
+                        this.entries = entries;
+                        this.repo = sources.repo;
+                        cx.notify();
+                    }
+                    true
+                }) else {
+                    break;
+                };
+                if !current {
+                    continue;
+                }
+                futures::select_biased! {
+                    signal = wake.next().fuse() => if signal.is_none() { break; },
+                    _ = cx.background_executor().timer(Duration::from_secs(1)).fuse() => {},
                 }
             }
         });
-        let mut manager = Self {
+        Self {
+            refresh,
+            loaded: false,
             filter: Some(SnippetSource::Global),
             search,
             entries: Vec::new(),
@@ -154,23 +227,11 @@ impl SnippetsManager {
             repo_dialog: FileDialog::default(),
             _subscription: subscription,
             _reload: reload,
-        };
-        manager.reload(cx);
-        manager
+        }
     }
 
-    /// Re-read every source; only repaint when something changed.
-    fn reload(&mut self, cx: &mut Context<Self>) {
-        let git_root = frontmost_workspace(cx).and_then(|ws| ws.read(cx).active_git_root(cx));
-        let root = cx.global::<AppData>().root.clone();
-        let settings = Settings::get(cx).productivity.clone();
-        let repo = super::active_repo(&settings, git_root.as_deref());
-        let entries = super::load_entries(&root, &settings, git_root.as_deref());
-        if entries != self.entries || repo != self.repo {
-            self.entries = entries;
-            self.repo = repo;
-            cx.notify();
-        }
+    fn reload(&mut self) {
+        let _ = self.refresh.try_send(());
     }
 
     fn shown(&self, cx: &App) -> Vec<&SnippetEntry> {
@@ -191,8 +252,8 @@ impl SnippetsManager {
     }
 
     fn selected_entry(&self) -> Option<&SnippetEntry> {
-        let id = self.selected.as_ref()?;
-        self.entries.iter().find(|e| &e.entry_id() == id)
+        let selected = self.selected.as_ref()?;
+        self.entries.iter().find(|entry| selected.matches(entry))
     }
 
     fn settings(&self, cx: &App) -> crate::settings::ProductivitySettings {
@@ -251,26 +312,20 @@ impl SnippetsManager {
             self.repo.as_deref(),
         );
         match result {
-            Ok(()) => {
-                if draft.source == SnippetSource::Repo {
-                    let path = draft.repo_path.clone();
-                    settings_window::record_recent_repo(&path, cx);
-                }
-                self.panel = Panel::Detail;
-                self.reload(cx);
-                // Keep the saved snippet selected (its id may be new).
-                let id = if draft.id.is_empty() {
-                    editing.map(|e| e.snippet.id)
+            Ok(id) => {
+                let repo = if draft.source == SnippetSource::Repo {
+                    settings_window::record_recent_repo(&draft.repo_path, cx);
+                    Some(PathBuf::from(&draft.repo_path))
                 } else {
-                    Some(draft.id)
+                    None
                 };
-                if let Some(id) = id {
-                    self.selected = self
-                        .entries
-                        .iter()
-                        .find(|e| e.snippet.id == id)
-                        .map(|e| e.entry_id());
-                }
+                self.selected = Some(Selection {
+                    source: draft.source,
+                    id,
+                    repo,
+                });
+                self.panel = Panel::Detail;
+                self.reload();
             }
             Err(message) => {
                 if let Panel::Editor { error, .. } = &mut self.panel {
@@ -304,7 +359,7 @@ impl SnippetsManager {
                     settings_window::record_recent_repo(&path, cx);
                 }
                 self.notice = None;
-                self.reload(cx);
+                self.reload();
             }
             Err(err) => self.notice = Some(format!("Copy failed: {err}")),
         }
@@ -432,7 +487,7 @@ impl SnippetsManager {
         match snippet_store::import_snippets(&paths, &text, sheet.source, snippet_store::now_utc())
         {
             Ok(count) => {
-                self.reload(cx);
+                self.reload();
                 self.set_status(
                     crate::l10n::count("snippets.import.success", "Imported %d snippets!", count),
                     false,
@@ -719,8 +774,12 @@ impl SnippetsManager {
             .iter()
             .enumerate()
             .map(|(index, entry)| {
-                let selected = self.selected.as_deref() == Some(entry.entry_id().as_str());
-                let id = entry.entry_id();
+                let selected = self.selected.as_ref().is_some_and(|key| key.matches(entry));
+                let key = Selection {
+                    source: entry.source,
+                    id: entry.snippet.id.clone(),
+                    repo: entry.repo_root.clone(),
+                };
                 div()
                     .id(("mgr-row", index))
                     .flex()
@@ -782,7 +841,7 @@ impl SnippetsManager {
                         d.child(pill("OVERRIDDEN", orange()))
                     })
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.selected = Some(id.clone());
+                        this.selected = Some(key.clone());
                         this.panel = Panel::Detail;
                         this.notice = None;
                         cx.notify();
@@ -841,7 +900,8 @@ impl SnippetsManager {
                     .flex_col()
                     .gap_0p5()
                     .children(rows)
-                    .when(empty, |d| {
+                    .when(!self.loaded, |d| d.child("Loading snippets…"))
+                    .when(empty && self.loaded, |d| {
                         d.child(
                             div()
                                 .flex()
@@ -1719,7 +1779,7 @@ impl SnippetsManager {
                                         super::delete_entry(&root, &settings, &target);
                                         this.selected = None;
                                         this.panel = Panel::Detail;
-                                        this.reload(cx);
+                                        this.reload();
                                         cx.notify();
                                     })),
                             ),
@@ -1782,7 +1842,30 @@ fn recent_repos(cx: &App) -> Vec<String> {
 
 #[cfg(test)]
 mod dialog_tests {
-    use super::FileDialog;
+    use super::{FileDialog, Selection, Snippet, SnippetEntry, SnippetSource};
+
+    #[test]
+    fn same_id_in_a_different_source_or_repo_is_not_selected() {
+        let selected = Selection {
+            source: SnippetSource::Repo,
+            id: "shared".into(),
+            repo: Some("first".into()),
+        };
+        let mut entry = SnippetEntry {
+            snippet: Snippet::new("shared", "Example", "body"),
+            source: SnippetSource::Repo,
+            source_path: "file.json".into(),
+            is_overridden: false,
+            repo_root: Some("first".into()),
+            from_legacy_repo_file: false,
+        };
+        assert!(selected.matches(&entry));
+        entry.repo_root = Some("second".into());
+        assert!(!selected.matches(&entry));
+        entry.repo_root = selected.repo.clone();
+        entry.source = SnippetSource::Global;
+        assert!(!selected.matches(&entry));
+    }
 
     #[test]
     fn first_click_locks_and_stale_results_cannot_unlock_a_new_sheet() {

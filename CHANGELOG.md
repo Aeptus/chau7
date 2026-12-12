@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The snippet manager refreshes files in the background and keeps selection tied to the saved source and repository.
+
 - Historical latency rebuilds now read timing data once per page and skip transcript bodies.
 
 - Copying a filename repeatedly refreshes one “Copied” indicator. Switching files clears it immediately.
