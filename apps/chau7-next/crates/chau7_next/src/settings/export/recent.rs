@@ -158,7 +158,7 @@ mod tests {
             None
         );
     }
-    /// Every field of the former Swift app's `ExportableSettings` document,
+    /// Every retained field of the former Swift app's `ExportableSettings` document,
     /// so documents stay compatible with settings files that app exported.
     const SHARED_EXPORT_FIELDS: [&str; 111] = [
         "fontFamily",

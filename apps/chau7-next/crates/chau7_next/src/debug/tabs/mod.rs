@@ -11,7 +11,7 @@ mod report;
 mod state;
 
 use chau7_next_core::debug_console::composed_tab_label;
-use chrono::{DateTime, Local, TimeZone, Utc};
+use chrono::{DateTime, Local, Utc};
 
 use crate::workspace::TabDebugInfo;
 
@@ -20,15 +20,6 @@ pub(super) fn clock_text(time: DateTime<Utc>) -> String {
     time.with_timezone(&Local)
         .format("%H:%M:%S%.3f")
         .to_string()
-}
-
-/// `HH:mm:ss` of Unix seconds (`compactDateFormatter`).
-pub(super) fn compact_time(unix_seconds: f64) -> String {
-    Local
-        .timestamp_opt(unix_seconds as i64, 0)
-        .single()
-        .map(|t| t.format("%H:%M:%S").to_string())
-        .unwrap_or_default()
 }
 
 /// Last component of a path (`locationDisplayName`).

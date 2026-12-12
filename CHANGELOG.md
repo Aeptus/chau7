@@ -27,7 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Proxy progress skips busy sockets and bounds stream sampling.
 - CI now runs issue worker tests when shared relay code changes and rejects expired or mismatched cached checks and build attestations.
 
-- Removed Command Token Optimization (CTO), its input prefix, command wrappers, settings, help topic, debug panel and `tab_set_cto` MCP tool. Shell commands now return their original output. Split tabs keep their repository grouping. Provider usage and cost reports remain available.
+- Removed Command Token Optimization (CTO), its input prefix, command wrappers, settings, help topic, debug panel and `tab_set_cto` MCP tool. Shell commands now return their original output. New settings exports omit the retired keys. Split tabs keep their repository grouping. Provider usage and cost reports remain available.
 
 - Window opacity now shows the same percentage in the stepper and settings summary, including after repeated adjustments.
 
