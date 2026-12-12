@@ -1,7 +1,6 @@
 //! One Chau7 Next window: tab bar in the titlebar, the selected tab's panes,
 //! and the overlays (rename, search, snippets, command palette, hover card,
-//! idle tabs). Behavior mirrors `Overlay/` in the Swift app; see
-//! `spikes/gpui-tabbar/SPEC.md` for the requirement list.
+//! idle tabs). See `tab_bar_view.rs` for the titlebar implementation.
 //!
 //! This file holds the `Workspace` struct, the tab lifecycle and `render`.
 //! Each feature lives in its own file with its own `impl Workspace` block and
