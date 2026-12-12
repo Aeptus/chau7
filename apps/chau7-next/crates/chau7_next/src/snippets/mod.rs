@@ -68,21 +68,23 @@ pub fn load_entries(
     settings: &ProductivitySettings,
     git_root: Option<&Path>,
 ) -> Vec<SnippetEntry> {
+    let repo = active_repo(settings, git_root);
     if !settings.snippets_enabled {
         return Vec::new();
     }
-    let paths = paths(root, settings);
-    let repo = active_repo(settings, git_root);
+    read_entries(&paths(root, settings), repo.as_deref())
+}
+
+fn read_entries(paths: &SnippetPaths, repo: Option<&Path>) -> Vec<SnippetEntry> {
     let repo_snippets = repo
-        .as_deref()
-        .map(|r| snippet_store::load_repo(&paths, r))
+        .map(|r| snippet_store::load_repo(paths, r))
         .unwrap_or_default();
     snippet_store::merge_entries(
-        &paths,
+        paths,
         snippet_store::load_dir(&paths.global),
         snippet_store::load_dir(&paths.profile),
         repo_snippets,
-        repo.as_deref(),
+        repo,
     )
 }
 
@@ -123,14 +125,14 @@ pub fn save_draft(
     entry: Option<&SnippetEntry>,
     draft: &snippet_store::SnippetDraft,
     active_repo: Option<&Path>,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let paths = paths(root, settings);
     let now = snippet_store::now_utc();
     let result = match entry {
         Some(entry) => snippet_store::update_snippet(&paths, entry, draft, active_repo, now),
         None => snippet_store::create_snippet(&paths, draft, active_repo, now),
     }
-    .map(|_| ())
+    .map(|saved| saved.id)
     .map_err(|e| e.to_string());
     crate::settings_window::invalidate_snippets(root);
     result
