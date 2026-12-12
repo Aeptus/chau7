@@ -106,18 +106,4 @@ final class TriggerVocabularyTests: XCTestCase {
             XCTAssertEqual(NotificationContentFormatter.body(for: withMessage), expectedWithMessage)
         }
     }
-
-    func testStylePlannerPresetMatchesVocabulary() {
-        for entry in TriggerVocabulary.entries {
-            let event = AIEvent(type: entry.type, tool: "Tool", message: "", ts: "2026-01-01T00:00:00Z")
-            let action = NotificationStylePlanner.defaultStyleAction(for: event)
-            XCTAssertEqual(action?.config["style"], entry.stylePreset, "style planner drift for \(entry.type)")
-            if entry.stylePreset != nil {
-                XCTAssertEqual(action?.actionType, .styleTab)
-                XCTAssertNil(action?.config["autoClearSeconds"])
-            }
-        }
-        let unknownEvent = AIEvent(type: "mystery", tool: "Tool", message: "", ts: "2026-01-01T00:00:00Z")
-        XCTAssertNil(NotificationStylePlanner.defaultStyleAction(for: unknownEvent))
-    }
 }

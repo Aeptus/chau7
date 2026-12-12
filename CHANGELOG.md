@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Creating, importing, moving, or duplicating a snippet no longer overwrites an existing destination. Copies get a new ID when needed.
 
+- The iOS core library drops unused desktop notification rules, key encoders and duplicate frame handling.
+
 - Manual snippet cleanup reports errors and keeps each file at its original path, even when its ID matches another snippet.
 
 - Startup now keeps legacy snippets when reading or migration fails. A retry preserves newer edits to already migrated files.

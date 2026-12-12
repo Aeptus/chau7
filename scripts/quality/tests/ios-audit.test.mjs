@@ -102,3 +102,20 @@ test("iOS transit gate follows both peers and rejects drift before native tests"
   // Old Mac-only event variants need not be emitted by today's client.
   assert.deepEqual(auditTransit({ ...input, swiftEvents: input.swiftEvents.replace("case disconnected", "") }), []);
 });
+
+test("core reachability follows the widget and excludes test-only cycles", () => {
+  const sources = {
+    "Chau7RemoteWidget/Activity.swift": "let state = Live()",
+    "Chau7RemoteAppTests/LegacyTests.swift": "let legacy = Legacy()",
+  };
+  const core = {
+    "Live.swift": "public struct Live { var payload: Payload }",
+    "Payload.swift": "struct Payload {}",
+    "Legacy.swift": "enum Legacy { static let state = Obsolete() }",
+    "Obsolete.swift": "struct Obsolete { var x: Legacy }",
+  };
+  const failures = check("", { sources, core }).filter(item => item.includes("no app or widget"));
+  assert.equal(failures.length, 2);
+  assert.match(failures.join(), /Legacy.swift/);
+  assert.match(failures.join(), /Obsolete.swift/);
+});
