@@ -3,55 +3,11 @@
 //! Preview is read-only; pruning is bounded and never removes unfinished runs.
 use chrono::{DateTime, Utc};
 use rusqlite::{Connection, params_from_iter, types::Value};
-use serde::Serialize;
 
-pub const DEFAULT_DAYS: i64 = 30;
-pub const MAX_DAYS: i64 = 3650;
-pub fn normalize_days(days: i64) -> i64 {
-    days.clamp(0, MAX_DAYS)
-}
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct RetentionPreview {
-    pub cutoff: Option<String>,
-    pub runs: usize,
-    pub turns: usize,
-    pub tool_calls: usize,
-    pub run_evidence: usize,
-    pub usage_evidence: usize,
-    pub latency_samples: usize,
-    pub remote_events: usize,
-}
-impl RetentionPreview {
-    pub fn rows(&self) -> usize {
-        self.runs
-            + self.turns
-            + self.tool_calls
-            + self.run_evidence
-            + self.usage_evidence
-            + self.latency_samples
-            + self.remote_events
-    }
-}
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct PruneReport {
-    pub runs: usize,
-    pub evidence: usize,
-    pub latency_samples: usize,
-    pub remote_events: usize,
-    /// A full rewrite ran only after this pass actually removed rows.
-    pub compacted: bool,
-    /// Deletions stay committed even if subsequent disk reclamation fails.
-    pub compaction_error: Option<String>,
-}
-impl PruneReport {
-    pub fn rows(&self) -> usize {
-        self.runs + self.evidence + self.latency_samples + self.remote_events
-    }
-}
-fn cutoff(days: i64, now: DateTime<Utc>) -> Option<String> {
-    let days = normalize_days(days);
-    (days > 0).then(|| (now.date_naive() - chrono::Duration::days(days)).to_string())
-}
+mod policy;
+use policy::cutoff;
+pub use policy::{DEFAULT_DAYS, MAX_DAYS, PruneReport, RetentionPreview, normalize_days};
+
 fn eligibility(
     column: &str,
     cutoff: &str,
