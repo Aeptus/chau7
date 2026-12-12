@@ -966,6 +966,22 @@ impl Render for TerminalView {
                                 }
                             },
                         );
+                        // A sibling may consume mouse-up before the terminal's
+                        // bubble handler. Finish the owning drag in capture.
+                        let release_view = view.downgrade();
+                        window.on_mouse_event(
+                            move |event: &gpui::MouseUpEvent, phase, window, cx| {
+                                if phase == gpui::DispatchPhase::Capture
+                                    && event.button == gpui::MouseButton::Left
+                                    && let Some(view) = release_view.upgrade()
+                                    && view.read(cx).owns_left_gesture()
+                                {
+                                    view.update(cx, |terminal, cx| {
+                                        terminal.on_mouse_up(event, window, cx)
+                                    });
+                                }
+                            },
+                        );
                         window.handle_input(
                             &focus_handle,
                             ElementInputHandler::new(bounds, view.clone()),

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Terminal selections follow the pointer back to the starting cell and finish where you release, even when frames are delayed or the pointer crosses into a neighboring panel. Dragging no longer triggers shell output processing on every move.
+
 - Build the proxy and remote helpers bundled with Chau7 for macOS using Go 1.27.5.
 
 - Find stops refreshing idle terminals when the selected match is visible. Screen and print frames share highlight positions.

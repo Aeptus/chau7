@@ -2532,7 +2532,13 @@ impl TerminalSession {
         self.grid_stale = true;
     }
 
-    /// Copy the cells a hidden surface skipped. Called before painting or
+    /// Local selection updates change cell colors without producing PTY
+    /// output. The next prepaint or print snapshot materializes the grid.
+    pub(super) fn invalidate_grid(&mut self) {
+        self.grid_stale = true;
+    }
+
+    /// Copy the cells a hidden surface or local selection update skipped. Called before painting or
     /// snapshotting; a no-op while the grid is current.
     pub fn ensure_grid(&mut self) -> bool {
         if !self.grid_stale {

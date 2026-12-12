@@ -56,7 +56,8 @@ impl Render for MouseTestRoot {
                     .id("terminal-mouse-side-panel")
                     .flex_1()
                     .h_full()
-                    .on_mouse_move(cx.listener(|this, _, _, _| this.side_panel_mouse_moves += 1)),
+                    .on_mouse_move(cx.listener(|this, _, _, _| this.side_panel_mouse_moves += 1))
+                    .on_mouse_up(MouseButton::Left, |_, _, cx| cx.stop_propagation()),
             )
         } else {
             root
@@ -840,6 +841,65 @@ fn rendered_selection_survives_wheel_drag_copy_paste_and_click_extensions(
         .unwrap();
     harness.run_until_parked();
     assert!(harness.update(|cx| fixture.session.read(cx).input_revision()) > revision);
+    close_fixture(harness, fixture);
+}
+
+#[gpui::test]
+fn release_without_a_move_selects_and_copies_the_actual_endpoint(harness: &mut TestAppContext) {
+    let fixture = fixture(harness);
+    let row = visible_row(harness, &fixture, "row-158");
+    let start = cell_point(harness, &fixture, row, 8);
+    let end = cell_point(harness, &fixture, row, 12);
+    dispatch_down(harness, &fixture, start, shift(), 1);
+    dispatch_up(harness, &fixture, end, shift(), 1);
+    harness.executor().advance_clock(Duration::from_millis(100));
+    harness.run_until_parked();
+    assert_eq!(
+        harness
+            .read_from_clipboard()
+            .and_then(|item| item.text())
+            .as_deref(),
+        Some("alpha")
+    );
+    assert!(!harness.update(|cx| fixture.terminal.read(cx).selecting));
+    close_fixture(harness, fixture);
+}
+
+#[gpui::test]
+fn drag_reverses_to_anchor_and_repaints_without_output(harness: &mut TestAppContext) {
+    let fixture = fixture(harness);
+    let row = visible_row(harness, &fixture, "row-158");
+    let start = cell_point(harness, &fixture, row, 8);
+    let far = cell_point(harness, &fixture, row, 24);
+    let end = cell_point(harness, &fixture, row, 12);
+    let cell = |cx: &App, col: usize| {
+        let grid = &fixture.session.read(cx).grid;
+        grid.cells[row * grid.cols as usize + col]
+    };
+    let (activity, original) =
+        harness.update(|cx| (fixture.session.read(cx).last_activity, cell(cx, 12)));
+    dispatch_down(harness, &fixture, start, shift(), 1);
+    dispatch_move(harness, &fixture, far, Some(MouseButton::Left), shift());
+    assert_ne!(harness.update(|cx| cell(cx, 12)), original);
+    dispatch_move(harness, &fixture, start, Some(MouseButton::Left), shift());
+    assert_eq!(harness.update(|cx| cell(cx, 12)), original);
+    assert_eq!(
+        harness
+            .update(|cx| fixture.session.read(cx).selection_text())
+            .as_deref(),
+        Some("a")
+    );
+    // The final move before release may be coalesced away.
+    dispatch_up(harness, &fixture, end, shift(), 1);
+    harness.update(|cx| {
+        let session = fixture.session.read(cx);
+        assert_eq!(session.selection_text().as_deref(), Some("alpha"));
+        assert_ne!(cell(cx, 12), original);
+        assert_eq!(
+            session.last_activity, activity,
+            "selection should not simulate shell output"
+        );
+    });
     close_fixture(harness, fixture);
 }
 
