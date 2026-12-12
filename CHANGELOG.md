@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Settings switches now share one visual style and show a pointer when clickable. Disabled switches remain inactive.
+
+- Separated telemetry retention rules from SQLite operations and added a build check for macOS workspace dependencies.
+
 - Relay registrations now survive concurrent updates. Push delivery tracks partial failures, and oversized JSON streams stop at the byte limit. Issue reports only succeed with a valid GitHub issue number.
 - Proxy progress skips busy sockets and bounds stream sampling. Go test summaries retain package failures even when no individual test fails.
 - CI now runs issue worker tests when shared relay code changes and rejects expired or mismatched cached checks.

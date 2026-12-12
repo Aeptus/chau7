@@ -2,6 +2,7 @@
 
 use gpui::{IntoElement, SharedString, div, prelude::*, px};
 
+pub(super) use super::controls::toggle_with;
 use super::update;
 use crate::settings::Settings;
 use crate::theme::Chrome;
@@ -80,17 +81,9 @@ pub(super) fn toggle(
     chrome: Chrome,
     apply: fn(&mut Settings, bool),
 ) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .w(px(38.0))
-        .h(px(22.0))
-        .rounded_full()
-        .p(px(2.0))
-        .flex()
-        .when(on, |d| d.justify_end())
-        .bg(if on { chrome.accent } else { chrome.border })
-        .child(div().size(px(18.0)).rounded_full().bg(gpui::white()))
-        .on_click(move |_, _, cx| update(cx, |s| apply(s, !on)))
+    toggle_with(id, on, chrome, move |cx, next| {
+        update(cx, |s| apply(s, next))
+    })
 }
 
 pub(super) fn stepper(
@@ -99,26 +92,9 @@ pub(super) fn stepper(
     chrome: Chrome,
     apply: fn(&mut Settings, i32),
 ) -> gpui::Div {
-    let button = |suffix: &'static str, label: &'static str, delta: i32| {
-        div()
-            .id(SharedString::from(format!("{id}-{suffix}")))
-            .size(px(24.0))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded_md()
-            .bg(chrome.tab_bg)
-            .hover(|d| d.bg(chrome.tab_hover_bg))
-            .child(label)
-            .on_click(move |_, _, cx| update(cx, |s| apply(s, delta)))
-    };
-    div()
-        .flex()
-        .items_center()
-        .gap_2()
-        .child(button("dec", "−", -1))
-        .child(div().min_w(px(44.0)).text_center().text_sm().child(value))
-        .child(button("inc", "+", 1))
+    super::controls::stepper(id, value, chrome, move |cx, delta| {
+        update(cx, |s| apply(s, delta))
+    })
 }
 
 /// A label with a read-only value (`SettingsInfoRow`).
@@ -171,25 +147,4 @@ pub(super) fn button(
     chrome: Chrome,
 ) -> gpui::Stateful<gpui::Div> {
     chip(id, label, false, chrome).cursor_pointer()
-}
-
-/// A switch whose change is handled by `on_change` (for settings that also
-/// call the OS, such as Launch at Login).
-pub(super) fn toggle_with(
-    id: &'static str,
-    on: bool,
-    chrome: Chrome,
-    on_change: fn(&mut gpui::App, bool),
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(id)
-        .w(px(38.0))
-        .h(px(22.0))
-        .rounded_full()
-        .p(px(2.0))
-        .flex()
-        .when(on, |d| d.justify_end())
-        .bg(if on { chrome.accent } else { chrome.border })
-        .child(div().size(px(18.0)).rounded_full().bg(gpui::white()))
-        .on_click(move |_, _, cx| on_change(cx, !on))
 }
