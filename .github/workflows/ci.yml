@@ -131,8 +131,6 @@ jobs:
           fi
 
       - name: Run staged quality gates
-        env:
-          CHAU7_PRE_COMMIT_REVIEW_ENABLED: "0"
         run: pnpm quality:staged
 
       - name: Verify staged gates did not rewrite the pull request

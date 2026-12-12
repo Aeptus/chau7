@@ -27,8 +27,24 @@ test("clone hooks install, check missing configuration, reject an invalid commit
   const worktree = path.join(f.root, "worktree"); f.git("worktree", "add", "-qb", "other", worktree);
   const result = spawnSync(process.execPath, [path.join(worktree, "scripts/git/install-hooks.mjs"), "--check"], { cwd: worktree, encoding: "utf8" }); assert.equal(result.status, 0, result.stderr);
 });
-test("compatibility post-commit delegates maintenance", (t) => {
-  const f = fixture(t); const bin = path.join(f.root, "bin"); fs.mkdirSync(bin); const log = path.join(f.root, "log");
+test("legacy hooks run exactly the same commands as the active hooks", (t) => {
+  const f = fixture(t);
+  const bin = path.join(f.root, "bin");
+  fs.mkdirSync(bin);
+  const log = path.join(f.root, "log");
   fs.writeFileSync(path.join(bin, "pnpm"), '#!/bin/sh\nprintf "%s\\n" "$*" > "$HOOK_TEST_LOG"\n', { mode: 0o755 });
-  const result = spawnSync("/bin/sh", [path.join(source, "tools/git-hooks/post-commit")], { env: { ...process.env, PATH: `${bin}${path.delimiter}${process.env.PATH}`, HOOK_TEST_LOG: log } }); assert.equal(result.status, 0); assert.match(fs.readFileSync(log, "utf8"), /quality:postcommit/);
+  function invocation(directory, hook) {
+    fs.writeFileSync(log, "");
+    execFileSync(path.join(source, directory, hook), [], {
+      cwd: f.root,
+      env: { ...process.env, PATH: bin + path.delimiter + process.env.PATH, HOOK_TEST_LOG: log },
+    });
+    return fs.readFileSync(log, "utf8").trim();
+  }
+  for (const hook of ["pre-commit", "pre-push", "post-commit"]) {
+    const current = invocation(".husky", hook);
+    assert.ok(current);
+    assert.equal(invocation("tools/git-hooks", hook), current);
+  }
+  assert.equal(invocation(".husky", "pre-push"), "quality:prepush --include=prepush-dirty-worktree,release-tag-trigger");
 });

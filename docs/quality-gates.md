@@ -108,8 +108,6 @@ Staged gates include:
 - JS/TS security and naming guardrails;
 - registered source-policy checks for anti-slop, docs hygiene, and
   forbidden-file protection;
-- an advisory staged code review through Chau7 when the app scripting API is
-  available; disable it with `CHAU7_PRE_COMMIT_REVIEW_ENABLED=0`;
 - staged ShellCheck.
 - quality-runner unit tests when staged files touch `scripts/quality/`,
   `scripts/git/`, or the root quality package.

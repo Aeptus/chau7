@@ -1,7 +1,3 @@
 #!/bin/sh
-# Compatibility shim for clones that still have core.hooksPath=tools/git-hooks.
-# The canonical hook entry layer is .husky/.
-set -e
-
-pnpm quality:prepush
-
+# Compatibility for clones retaining the historical hook path.
+exec "$(dirname "$0")/../../.husky/pre-push" "$@"
