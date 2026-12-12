@@ -27,15 +27,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Creating, importing, moving, or duplicating a snippet no longer overwrites an existing destination. Copies get a new ID when needed.
 
+- The iOS core library drops unused desktop notification rules, key encoders and duplicate frame handling.
+
 - Manual snippet cleanup reports errors and keeps each file at its original path, even when its ID matches another snippet.
 
 - The macOS app no longer bundles the standalone chau7-md command. Native Markdown preview stays available.
 
 - Startup now keeps legacy snippets when reading or migration fails. A retry preserves newer edits to already migrated files.
 
+- The Mac app avoids duplicating recent proxy events and copying terminal row and text buffers during remote updates.
+
 - Opening a second preview no longer lets a delayed line jump from the previous file move the selection. Failed previews show the requested filename without a stale image badge.
 
 - Restore writes now release invalidated history slots while protecting newer terminal captures and pending deletions from late acknowledgements.
+
+- The documentation map links to archived versions of the Swift audit and GPUI proposal.
 
 - Settings switches now share one visual style and show a pointer when clickable. Disabled switches remain inactive.
 

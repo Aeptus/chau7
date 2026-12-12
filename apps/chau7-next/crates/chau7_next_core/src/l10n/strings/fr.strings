@@ -1478,7 +1478,6 @@
 "task.info.api_calls" = "Appels API";
 "task.info.tokens" = "Jetons";
 "task.info.cost" = "Coût";
-"task.info.tokens_saved" = "Tokens économisés";
 
 // Task Assessment
 "task.assess.title" = "Évaluer la tâche";
@@ -1486,7 +1485,6 @@
 "task.assess.reject" = "Rejeter";
 "task.assess.note_placeholder" = "Ajouter des notes (optionnel)";
 "task.assess.success" = "Tâche évaluée avec succès";
-"task.assess.tokens_saved" = "Tokens économisés : %d";
 
 // Task Notifications
 "task.notification.started" = "Tâche démarrée : %@";

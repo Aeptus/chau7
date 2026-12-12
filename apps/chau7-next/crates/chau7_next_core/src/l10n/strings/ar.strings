@@ -1449,7 +1449,6 @@
 "task.assess.reject" = "رفض";
 "task.assess.success" = "تم تقييم المهمة بنجاح";
 "task.assess.title" = "تقييم المهمة";
-"task.assess.tokens_saved" = "الرموز الموفرة: %d";
 "task.candidate.grace_remaining" = "%dث";
 "task.error.assess_failed" = "فشل تقييم المهمة";
 "task.error.no_candidate" = "لا يوجد مرشح معلق";
@@ -1458,7 +1457,6 @@
 "task.info.api_calls" = "استدعاءات API";
 "task.info.cost" = "التكلفة";
 "task.info.name" = "اسم المهمة";
-"task.info.tokens_saved" = "الرموز الموفرة";
 "task.notification.candidate" = "مرشح مهمة جديد: %@";
 "task.start_method.auto_confirmed" = "تأكيد تلقائي";
 "task.start_method.manual" = "بدء يدوي";

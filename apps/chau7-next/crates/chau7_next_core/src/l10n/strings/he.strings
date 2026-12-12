@@ -1449,7 +1449,6 @@
 "task.assess.reject" = "דחה";
 "task.assess.success" = "הערכת המשימה הצליחה";
 "task.assess.title" = "הערך משימה";
-"task.assess.tokens_saved" = "טוקנים שנחסכו: %d";
 "task.candidate.grace_remaining" = "%d שניות";
 "task.error.assess_failed" = "הערכת המשימה נכשלה";
 "task.error.no_candidate" = "אין מועמד ממתין";
@@ -1458,7 +1457,6 @@
 "task.info.api_calls" = "קריאות API";
 "task.info.cost" = "עלות";
 "task.info.name" = "שם המשימה";
-"task.info.tokens_saved" = "טוקנים שנחסכו";
 "task.notification.candidate" = "מועמד חדש למשימה: %@";
 "task.start_method.auto_confirmed" = "אושר אוטומטית";
 "task.start_method.manual" = "הופעל ידנית";

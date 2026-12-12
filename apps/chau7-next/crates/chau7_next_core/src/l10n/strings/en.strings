@@ -1476,7 +1476,6 @@
 "task.info.api_calls" = "API calls";
 "task.info.tokens" = "Tokens";
 "task.info.cost" = "Cost";
-"task.info.tokens_saved" = "Tokens saved";
 
 // Task Assessment
 "task.assess.title" = "Assess task";
@@ -1484,7 +1483,6 @@
 "task.assess.reject" = "Reject";
 "task.assess.note_placeholder" = "Add notes (optional)";
 "task.assess.success" = "Task assessed successfully";
-"task.assess.tokens_saved" = "Tokens saved: %d";
 
 // Task Notifications
 "task.notification.started" = "Task started: %@";

@@ -4,11 +4,11 @@ Pure Swift library with zero UI dependencies, used by the iOS remote app, its wi
 
 ## What belongs here
 
-- Remote protocol: `RemoteFrame`, `FrameParser`, `RemoteWirePayloads`, `RemoteCryptoSession`, `RemoteReplayGuard`, `RelayToken`
+- Remote protocol: `RemoteFrame`, `RemoteWirePayloads`, `RemoteCryptoSession`, `RemoteReplayGuard`, `RelayToken`
 - Remote state: `PendingStateReconciler`, `RemoteActivityState`, `RemoteReconnectBackoff`, `RemoteTabSelectionPolicy`
-- Terminal data: `RemoteTerminalGridSnapshot`, `RemoteOutputBuffering`, `ANSIStripper`, `TerminalColorScheme`, `TerminalKeyPress`
-- Prompts and approvals: `InteractivePromptDetector`, `RemoteInteractivePrompt`, `ApprovalSeverity`
-- Notification model: `CanonicalNotificationModel`, `NotificationContentFormatter`, provider adapters
+- Terminal data: `RemoteTerminalGridSnapshot`, `RemoteOutputBuffering`, `ANSIStripper`, `TerminalColorScheme`
+- Prompts and approvals: `RemoteInteractivePrompt`, `ApprovalSeverity`
+- Notification model: `CanonicalNotificationModel`, `NotificationContentFormatter`
 
 ## What does NOT belong here
 
@@ -16,6 +16,8 @@ Pure Swift library with zero UI dependencies, used by the iOS remote app, its wi
 - Singleton managers (those live in the app targets)
 - View models or UI state
 - Code no iOS target uses
+
+Run the app and widget reachability check with `node apps/chau7-ios/Scripts/audit.mjs` from the repository root. Package tests are consumers of production code and do not establish that the app uses it.
 
 ## Testing
 

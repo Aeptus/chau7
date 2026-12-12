@@ -22,13 +22,52 @@ export function readInputs() {
     resources[target] = bytes;
   }
   const project = fs.readFileSync(path.join(root, "Chau7RemoteApp/Chau7RemoteApp.xcodeproj/project.pbxproj"), "utf8");
-  return { sources, images, resources, project, settings };
+  const core = {};
+  const library = path.join(root, "Chau7Core/Sources/Chau7Core");
+  for (const file of fs.readdirSync(library, { recursive: true })) {
+    if (file.endsWith(".swift")) core[file] = fs.readFileSync(path.join(library, file), "utf8");
+  }
+  return { sources, images, resources, project, settings, core };
+}
+
+// Follow files through top-level Swift declarations starting at the two
+// shipped targets. Keep ambiguous references and skip unrecognized syntax.
+// A pair of files referenced only by one another is still unreachable.
+function unusedCoreFiles(sources, core) {
+  const identifiers = text => text.replace(/\/\/[^\n]*/g, "").match(/[A-Za-z_]\w*/g) ?? [];
+  const declarations = /^(?:(?:public|package|open|internal|fileprivate|final|private|nonisolated|indirect|@MainActor)\s+)*(?:enum|typealias|class|protocol|actor|struct|func|let|var|extension)\s+(\w+)/gm;
+  const references = new Map();
+  const pending = new Set();
+  const queue = [];
+  for (const [file, text] of Object.entries(sources)) {
+    if (/^(Chau7RemoteApp|Chau7RemoteWidget)\//.test(file)) queue.push(text);
+  }
+  for (const [file, text] of Object.entries(core)) {
+    const names = [...text.matchAll(declarations)].map(match => match[1]);
+    if (!names.length || /@objc\b|@_cdecl\b/.test(text)) {
+      queue.push(text);
+      continue;
+    }
+    pending.add(file);
+    for (const name of names) {
+      if (!references.has(name)) references.set(name, []);
+      references.get(name).push(file);
+    }
+  }
+  while (queue.length) {
+    for (const word of identifiers(queue.pop())) {
+      for (const file of references.get(word) ?? []) {
+        if (pending.delete(file)) queue.push(core[file]);
+      }
+    }
+  }
+  return Array.from(pending, file => "Chau7Core/" + file + " has no app or widget consumer");
 }
 
 // Restrict source-only reachability to explicit Swift references. Public
 // package symbols, Objective-C callbacks and stored ABI fields need an index.
-export function audit({ sources, images, resources, project, settings = [] }) {
-  const failures = [];
+export function audit({ sources, images, resources, project, settings = [], core = {} }) {
+  const failures = unusedCoreFiles(sources, core);
   for (const plist of settings) {
     if (/\$\([A-Z0-9_]*(?:PRIVATE_KEY|SECRET|SIGNING_KEY|PASSWORD|ACCESS_TOKEN)\)/.test(plist)) {
       failures.push("private build setting in bundled plist");
