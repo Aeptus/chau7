@@ -15,7 +15,6 @@ pub struct HoverCardSettings {
     pub show_ai_session: bool,
     pub show_repo_stats: bool,
     pub show_processes: bool,
-    pub show_token_optimization: bool,
     pub show_broadcast: bool,
     pub show_conflicts: bool,
     pub show_notification_state: bool,
@@ -35,7 +34,6 @@ impl Default for HoverCardSettings {
             show_ai_session: true,
             show_repo_stats: true,
             show_processes: true,
-            show_token_optimization: false,
             show_broadcast: false,
             show_conflicts: true,
             show_notification_state: true,
@@ -54,7 +52,7 @@ type Field = (
 impl HoverCardSettings {
     /// `[next]` key, settings window label, getter and setter, in the
     /// order of the Swift settings page.
-    pub const FIELDS: [Field; 13] = [
+    pub const FIELDS: [Field; 12] = [
         (
             "hover_card_show_directory",
             "Working Directory",
@@ -108,12 +106,6 @@ impl HoverCardSettings {
             "Notification State",
             |s| s.show_notification_state,
             |s, v| s.show_notification_state = v,
-        ),
-        (
-            "hover_card_show_token_optimization",
-            "Token Optimization",
-            |s| s.show_token_optimization,
-            |s, v| s.show_token_optimization = v,
         ),
         (
             "hover_card_show_shell_integration",

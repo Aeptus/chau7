@@ -7,7 +7,7 @@
 //! starts from the full default template (`defaultExportableSettings`) and
 //! overwrites the shared keys from their typed domains. A versioned Next
 //! extension also preserves all preferences saved by those domains, including
-//! editor, proxy, history, usage and optimizer options absent from Swift JSON.
+//! editor, proxy, history and usage options absent from Swift JSON.
 //! Next uses its own extension when present; Swift ignores that unknown key.
 
 mod current;
@@ -76,8 +76,6 @@ fn default_template(home: &str) -> Map<String, Value> {
             "showTabIcons": true,
             "showTabPath": true,
             "showTabGitIndicator": true,
-            "showTabCTOIndicator": true,
-            "allowTabCTOToggle": true,
             "showTabBroadcastIndicator": true,
             "hoverCardShowDirectory": true,
             "hoverCardShowGitBranch": true,
@@ -87,7 +85,6 @@ fn default_template(home: &str) -> Map<String, Value> {
             "hoverCardShowAISession": true,
             "hoverCardShowRepoStats": true,
             "hoverCardShowProcesses": true,
-            "hoverCardShowTokenOptimization": false,
             "hoverCardShowBroadcast": false,
             "hoverCardShowConflicts": true,
             "hoverCardShowNotificationState": true,
@@ -137,9 +134,6 @@ fn default_template(home: &str) -> Map<String, Value> {
             "mcpProfiles": [],
             "isRemoteEnabled": false,
             "remoteRelayURL": "wss://relay.example.com/connect",
-            "isCTOEnabled": false,
-            "ctoPrefix": "",
-            "ctoTabOverrides": {},
             "exportVersion": 1
         }),
     ];
@@ -254,13 +248,6 @@ pub fn export_json(settings: &Settings, home: &str) -> String {
     );
     set("isRemoteEnabled", json!(settings.remote.enabled));
     set("remoteRelayURL", json!(settings.remote.relay_url));
-
-    // Token optimization: the input prefix switch, its text and the tab
-    // overrides (`isCTOEnabled`, `ctoPrefix`, `ctoTabOverrides`).
-    let cto = &settings.cto;
-    set("isCTOEnabled", json!(cto.prefix_enabled));
-    set("ctoPrefix", json!(cto.prefix));
-    set("ctoTabOverrides", json!(cto.tab_overrides));
 
     current::export(settings, &mut map);
     map.insert(
@@ -478,18 +465,6 @@ pub fn import_json(settings: &mut Settings, text: &str, home: &str) -> Result<()
     if let Some(v) = str_of("remoteRelayURL") {
         settings.remote.relay_url = v.trim().to_string();
     }
-    if let Some(v) = bool_of("isCTOEnabled") {
-        settings.cto.prefix_enabled = v;
-    }
-    if let Some(v) = str_of("ctoPrefix") {
-        settings.cto.prefix = super::token_optimization::clean_prefix(v);
-    }
-    if let Some(Value::Object(overrides)) = map.get("ctoTabOverrides") {
-        settings.cto.tab_overrides = overrides
-            .iter()
-            .filter_map(|(tab, on)| Some((tab.clone(), on.as_bool()?)))
-            .collect();
-    }
     current::import(settings, &map);
     Ok(())
 }
@@ -592,9 +567,6 @@ mod tests {
             "isSemanticSearchEnabled",
             "isSplitPanesEnabled",
             "keybindingPreset",
-            "isCTOEnabled",
-            "ctoPrefix",
-            "ctoTabOverrides",
             "exportVersion",
         ] {
             assert!(map.contains_key(key), "missing {key}");
@@ -719,19 +691,24 @@ mod tests {
     }
 
     #[test]
-    fn token_optimization_settings_round_trip() {
+    fn retired_fields_are_ignored_on_import_and_omitted_from_new_exports() {
         let mut settings = Settings::default();
-        settings.cto.prefix_enabled = true;
-        settings.cto.prefix = "use cto".into();
-        settings.cto.tab_overrides.insert("TAB-1".into(), false);
-        let text = export_json(&settings, HOME);
-        let v: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(v["isCTOEnabled"], true);
-        assert_eq!(v["ctoPrefix"], "use cto");
-        assert_eq!(v["ctoTabOverrides"]["TAB-1"], false);
-        let mut imported = Settings::default();
-        import_json(&mut imported, &text, HOME).unwrap();
-        assert_eq!(imported.cto, settings.cto);
+        let legacy = json!({
+            "showTabCTOIndicator": true, "allowTabCTOToggle": true,
+            "hoverCardShowTokenOptimization": true, "isCTOEnabled": true,
+            "ctoPrefix": "retired", "ctoTabOverrides": {"TAB-1": true}
+        });
+        let mut document = legacy.clone();
+        document["fontFamily"] = json!("Menlo");
+        import_json(&mut settings, &document.to_string(), HOME).unwrap();
+        let exported: Value = serde_json::from_str(&export_json(&settings, HOME)).unwrap();
+        for key in legacy.as_object().unwrap().keys() {
+            assert!(exported.get(key).is_none(), "{key}");
+        }
+        let profile = Settings::from_profile_text(
+            "[next]\ncto_mode = \"allTabs\"\ncto_prefix = \"retired\"\ncto_prefix_enabled = true\n",
+        );
+        assert!(!profile.to_profile_text().contains("cto_"));
     }
 
     #[test]

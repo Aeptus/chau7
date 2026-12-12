@@ -194,7 +194,6 @@ fn items(section: SettingsSection, ctx: &SectionContext) -> Vec<Card> {
         s.tabs.show_icons,
         s.tabs.show_path,
         s.tabs.show_git_indicator,
-        s.tabs.allow_cto_toggle,
         s.tabs.show_broadcast_indicator,
         s.tabs.last_command_badge,
     ]
@@ -202,24 +201,8 @@ fn items(section: SettingsSection, ctx: &SectionContext) -> Vec<Card> {
     .filter(|v| *v)
     .count();
     let h = &s.hover_card;
-    let hover_count = [
-        h.show_directory,
-        h.show_git_branch,
-        h.show_last_command,
-        h.show_dev_server,
-        h.show_ai_session,
-        h.show_repo_stats,
-        h.show_conflicts,
-        h.show_notification_state,
-        h.show_processes,
-        h.show_token_optimization,
-        h.show_shell_integration,
-        h.show_broadcast,
-        h.show_footer,
-    ]
-    .into_iter()
-    .filter(|v| *v)
-    .count();
+    let hover_fields = crate::settings::HoverCardSettings::FIELDS;
+    let hover_count = hover_fields.iter().filter(|(_, _, get, _)| get(h)).count();
     let injection = ctx.view.injection.summary_counts();
     let mut cards = match section {
         SettingsSection::StartHere => vec![
@@ -454,7 +437,7 @@ fn items(section: SettingsSection, ctx: &SectionContext) -> Vec<Card> {
                 "visible",
                 "settings.hoverCard.sections",
                 "Visible Sections",
-                format!("{}/13", count(hover_count)),
+                format!("{}/{}", count(hover_count), count(hover_fields.len())),
             ),
             Card::flag(
                 "aiSession",
@@ -745,32 +728,6 @@ fn items(section: SettingsSection, ctx: &SectionContext) -> Vec<Card> {
                 "settings.ai.numberFormat",
                 "Number Format",
                 crate::l10n::tr(s.general.regional_number_format.display_name()),
-            ),
-        ],
-        SettingsSection::TokenOptimization => vec![
-            Card::value(
-                "mode",
-                "cto.settings.mode.label",
-                "Mode",
-                crate::l10n::tr(mode_label(s.cto.mode)),
-            ),
-            Card::flag(
-                "prefix",
-                "settings.ai.cto.enabled",
-                "Enable Input Prefix",
-                s.cto.prefix_enabled,
-            ),
-            Card::quantity(
-                "overrides",
-                "cto.settings.perTab",
-                "Per-Tab Control",
-                count(s.cto.tab_overrides.len()),
-            ),
-            Card::flag(
-                "indicator",
-                "settings.tabs.allowCTOToggle",
-                "Allow Context Optimization Toggle in Hover Card",
-                s.tabs.allow_cto_toggle,
             ),
         ],
         SettingsSection::McpControl => vec![
@@ -1101,9 +1058,6 @@ fn items(section: SettingsSection, ctx: &SectionContext) -> Vec<Card> {
             (SettingsSection::AiDetection, "numberFormat") => {
                 card.detail = Some(s.general.regional_number_format.example().to_owned())
             }
-            (SettingsSection::TokenOptimization, "prefix") if s.cto.prefix_enabled => {
-                card.detail = Some(s.cto.prefix.clone())
-            }
             (SettingsSection::RemoteControl, "agent") => {
                 card.detail = ctx
                     .remote
@@ -1164,16 +1118,6 @@ fn items(section: SettingsSection, ctx: &SectionContext) -> Vec<Card> {
         }
     }
     cards
-}
-
-fn mode_label(mode: chau7_next_core::token_optimization::TokenOptimizationMode) -> &'static str {
-    use chau7_next_core::token_optimization::TokenOptimizationMode::*;
-    match mode {
-        Off => "Off",
-        AllTabs => "All Commands",
-        AiOnly => "AI Commands Only",
-        Manual => "Manual (Per-Tab)",
-    }
 }
 
 pub(super) fn section(ctx: &SectionContext) -> gpui::Div {

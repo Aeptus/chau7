@@ -30,7 +30,6 @@ mod remote;
 pub mod sync;
 mod tabs;
 mod terminal;
-pub mod token_optimization;
 
 use std::fmt::Display;
 
@@ -59,7 +58,6 @@ pub use proxy::ProxySettings;
 pub use remote::{RemoteSettings, is_placeholder_relay_url};
 pub use tabs::{LastTabClose, RepoGroupingMode, TabsSettings};
 pub use terminal::{BellSound, TerminalSettings};
-pub use token_optimization::TokenOptimizationSettings;
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Settings {
@@ -81,7 +79,6 @@ pub struct Settings {
     pub remote: RemoteSettings,
     pub editor: EditorSettings,
     pub proxy: ProxySettings,
-    pub cto: TokenOptimizationSettings,
 }
 
 impl Global for Settings {}
@@ -131,7 +128,7 @@ impl ConfigSink<'_> {
 }
 
 impl Settings {
-    fn domains_mut(&mut self) -> [&mut dyn SettingsDomain; 17] {
+    fn domains_mut(&mut self) -> [&mut dyn SettingsDomain; 16] {
         [
             &mut self.general,
             &mut self.appearance,
@@ -149,11 +146,10 @@ impl Settings {
             &mut self.remote,
             &mut self.editor,
             &mut self.proxy,
-            &mut self.cto,
         ]
     }
 
-    fn domains(&self) -> [&dyn SettingsDomain; 17] {
+    fn domains(&self) -> [&dyn SettingsDomain; 16] {
         [
             &self.general,
             &self.appearance,
@@ -171,7 +167,6 @@ impl Settings {
             &self.remote,
             &self.editor,
             &self.proxy,
-            &self.cto,
         ]
     }
 

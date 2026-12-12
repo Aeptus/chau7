@@ -132,7 +132,7 @@ test("preflight resolves stable tags, dry runs and gated RCs", () => {
   assert.notEqual(runResolve({ ...rcEnv, RELEASE_VERSION: "next" }).status, 0);
 });
 
-test("Rust production manifest refresh hashes the seven final executables", (t) => {
+test("Rust production manifest refresh hashes the final executables", (t) => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "chau7-rust-manifest-test-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const app = path.join(root, "Chau7.app");
@@ -142,7 +142,6 @@ test("Rust production manifest refresh hashes the seven final executables", (t) 
     Chau7: "Contents/MacOS/Chau7",
     "chau7-next-mcp-bridge": "Contents/MacOS/chau7-next-mcp-bridge",
     "chau7-next-cli": "Contents/MacOS/chau7-next-cli",
-    "chau7-optim": "Contents/MacOS/chau7-optim",
     "chau7-md": "Contents/MacOS/chau7-md",
     "chau7-remote": "Contents/MacOS/chau7-remote",
     "chau7-proxy": "Contents/MacOS/chau7-proxy",

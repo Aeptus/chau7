@@ -1,17 +1,11 @@
 //! Pure logic of the Debug Console (`Debug/DebugConsoleView.swift`): number
-//! and duration formats, the token optimizer figures (rates, per-tab table,
-//! periods), event colors, tab labels, analytics data shapes and the PTY log
-//! size rows of the Health tab.
+//! and duration formats, event colors, tab labels and analytics.
 //!
 //! The window and its tabs are in `chau7_next/src/debug/`. Modules that own a
-//! data source (token optimizer, telemetry, proxy analytics) fill the shapes
+//! data source (telemetry, proxy analytics) fill the shapes
 //! defined here through the registration API of that module.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
-
-use crate::token_optimization::{
-    CTOGainStats, CTORuntimeSnapshot, ProviderConsumptionStats, TabTokenConsumption,
-};
+use crate::telemetry::consumption::{ProviderConsumptionStats, TabTokenConsumption};
 
 /// Meaning of a color; the UI maps it to the theme.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -104,38 +98,6 @@ pub fn log_size_warns(size: u64) -> bool {
     size > 10 * 1024 * 1024
 }
 
-/// `1h 02m 03s`, `2m 05s`, `7s` (`ctoFormatDuration(Int)`).
-pub fn format_uptime(seconds: i64) -> String {
-    if seconds < 0 {
-        return "0s".to_string();
-    }
-    let (h, m, s) = (seconds / 3600, seconds % 3600 / 60, seconds % 60);
-    if h > 0 {
-        format!("{h}h {m:02}m {s:02}s")
-    } else if m > 0 {
-        format!("{m}m {s:02}s")
-    } else {
-        format!("{s}s")
-    }
-}
-
-/// `n/a` or `120ms` (`ctoFormatDelay`).
-pub fn format_delay(ms: Option<i64>) -> String {
-    ms.map_or_else(|| "n/a".to_string(), |v| format!("{v}ms"))
-}
-
-/// `HH:mm:ss.SSS` of a time of day in milliseconds since midnight.
-pub fn format_clock(millis_of_day: u32) -> String {
-    let ms = millis_of_day % 1000;
-    let total = millis_of_day / 1000;
-    format!(
-        "{:02}:{:02}:{:02}.{ms:03}",
-        total / 3600 % 24,
-        total % 3600 / 60,
-        total % 60
-    )
-}
-
 /// `3m ago` style, abbreviated (`RelativeDateTimeFormatter`, abbreviated).
 pub fn relative_time(seconds_ago: i64) -> String {
     let s = seconds_ago.max(0);
@@ -150,245 +112,6 @@ pub fn relative_time(seconds_ago: i64) -> String {
     } else {
         format!("{} mo. ago", s / (86_400 * 30))
     }
-}
-
-// ----- token optimizer ---------------------------------------------------------
-
-/// Period filter of the Token Optimizer tab (`CTOTimePeriod`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CtoPeriod {
-    #[default]
-    Session,
-    Today,
-    Week,
-    All,
-}
-
-impl CtoPeriod {
-    pub const ALL: [CtoPeriod; 4] = [Self::Session, Self::Today, Self::Week, Self::All];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Session => "Session",
-            Self::Today => "Today",
-            Self::Week => "7 Days",
-            Self::All => "All Time",
-        }
-    }
-
-    /// Note under the picker (`ctoPeriodNote`).
-    pub fn note(self) -> &'static str {
-        match self {
-            Self::Session => {
-                "Command counts use the selected period. Token savings come from daily optimizer totals, so Session shows today's savings."
-            }
-            _ => "Command counts and token savings use the selected period.",
-        }
-    }
-
-    /// `Token Rate (Day)` for the session period (`ctoSavingsMetricTitle`).
-    pub fn savings_title(self, base: &str) -> String {
-        if self == Self::Session {
-            format!("{base} (Day)")
-        } else {
-            base.to_string()
-        }
-    }
-
-    /// Earliest timestamp (seconds since the Unix epoch) included, `None`
-    /// for all time. `session_start` is the monitor's first-seen time,
-    /// `start_of_today` and `now` are Unix seconds.
-    pub fn cutoff(self, session_start: f64, start_of_today: f64, now: f64) -> Option<f64> {
-        match self {
-            Self::Session => Some(session_start),
-            Self::Today => Some(start_of_today),
-            Self::Week => Some(now - 7.0 * 86_400.0),
-            Self::All => None,
-        }
-    }
-}
-
-/// One line of the optimizer's command log (`CTOManager.CommandLogEntry`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct CtoLogEntry {
-    /// Unix seconds.
-    pub timestamp: f64,
-    pub session_id: String,
-    pub command: String,
-    pub exit_code: i64,
-    /// `optimized`, `fallthrough`, `skipped` or `error`.
-    pub outcome: String,
-}
-
-impl CtoLogEntry {
-    /// A deliberate bypass, not a failure.
-    pub fn is_intentional_skip(&self) -> bool {
-        self.outcome == "skipped"
-    }
-}
-
-/// Color of an outcome (`ctoOutcomeColor`).
-pub fn outcome_tone(outcome: &str) -> Tone {
-    match outcome {
-        "optimized" => Tone::Good,
-        "fallthrough" => Tone::Warn,
-        "skipped" => Tone::Muted,
-        _ => Tone::Bad,
-    }
-}
-
-/// Entries of the period.
-pub fn filter_log(log: &[CtoLogEntry], cutoff: Option<f64>) -> Vec<CtoLogEntry> {
-    log.iter()
-        .filter(|e| cutoff.is_none_or(|c| e.timestamp >= c))
-        .cloned()
-        .collect()
-}
-
-/// Optimized share of the commands, skipped ones excluded (`ctoFilteredRate`).
-pub fn command_rate(log: &[CtoLogEntry]) -> Option<f64> {
-    let meaningful: Vec<&CtoLogEntry> = log.iter().filter(|e| e.outcome != "skipped").collect();
-    if meaningful.is_empty() {
-        return None;
-    }
-    let optimized = meaningful
-        .iter()
-        .filter(|e| e.outcome == "optimized")
-        .count();
-    Some(optimized as f64 / meaningful.len() as f64 * 100.0)
-}
-
-/// Green from 80 %, orange from 50 %, else red; grey when unknown.
-pub fn rate_tone(rate: Option<f64>) -> Tone {
-    match rate {
-        None => Tone::Muted,
-        Some(r) if r >= 80.0 => Tone::Good,
-        Some(r) if r >= 50.0 => Tone::Warn,
-        Some(_) => Tone::Bad,
-    }
-}
-
-/// Token savings: green from 40 %, orange from 20 %, else red.
-pub fn token_rate_tone(stats: Option<&CTOGainStats>) -> Tone {
-    match stats {
-        None => Tone::Muted,
-        Some(s) if s.savings_pct >= 40.0 => Tone::Good,
-        Some(s) if s.savings_pct >= 20.0 => Tone::Warn,
-        Some(_) => Tone::Bad,
-    }
-}
-
-/// `85%` or `--`.
-pub fn format_percent(rate: Option<f64>) -> String {
-    rate.map_or_else(|| "--".to_string(), |r| format!("{r:.0}%"))
-}
-
-/// Count of entries with an outcome.
-pub fn count_outcome(log: &[CtoLogEntry], outcome: &str) -> usize {
-    log.iter().filter(|e| e.outcome == outcome).count()
-}
-
-/// Commands of one tab (`CTOTabStat`).
-#[derive(Debug, Clone, PartialEq)]
-pub struct CtoTabStat {
-    pub session_id: String,
-    pub total: usize,
-    pub optimized: usize,
-    pub fallthrough: usize,
-    pub skipped: usize,
-}
-
-impl CtoTabStat {
-    /// Rate excluding skipped commands.
-    pub fn rate(&self) -> f64 {
-        let meaningful = self.total - self.skipped;
-        if meaningful > 0 {
-            self.optimized as f64 / meaningful as f64 * 100.0
-        } else {
-            0.0
-        }
-    }
-}
-
-/// Per-tab counts, most commands first (`ctoPerTabStats`).
-pub fn per_tab_stats(log: &[CtoLogEntry]) -> Vec<CtoTabStat> {
-    let mut grouped: BTreeMap<&str, CtoTabStat> = BTreeMap::new();
-    for entry in log {
-        let stat = grouped
-            .entry(&entry.session_id)
-            .or_insert_with(|| CtoTabStat {
-                session_id: entry.session_id.clone(),
-                total: 0,
-                optimized: 0,
-                fallthrough: 0,
-                skipped: 0,
-            });
-        stat.total += 1;
-        match entry.outcome.as_str() {
-            "optimized" => stat.optimized += 1,
-            "fallthrough" => stat.fallthrough += 1,
-            "skipped" => stat.skipped += 1,
-            _ => {}
-        }
-    }
-    let mut stats: Vec<CtoTabStat> = grouped.into_values().collect();
-    stats.sort_by_key(|s| std::cmp::Reverse(s.total));
-    stats
-}
-
-/// Session ids of the table, biggest AI token users first, then by command
-/// count (the sort of the per-tab table).
-pub fn per_tab_rows(tab_stats: &[CtoTabStat], ai: &[TabTokenConsumption]) -> Vec<String> {
-    let mut ids: BTreeSet<String> = tab_stats.iter().map(|s| s.session_id.clone()).collect();
-    ids.extend(ai.iter().map(|a| a.tab_id.clone()));
-    let tokens = |id: &str| {
-        ai.iter()
-            .find(|a| a.tab_id == id)
-            .map_or(0, |a| a.total_input_tokens + a.total_output_tokens)
-    };
-    let commands = |id: &str| {
-        tab_stats
-            .iter()
-            .find(|s| s.session_id == id)
-            .map_or(0, |s| s.total)
-    };
-    let mut ids: Vec<String> = ids.into_iter().collect();
-    ids.sort_by(|a, b| {
-        tokens(b)
-            .cmp(&tokens(a))
-            .then_with(|| commands(b).cmp(&commands(a)))
-    });
-    ids
-}
-
-/// Shown text of a runtime health issue (`tokenOptimizerHealthIssueLabel`).
-pub fn health_issue_label(
-    issue: crate::token_optimization::CTORuntimeAssessmentIssue,
-) -> &'static str {
-    use crate::token_optimization::CTORuntimeAssessmentIssue as I;
-    match issue {
-        I::LowChangeRate => "Decision change rate is low",
-        I::HighDeferredSkips => "Too many deferred skips",
-        I::LowDeferredFlushRate => "Deferred flushes are not resolving",
-        I::StaleDecisions => "No recent decisions",
-        I::ModeOffWithTrackedSessions => "Mode is off while sessions are tracked",
-        I::LowDecisionThroughput => "No decisions despite tracked sessions",
-    }
-}
-
-/// Everything the Token Optimizer tab shows, for one period. The module that
-/// owns the optimizer fills it (`debug::set_token_optimizer_source`).
-#[derive(Debug, Clone, Default)]
-pub struct TokenOptimizerData {
-    pub runtime: CTORuntimeSnapshot,
-    /// Command log of the period, oldest first.
-    pub log: Vec<CtoLogEntry>,
-    /// Savings of the period.
-    pub gain: Option<CTOGainStats>,
-    /// Saved tokens per session.
-    pub session_gain: HashMap<String, CTOGainStats>,
-    pub tab_consumption: Vec<TabTokenConsumption>,
-    pub provider_consumption: Vec<ProviderConsumptionStats>,
 }
 
 // ----- events ---------------------------------------------------------------------
@@ -637,16 +360,6 @@ mod changed_files_tests {
 mod tests {
     use super::*;
 
-    fn entry(session: &str, outcome: &str, ts: f64) -> CtoLogEntry {
-        CtoLogEntry {
-            timestamp: ts,
-            session_id: session.into(),
-            command: "ls".into(),
-            exit_code: 0,
-            outcome: outcome.into(),
-        }
-    }
-
     #[test]
     fn number_formats() {
         assert_eq!(format_token_count(999), "999");
@@ -673,105 +386,14 @@ mod tests {
     }
 
     #[test]
-    fn durations_and_clock() {
-        assert_eq!(format_uptime(7), "7s");
-        assert_eq!(format_uptime(125), "2m 05s");
-        assert_eq!(format_uptime(3723), "1h 02m 03s");
-        assert_eq!(format_uptime(-4), "0s");
-        assert_eq!(format_delay(None), "n/a");
-        assert_eq!(format_delay(Some(40)), "40ms");
-        assert_eq!(format_clock(45_296_123), "12:34:56.123");
+    fn relative_times() {
         assert_eq!(relative_time(30), "now");
         assert_eq!(relative_time(180), "3 min. ago");
         assert_eq!(relative_time(7200), "2 hr. ago");
     }
 
     #[test]
-    fn periods() {
-        assert_eq!(
-            CtoPeriod::ALL.map(CtoPeriod::label),
-            ["Session", "Today", "7 Days", "All Time"]
-        );
-        assert_eq!(
-            CtoPeriod::Session.savings_title("Token Rate"),
-            "Token Rate (Day)"
-        );
-        assert_eq!(CtoPeriod::All.savings_title("Token Rate"), "Token Rate");
-        assert!(
-            CtoPeriod::Session
-                .note()
-                .contains("Session shows today's savings")
-        );
-        assert_eq!(CtoPeriod::All.cutoff(5.0, 10.0, 100.0), None);
-        assert_eq!(CtoPeriod::Today.cutoff(5.0, 10.0, 100.0), Some(10.0));
-        assert_eq!(CtoPeriod::Session.cutoff(5.0, 10.0, 100.0), Some(5.0));
-        assert_eq!(CtoPeriod::Week.cutoff(5.0, 10.0, 700_000.0), Some(95_200.0));
-    }
-
-    #[test]
-    fn rates_skip_intentional_bypasses() {
-        let log = vec![
-            entry("a", "optimized", 1.0),
-            entry("a", "fallthrough", 2.0),
-            entry("a", "skipped", 3.0),
-            entry("b", "optimized", 4.0),
-            entry("b", "optimized", 5.0),
-        ];
-        // 3 optimized of 4 meaningful.
-        assert_eq!(command_rate(&log), Some(75.0));
-        assert_eq!(command_rate(&[]), None);
-        assert_eq!(command_rate(&[entry("a", "skipped", 1.0)]), None);
-        assert_eq!(rate_tone(Some(75.0)), Tone::Warn);
-        assert_eq!(rate_tone(Some(80.0)), Tone::Good);
-        assert_eq!(rate_tone(Some(10.0)), Tone::Bad);
-        assert_eq!(rate_tone(None), Tone::Muted);
-        assert_eq!(format_percent(Some(74.6)), "75%");
-        assert_eq!(format_percent(None), "--");
-        assert_eq!(count_outcome(&log, "optimized"), 3);
-        assert_eq!(filter_log(&log, Some(3.0)).len(), 3);
-        assert_eq!(filter_log(&log, None).len(), 5);
-    }
-
-    #[test]
-    fn token_rate_colors() {
-        let stats = |pct: f64| CTOGainStats {
-            commands: 1,
-            input_tokens: 1,
-            output_tokens: 1,
-            saved_tokens: 1,
-            savings_pct: pct,
-            total_time_ms: 1,
-            avg_time_ms: 1,
-        };
-        assert_eq!(token_rate_tone(Some(&stats(45.0))), Tone::Good);
-        assert_eq!(token_rate_tone(Some(&stats(25.0))), Tone::Warn);
-        assert_eq!(token_rate_tone(Some(&stats(5.0))), Tone::Bad);
-        assert_eq!(token_rate_tone(None), Tone::Muted);
-    }
-
-    #[test]
-    fn per_tab_table_order() {
-        let log = vec![
-            entry("a", "optimized", 1.0),
-            entry("b", "optimized", 1.0),
-            entry("b", "skipped", 1.0),
-            entry("c", "fallthrough", 1.0),
-        ];
-        let stats = per_tab_stats(&log);
-        assert_eq!(stats[0].session_id, "b");
-        assert_eq!(stats[0].rate(), 100.0);
-        assert_eq!(stats[0].skipped, 1);
-        // Tab "c" has AI tokens: it goes first.
-        let ai = vec![TabTokenConsumption::new("c", 1, 100, 50, 0.1)];
-        assert_eq!(per_tab_rows(&stats, &ai), vec!["c", "b", "a"]);
-        assert_eq!(per_tab_rows(&stats, &[]), vec!["b", "a", "c"]);
-    }
-
-    #[test]
-    fn outcome_and_event_colors() {
-        assert_eq!(outcome_tone("optimized"), Tone::Good);
-        assert_eq!(outcome_tone("error"), Tone::Bad);
-        assert_eq!(outcome_tone("skipped"), Tone::Muted);
+    fn event_colors() {
         assert_eq!(event_tone("failed"), Tone::Bad);
         assert_eq!(event_tone("finished"), Tone::Accent);
         assert_eq!(event_tone("waiting_input"), Tone::Warn);

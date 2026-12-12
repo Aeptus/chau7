@@ -7,7 +7,7 @@ This page summarizes the Chau7 monorepo, the technologies used to build it, and 
 ```text
 apps/chau7-next         macOS app (Rust/GPUI)
 apps/chau7-ios          iOS companion app
-crates                  shared Rust crates (terminal, token optimizer, markdown)
+crates                  shared Rust crates (terminal, markdown)
 services/chau7-proxy    Go analytics proxy
 services/chau7-relay    Cloudflare relay
 services/chau7-remote   Go remote agent
@@ -43,13 +43,13 @@ The former SwiftUI/AppKit macOS app has been removed from the repository; it rem
 |------|---------|
 | `chau7_terminal` | Terminal emulation, used by the macOS and iOS apps |
 | `chau7_md` | Markdown-to-terminal rendering helper |
-| `chau7_optim` | Built-in command token optimizer |
 
 ## Bundled Helper Binaries
 
 The macOS app bundle includes these helper binaries next to the app executable:
 
-- `chau7-optim`
+- `chau7-next-mcp-bridge`
+- `chau7-next-cli`
 - `chau7-md`
 - `chau7-proxy`
 - `chau7-remote`
@@ -60,26 +60,6 @@ The macOS app bundle includes these helper binaries next to the app executable:
 |-----------|---------------|----------|---------|
 | `gpui-pre` (GPUI) | `https://github.com/zed-industries/zed` | UI framework; three locally modified packages ship their notices in the app bundle | Apache-2.0 |
 | `alacritty_terminal` | `https://github.com/alacritty/alacritty` | Terminal emulation core | Apache-2.0 |
-
-## RTK-Derived Code
-
-Chau7 contains a modified fork of RTK inside:
-
-- `crates/chau7_optim`
-
-Recorded provenance:
-
-- Upstream repo: `https://github.com/rtk-ai/rtk`
-- Local fork record: `crates/chau7_optim/UPSTREAM-SYNC.md`
-- Preserved MIT text: `crates/chau7_optim/LICENSE-RTK`
-- Conservative Apache notice copy: `crates/chau7_optim/LICENSE-RTK-APACHE`
-- Repo-wide notice index: `THIRD_PARTY_NOTICES.md`
-
-Licensing note:
-
-- The imported fork preserves the MIT notice text that accompanied the forked subtree.
-- RTK upstream currently publishes inconsistent license metadata.
-- Chau7 therefore keeps both local notice files until upstream license history is clarified.
 
 ## System Frameworks
 
@@ -98,6 +78,3 @@ On macOS, GPUI uses Apple system frameworks including Metal, Core Text, Core Gra
 For source-level notices kept in this repository, start with:
 
 - `THIRD_PARTY_NOTICES.md`
-- `crates/chau7_optim/LICENSE-RTK`
-- `crates/chau7_optim/LICENSE-RTK-APACHE`
-- `crates/chau7_optim/UPSTREAM-SYNC.md`

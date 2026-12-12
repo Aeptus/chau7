@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 use chau7_next_core::bug_report::ClaudeSessionState;
-use chau7_next_core::debug_console::{AnalyticsData, CtoPeriod, TokenOptimizerData, Tone};
+use chau7_next_core::debug_console::{AnalyticsData, Tone};
 use chrono::{DateTime, Utc};
 use gpui::{AnyElement, App, Global, SharedString, Window};
 
@@ -92,22 +92,10 @@ impl HealthRow {
     }
 }
 
-type TokenOptimizerFn = Rc<dyn Fn(CtoPeriod, &App) -> TokenOptimizerData>;
 type AnalyticsFn = Rc<dyn Fn(&App) -> (Option<AnalyticsData>, Option<String>)>;
 type ClaudeSessionsFn = Rc<dyn Fn(&App) -> Vec<ClaudeSessionState>>;
 type HealthFn = Rc<dyn Fn(&App) -> Vec<HealthRow>>;
 type ActionFn = Rc<dyn Fn(&mut App)>;
-
-/// Token Optimizer data and the actions of its buttons.
-#[derive(Clone)]
-pub struct TokenOptimizerSource {
-    /// Data of the chosen period.
-    pub data: TokenOptimizerFn,
-    /// "Refresh" in Advanced Telemetry (recalculate the runtime state).
-    pub refresh: Option<ActionFn>,
-    /// "Reset Monitor".
-    pub reset: Option<ActionFn>,
-}
 
 /// Analytics data and the actions of its buttons.
 #[derive(Clone)]
@@ -122,7 +110,6 @@ pub struct AnalyticsSource {
 pub struct Registry {
     pub(super) panels: Vec<Panel>,
     pub(super) events: VecDeque<DebugEvent>,
-    pub(super) token_optimizer: Option<TokenOptimizerSource>,
     pub(super) analytics: Option<AnalyticsSource>,
     pub(super) claude_sessions: Option<ClaudeSessionsFn>,
     pub(super) health: Vec<(&'static str, SharedString, HealthFn)>,
@@ -164,11 +151,6 @@ pub fn record_event(cx: &mut App, event: DebugEvent) {
 pub fn clear_events(cx: &mut App) {
     registry(cx).events.clear();
     cx.refresh_windows();
-}
-
-/// Where the Token Optimizer tab gets its data.
-pub fn set_token_optimizer_source(cx: &mut App, source: TokenOptimizerSource) {
-    registry(cx).token_optimizer = Some(source);
 }
 
 /// Where the Analytics tab gets its data.
@@ -229,10 +211,6 @@ pub(super) fn event_counts(cx: &App) -> (usize, usize) {
             r.events.iter().filter(|e| e.hook.is_some()).count(),
         )
     })
-}
-
-pub(super) fn token_optimizer(cx: &App) -> Option<TokenOptimizerSource> {
-    Registry::get(cx).and_then(|r| r.token_optimizer.clone())
 }
 
 pub(super) fn analytics(cx: &App) -> Option<AnalyticsSource> {

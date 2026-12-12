@@ -1,19 +1,9 @@
-"""Check native dependency directions and the optimizer before Cargo resolves or builds any packages."""
+"""Check native dependencies and UI boundaries before Cargo resolves or builds any packages."""
 
 import re
 import sys
 import tomllib
 from pathlib import Path
-
-
-def violations(manifest):
-    for section in (manifest, *manifest.get("target", {}).values()):
-        for alias, spec in section.get("dependencies", {}).items():
-            package = spec.get("package", alias) if isinstance(spec, dict) else alias
-            if package == "lazy_static":
-                yield "replace lazy_static with std::sync::LazyLock"
-            if package == "tempfile":
-                yield "keep tempfile in dev-dependencies"
 
 
 def check_layers(root):
@@ -58,16 +48,43 @@ def check_controls(root):
             sys.exit(f"{path}: reuse the shared switch track")
 
 
+def check_retired_optimizer(root):
+    shared = root.parents[1] / "crates"
+    ui = root / "crates/chau7_next/src"
+    core = root / "crates/chau7_next_core/src"
+    for path in (shared / "chau7_optim", ui / "cto/mod.rs", core / "token_optimization.rs"):
+        if path.exists():
+            sys.exit(f"{path}: retired command optimizer")
+    # Keep migration fixtures and inherited PATH cleanup outside this boundary.
+    forbidden = re.compile(
+        r"chau7[-_]optim\b|CHAU7_CTO_|tab_set_cto|TokenOptimization|token_optimization"
+        r"|token_opt_override|cto_(?:prefix|mode|active|override)|set_input_prefix"
+        r'|"(?:cto\.|debug\.optimizer)|\.cto[A-Z.]|CTOIndicator|CTOToggle'
+    )
+    for path in (
+        shared / "Cargo.toml",
+        root / "scripts/bundle-macos.sh",
+        root / "scripts/update-macos-production.command",
+        ui / "main.rs",
+        ui / "mcp/tools/tabs.rs",
+        ui / "workspace/hover_card.rs",
+        ui / "terminal/session.rs",
+        ui / "settings/mod.rs",
+        ui / "debug/console.rs",
+        core / "settings_search.rs",
+        core / "shell_session.rs",
+        core / "shell_integration.rs",
+        *(ui / "settings_window").glob("*.rs"),
+        *(core / "l10n/strings").glob("*.strings"),
+    ):
+        text = path.read_text()
+        if match := forbidden.search(text):
+            line = text.count("\n", 0, match.start()) + 1
+            sys.exit(f"{path}:{line}: retired command optimizer ({match.group()})")
+
+
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
     check_layers(root)
     check_controls(root)
-    path = Path(__file__).resolve().parents[3] / "crates/chau7_optim/Cargo.toml"
-    with path.open("rb") as source:
-        manifest = tomllib.load(source)
-    errors = list(violations(manifest))
-    main = path.parent / "src/main.rs"
-    if "#![deny(unused_crate_dependencies)]" not in main.read_text().splitlines():
-        sys.exit(f"{main}: deny unused_crate_dependencies")
-    if errors:
-        sys.exit("\n".join(f"{path}: {error}" for error in errors))
+    check_retired_optimizer(root)

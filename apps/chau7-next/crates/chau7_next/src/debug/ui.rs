@@ -192,37 +192,6 @@ pub fn checkbox(
         .child(label.into())
 }
 
-/// A big number with a caption (the Token Optimizer hero metrics).
-pub fn metric(
-    label: impl Into<SharedString>,
-    value: impl Into<SharedString>,
-    tone: Tone,
-    chrome: Chrome,
-) -> gpui::Div {
-    div()
-        .flex_1()
-        .min_w(px(90.0))
-        .flex()
-        .flex_col()
-        .gap_0p5()
-        .p_2()
-        .rounded_md()
-        .bg(chrome.tab_bg.opacity(0.5))
-        .child(
-            div()
-                .text_lg()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .text_color(tone_color(tone, chrome))
-                .child(value.into()),
-        )
-        .child(
-            div()
-                .text_xs()
-                .text_color(chrome.text_muted)
-                .child(label.into()),
-        )
-}
-
 /// A monospace line, for logs and event rows.
 pub fn mono_line(text: impl Into<SharedString>, color: Hsla) -> gpui::Div {
     div()

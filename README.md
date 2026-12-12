@@ -13,7 +13,7 @@ Your coding agents are running. All of them. Across models, across windows, some
 - **Know what it costs.** Per-run token counts, cost tracking, tool call distribution. Across providers, across models. All in one place.
 - **Steer from the outside.** MCP tools over an owner-only local Unix socket. Read terminal output, send input, approve tool use, launch agents, stop them. Control from another terminal, a script, or your phone.
 - **Trust it.** Everything stays on your machine. No analytics, no heartbeats, no "anonymous" usage data. API keys forwarded by the local proxy, never stored. [Full privacy details](PRIVACY.md).
-- **The terminal underneath.** Rust from the terminal emulator to the GPUI interface, with GPU rendering through Metal. Context Token Optimization cuts ~40% off agent token usage. Tabs auto-group by git repo. Not Electron. Not a wrapper.
+- **The terminal underneath.** Rust from the terminal emulator to the GPUI interface, with GPU rendering through Metal. Tabs auto-group by git repo. Not Electron. Not a wrapper.
 
 ## FAQ
 
@@ -34,7 +34,6 @@ apps/
     Chau7Core/              #   Shared Swift package used by the iOS app and widget
 crates/                     # Shared Rust workspace (own toolchain and lockfile)
   chau7_terminal/           #   Terminal emulator, used by the macOS and iOS apps
-  chau7_optim/              #   Context Token Optimization engine
   chau7_md/                 #   Terminal markdown renderer
 services/
   chau7-proxy/              # Go TLS proxy for API analytics

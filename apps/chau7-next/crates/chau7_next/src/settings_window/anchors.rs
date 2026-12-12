@@ -230,9 +230,6 @@ pub(super) fn with_scope<T>(
         ("MCP Profiles", "mcpProfiles"),
         ("API Call Tracking", "apiAnalytics"),
         ("All Repositories", "promptInjection"),
-        ("Optimization Mode", "ctoMode"),
-        ("Input Prefix", "ctoPrefix"),
-        ("Per-Tab Control", "ctoPerTab"),
         (
             "Restored scrollback when tabs are recovered",
             "restoredScrollback",

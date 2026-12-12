@@ -613,37 +613,12 @@ impl DataRoot {
         self.config_dir.join("telemetry").join("runs.db")
     }
 
-    /// Token optimizer wrapper scripts, put in front of `PATH` (Swift:
-    /// `~/.chau7/cto_bin`). Chau7 Next has its own folder, and the optimizer
-    /// is told about it with `CHAU7_CTO_BIN_DIR`.
-    pub fn cto_bin_dir(&self) -> PathBuf {
-        self.config_dir.join("cto_bin")
-    }
-
-    /// Per-session flag files of the token optimizer (Swift: `cto_active`).
-    pub fn cto_active_dir(&self) -> PathBuf {
-        self.config_dir.join("cto_active")
-    }
-
-    /// Command log and savings database of the token optimizer (Swift:
-    /// `cto_data`).
-    pub fn cto_data_dir(&self) -> PathBuf {
-        self.config_dir.join("cto_data")
-    }
-
-    /// The Swift app's wrapper folder. Never written: it only gets removed
-    /// from the `PATH` used to find the real binaries, because a Chau7 Next
-    /// started from a Chau7 tab inherits it.
-    pub fn swift_cto_bin_dir(&self) -> PathBuf {
-        self.home.join(".chau7").join("cto_bin")
-    }
-
     /// What the Swift app's shells point variables at, for
     /// `shell_env::inherited_cleanup` (a Chau7 Next started from a Chau7 tab
     /// inherits them). Never written.
     pub fn swift_shell_paths(&self) -> crate::shell_env::SwiftShellPaths {
         crate::shell_env::SwiftShellPaths {
-            cto_bin: self.swift_cto_bin_dir(),
+            legacy_wrapper_dir: self.home.join(".chau7").join("cto_bin"),
             history_dir: self.home.join(".chau7").join("history"),
             integration_dir_name: SWIFT_SHELL_INTEGRATION_DIR_NAME,
         }
@@ -901,7 +876,6 @@ mod tests {
             root.remote_socket(),
             root.proxy_injection_rules_file(),
             root.proxy_socket(),
-            root.cto_bin_dir(),
             root.shell_integration_dir(),
             root.history_db(),
         ] {

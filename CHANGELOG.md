@@ -28,8 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Separated telemetry retention rules from SQLite operations and added a build check for macOS workspace dependencies.
 
 - Relay registrations now survive concurrent updates. Push delivery tracks partial failures, and oversized JSON streams stop at the byte limit. Issue reports only succeed with a valid GitHub issue number.
-- Proxy progress skips busy sockets and bounds stream sampling. Go test summaries retain package failures even when no individual test fails.
+- Proxy progress skips busy sockets and bounds stream sampling.
 - CI now runs issue worker tests when shared relay code changes and rejects expired or mismatched cached checks and build attestations.
+
+- Removed Command Token Optimization (CTO), its input prefix, command wrappers, settings page and its four summary cards, help topic, debug panel and `tab_set_cto` MCP tool. Shell commands now return their original output. New settings exports omit the retired keys. Split tabs keep their repository grouping. Provider usage and cost reports remain available.
 
 - Window opacity now shows the same percentage in the stepper and settings summary, including after repeated adjustments.
 

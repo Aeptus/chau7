@@ -7,7 +7,7 @@ test("service checks run before tests in affected and full suites", () => {
   const gate = gates.find(candidate => candidate.id === "non-app-audit");
   assert.equal(gate.wave, "static");
   for (const mode of ["prepush", "prepush-full"]) assert.ok(gate.modes.includes(mode));
-  for (const file of ["crates/chau7_optim/src/go_cmd.rs", "services/chau7-proxy/ipc.go", "scripts/quality/cache.mjs"]) {
+  for (const file of ["crates/chau7_md/src/main.rs", "services/chau7-proxy/ipc.go", "scripts/quality/cache.mjs"]) {
     assert.ok(gate.applies({ changedFiles: [file] }));
   }
   assert.deepEqual(audit(readSources()), []);
@@ -42,18 +42,14 @@ test("worker rules reject unsafe indexing, split writes, unbounded payloads and 
   }
 });
 
-test("reject backlogged IPC, unbounded samples and missing Go failure reports", () => {
+test("reject backlogged IPC and unbounded samples", () => {
   const sources = readSources();
   const ipc = "services/chau7-proxy/ipc.go";
   const rate = "services/chau7-proxy/streaming_rate.go";
-  const go = "crates/chau7_optim/src/go_cmd.rs";
   for (const [file, before, after, issue] of [
     [ipc, "n.mu.TryLock()", "true", "bound progress"],
     [ipc, "n.closed = true", "n.closed = false", "honor close"],
     [rate, "< streamRateSampleInterval", "< 0", "limit streaming"],
-    [go, '("fail", None)', '("skip", None)', "package failures"],
-    [go, "lines.len() < 5", "true", "cap diagnostics"],
-    [go, "self.active_output.remove(&test);", "", "release completed"],
   ]) {
     assert.ok(audit({ [file]: sources[file].replace(before, after) }).join().includes(issue), issue);
   }

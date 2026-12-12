@@ -308,7 +308,7 @@ test("staged secret scan allows documented placeholders, CI paths, and test fixt
     '+  path = "/home/bob/project"',
     '+  path = "/Users/foo/project"',
     '+  path = "/Users/x/project"',
-    '+  let wrapperDir = "/home/.chau7/cto_bin"',
+    '+  let historyDir = "/home/.chau7/history"',
     '+  path = "/home/linuxbrew/.linuxbrew/bin/wrangler"',
     '+  path = "/opt/homebrew/bin/brew"',
     '+  path = "/home/runner/work/repo/repo"',

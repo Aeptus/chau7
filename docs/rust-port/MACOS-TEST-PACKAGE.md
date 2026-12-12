@@ -5,14 +5,14 @@
 The current local fast package is built from application source `f79eda39`.
 Its standard bundle is `apps/chau7-next/target/bundle/Chau7 Next.app` in the
 parity recovery worktree. It is ad-hoc signed and has not replaced the user's
-installed app. The package receipt records source, mode and all seven helper
+installed app. The package receipt records source, mode and the app and its helper
 binaries. The final PR publication adds documentation only to this application
 source; CI artifacts retain their own source revision and receipt.
 
 The verified local ZIP is
 `resume-20261014-grouping-native/final-macOS-test-package/Chau7-Next-macOS-arm64-f79eda39.zip`
 under the evidence root documented in [PARITY.md](PARITY.md). Its archive receipt
-checks all seven binary hashes against the standard package receipt.
+checks all declared binary hashes against the standard package receipt.
 
 Application source `f79eda39efb53912fc30d502ee864e92986884c2` (tree
 `3f8594d279748a99a2ad557a963c0f8610548e10`) passed all 17 core checks:

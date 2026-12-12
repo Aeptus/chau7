@@ -11,7 +11,6 @@ mod app_actions;
 mod app_icon;
 mod assets;
 mod commands;
-mod cto;
 mod data_explorer;
 mod debug;
 mod hang_watchdog;
@@ -270,11 +269,6 @@ fn main() {
             observability::init(cx);
             restore::writer::init(cx);
             terminal::command_guard::init(cx);
-            cto::init(
-                &cx.global::<AppData>().root.clone(),
-                &Settings::get(cx).clone(),
-                cx,
-            );
             ai::init(cx);
             history::init(cx);
             telemetry::init(cx);
@@ -376,9 +370,6 @@ fn main() {
                 monitoring::process_tree::stop(cx);
                 mcp::stop(cx);
                 scripting::stop(cx);
-                // Token optimizer: no flags or wrappers outlive the app.
-                cto::teardown();
-                let cto_worker = cto::shutdown_state_writer();
                 // Shells get SIGTERM at once (`closeSessionForTermination`).
                 terminal::session::terminate_all_for_quit();
                 let history_writer = history::shutdown(cx);
@@ -424,10 +415,6 @@ fn main() {
                         _ => true,
                     };
                     progress.complete(shutdown::Phase::Restore, restore_drained);
-                    progress.complete(
-                        shutdown::Phase::Cto,
-                        shutdown::join_worker(cto_worker).is_ok(),
-                    );
                     let telemetry_closed = telemetry_writer
                         .map(|writer| writer.finish())
                         .unwrap_or(Ok(()));
@@ -862,7 +849,6 @@ mod startup_order_tests {
         for service in [
             "restore::writer::init(cx);",
             "terminal::command_guard::init(cx);",
-            "cto::init(",
         ] {
             assert!(
                 registry < startup.find(service).unwrap(),

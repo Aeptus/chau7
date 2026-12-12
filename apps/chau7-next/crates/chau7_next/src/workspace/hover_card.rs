@@ -7,11 +7,9 @@ use std::time::Duration;
 
 use chau7_next_core::repository::format_tokens;
 use chau7_next_core::tab_bar_text::{format_cpu, format_rss, relative_age, truncate_middle};
-use chau7_next_core::tabs_state::{next_token_opt_override, token_opt_override_state};
-use chau7_next_core::token_optimization::{TokenOptimizationMode, should_be_active};
 use gpui::{
-    App, Context, Hsla, MouseButton, Pixels, SharedString, Task, anchored, deferred, div, img,
-    point, prelude::*, px,
+    Context, Hsla, MouseButton, Pixels, SharedString, Task, anchored, deferred, div, img, point,
+    prelude::*, px,
 };
 
 use super::tab_bar_view::ai_logo;
@@ -61,12 +59,6 @@ pub(super) struct HoverState {
 /// A pending hover has no card to obscure the native editor.
 pub(super) fn visible_hover(hover: Option<&HoverState>) -> Option<&HoverState> {
     hover.filter(|state| state.shown)
-}
-
-/// Global token optimization mode (`tokenOptimizationMode`); off hides the
-/// hover card row.
-pub(crate) fn token_optimization_mode(cx: &App) -> TokenOptimizationMode {
-    crate::settings::Settings::get(cx).cto.mode
 }
 
 impl Workspace {
@@ -248,17 +240,6 @@ impl Workspace {
         });
         if let Some(hover) = self.hover.as_mut() {
             hover._monitor = Some(monitor);
-        }
-    }
-
-    /// `toggleTokenOpt(for:)`.
-    fn toggle_token_opt(&mut self, id: TabId, cx: &mut Context<Self>) {
-        let mode = token_optimization_mode(cx);
-        if let Some(meta) = self.state.get(id)
-            && let Some(next) = next_token_opt_override(mode, meta.token_opt_override)
-        {
-            self.apply_token_opt_override(id, next, true, cx);
-            cx.notify();
         }
     }
 
@@ -685,44 +666,6 @@ impl Workspace {
                 }
                 rows.push(block.into_any_element());
             }
-        }
-        let mode = token_optimization_mode(cx);
-        if show.show_token_optimization && mode != TokenOptimizationMode::Off {
-            let is_ai = ai_app.is_some();
-            let active = should_be_active(mode, meta.token_opt_override, is_ai);
-            let (text, c) = match token_opt_override_state(mode, meta.token_opt_override) {
-                Some(_) if active => ("Forced On", color(StyleColor::Yellow)),
-                Some(_) => ("Forced Off", color(StyleColor::Red)),
-                None if active => ("Active", color(StyleColor::Green)),
-                None => ("Off", muted),
-            };
-            rows.push(
-                row(
-                    "✦",
-                    if active {
-                        color(StyleColor::Yellow)
-                    } else {
-                        muted
-                    },
-                )
-                .child(label("Token Optimization".into()))
-                .child(value(text.into(), c))
-                .when(settings.tabs.allow_cto_toggle, |d| {
-                    d.child(
-                        div()
-                            .id("hover-cto-toggle")
-                            .px_1()
-                            .rounded_sm()
-                            .text_color(muted)
-                            .hover(|d| d.bg(chrome.tab_hover_bg))
-                            .child("⇄")
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.toggle_token_opt(id, cx)),
-                            ),
-                    )
-                })
-                .into_any_element(),
-            );
         }
         if show.show_broadcast && self.broadcast && !self.broadcast_excluded.contains(&id) {
             rows.push(

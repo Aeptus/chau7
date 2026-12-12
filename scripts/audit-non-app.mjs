@@ -20,7 +20,6 @@ export function readSources() {
     "services/chau7-relay/package.json", "services/chau7-issues/package.json",
     "services/chau7-relay/tsconfig.json",
     "services/chau7-proxy/ipc.go", "services/chau7-proxy/streaming_rate.go",
-    "crates/chau7_optim/src/go_cmd.rs",
   ]) read(file);
   return sources;
 }
@@ -62,15 +61,6 @@ export function audit(sources) {
     if (file.endsWith("/streaming_rate.go") &&
         (!text.includes("< streamRateSampleInterval") || text.includes("append([]streamRateSample(nil)"))) {
       fail(file, "limit streaming checkpoints and avoid copying the window");
-    }
-    if (file.endsWith("/go_cmd.rs")) {
-      const parser = text.split("#[cfg(test)]", 1)[0];
-      if (!parser.includes("map(PackageResult::failure_count)") || !parser.includes('("fail", None)')) {
-        fail(file, "count package failures without named tests");
-      }
-      if (!parser.includes("lines.len() < 5") || !parser.includes("self.active_output.remove(&test);")) {
-        fail(file, "cap diagnostics and release completed test output");
-      }
     }
     if (file.endsWith("/tsconfig.json")) {
       const flags = JSON.parse(text).compilerOptions;

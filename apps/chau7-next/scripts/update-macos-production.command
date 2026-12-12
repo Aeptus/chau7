@@ -51,7 +51,6 @@ ARTIFACTS = {
     "Chau7": "Contents/MacOS/Chau7",
     "chau7-next-mcp-bridge": "Contents/MacOS/chau7-next-mcp-bridge",
     "chau7-next-cli": "Contents/MacOS/chau7-next-cli",
-    "chau7-optim": "Contents/MacOS/chau7-optim",
     "chau7-md": "Contents/MacOS/chau7-md",
     "chau7-remote": "Contents/MacOS/chau7-remote",
     "chau7-proxy": "Contents/MacOS/chau7-proxy",
@@ -220,7 +219,7 @@ def validate_candidate(bundle, receipt, expected_sha, verify_signature=True):
             "receipt does not name the Rust production executable")
     artifact_records = receipt.get("artifacts")
     require(isinstance(artifact_records, dict) and set(artifact_records) == set(ARTIFACTS),
-            "receipt must contain exactly the seven production executables")
+            "receipt must contain exactly the declared production executables")
     require(info.get("CFBundleIdentifier") == EXPECTED_BUNDLE_ID,
             "candidate bundle identifier is not com.chau7.app")
     require(info.get("CFBundlePackageType") == "APPL", "candidate is not an app bundle")
@@ -264,7 +263,7 @@ def validate_candidate(bundle, receipt, expected_sha, verify_signature=True):
             if stat.S_ISREG(mode) and mode & 0o111:
                 actual_executables.add(path.relative_to(bundle).as_posix())
     require(actual_executables == artifact_paths,
-            "candidate executable inventory differs from the seven receipt artifacts")
+            "candidate executable inventory differs from the receipt artifacts")
 
     if verify_signature:
         verify_code_signature(bundle)
