@@ -142,7 +142,8 @@ export class SessionDO {
     const parts = url.pathname.split('/').filter(Boolean);
 
     const route = parts[0];
-    if (!this.rateLimiter.allow(route === 'push' ? 'push' : route, Date.now())) {
+    if (!route) return new Response('Not Found', { status: 404 });
+    if (!this.rateLimiter.allow(route, Date.now())) {
       return new Response('Too Many Requests', { status: 429, headers: { 'Retry-After': '1' } });
     }
 
@@ -150,10 +151,10 @@ export class SessionDO {
       return this.handleConnect(request, url);
     }
     // Internal routes, reached only through the Worker's /view/<code>.
-    if (route === 'viewer' && parts.length === 2) {
+    if (route === 'viewer' && parts.length === 2 && parts[1]) {
       return this.handleViewerConnect(request, parts[1]);
     }
-    if (route === 'share' && parts.length === 2) {
+    if (route === 'share' && parts.length === 2 && parts[1]) {
       return this.handleShareRegistry(request, parts[1]);
     }
     if (route === 'viewattempt') {
@@ -671,29 +672,26 @@ export class SessionDO {
     }
     const payload = validation.value;
 
-    const registrations = await this.loadRegistrations();
-    if (
-      !payload.notifications_authorized ||
-      !payload.push_token ||
-      !payload.push_topic ||
-      !payload.push_environment
-    ) {
-      delete registrations[payload.paired_device_id];
-      await this.saveRegistrations(registrations);
-      return new Response(null, { status: 204 });
-    }
-
-    registrations[payload.paired_device_id] = {
-      pairedDeviceId: payload.paired_device_id,
-      deviceName: payload.device_name,
-      pushToken: payload.push_token,
-      pushTopic: payload.push_topic,
-      pushEnvironment: payload.push_environment,
-      notificationsAuthorized: true,
-      updatedAt: new Date().toISOString(),
-      revision: crypto.randomUUID()
-    };
-    await this.saveRegistrations(registrations);
+    // A registration is either complete or a revocation. Keep the revision
+    // stable if the storage transaction has to retry.
+    const { paired_device_id: id, push_token, push_topic, push_environment } = payload;
+    const registration: PushRegistration | undefined =
+      payload.notifications_authorized && push_token && push_topic && push_environment
+        ? {
+            pairedDeviceId: id,
+            deviceName: payload.device_name,
+            pushToken: push_token,
+            pushTopic: push_topic,
+            pushEnvironment: push_environment,
+            notificationsAuthorized: true,
+            updatedAt: new Date().toISOString(),
+            revision: crypto.randomUUID()
+          }
+        : undefined;
+    await this.changeRegistrations((next) => {
+      if (registration) next[id] = registration;
+      else delete next[id];
+    });
     return new Response(null, { status: 204 });
   }
 
@@ -710,7 +708,7 @@ export class SessionDO {
     if (!validation.ok) {
       return new Response(validation.message, { status: 400 });
     }
-    const payload = validation.value as PushNotifyPayload;
+    const payload = validation.value;
 
     const registrations = Object.values(await this.loadRegistrations()).filter(
       (registration) =>
@@ -724,20 +722,22 @@ export class SessionDO {
     // single read-modify-write afterwards to avoid lost-update races.
     const outcomes = await Promise.all(
       registrations.map(async (registration) => {
-        const { status, reason } = await this.sendAPNSNotification(registration, payload);
-        return { registration, status, reason };
+        try {
+          const { status, reason } = await this.sendAPNSNotification(registration, payload);
+          return { registration, status, reason };
+        } catch {
+          // A transport failure for one recipient must not discard successful
+          // deliveries or permanent feedback for other recipients.
+          console.warn('APNs push failed before delivery was confirmed');
+          return { registration, status: 503, reason: 'transport_error' };
+        }
       })
     );
     const dead = outcomes
       .filter(({ status, reason }) => shouldRemoveRegistration(status, reason))
       .map(({ registration }) => registration);
     if (dead.length > 0) {
-      await this.state.storage.transaction(async (storage) => {
-        await this.expireStoredState(storage, Date.now());
-        const next = Object.assign(
-          Object.create(null),
-          (await storage.get<Record<string, PushRegistration>>(REGISTRATIONS_KEY)) ?? {}
-        ) as Record<string, PushRegistration>;
+      await this.changeRegistrations((next) => {
         for (const failed of dead) {
           const current = next[failed.pairedDeviceId];
           // Provider feedback belongs to the version actually sent. A refresh
@@ -754,15 +754,13 @@ export class SessionDO {
             delete next[failed.pairedDeviceId];
           }
         }
-        await storage.put(REGISTRATIONS_KEY, next);
-        await this.expireStoredState(storage, Date.now());
       });
     }
 
     // If not a single registration was delivered to, surface the failure so
     // the agent logs it and (crucially) does not mark the notification as
     // pushed — it stays eligible for the next flush.
-    const anyDelivered = outcomes.some(({ status }) => status < 400);
+    const anyDelivered = outcomes.some(({ status }) => status >= 200 && status < 300);
     if (!anyDelivered) {
       const reasons = [...new Set(outcomes.map(({ reason, status }) => reason ?? String(status)))];
       return new Response(`push delivery failed: ${reasons.join(',')}`, { status: 502 });
@@ -772,10 +770,20 @@ export class SessionDO {
   }
 
   /** All expiry reads, deletes and alarm changes share the storage transaction owner. */
-  private async expireStoredState(storage: DurableObjectTransaction, now: number): Promise<void> {
-    const pending = await storage.get<PendingStatePayload>(PENDING_STATE_KEY);
-    const registrations = await storage.get<Record<string, PushRegistration>>(REGISTRATIONS_KEY);
-    const nonces = await storage.get<Record<string, number>>(SEEN_NONCES_KEY);
+  private async expireStoredState(
+    storage: DurableObjectTransaction,
+    now: number,
+    change?: (registrations: Record<string, PushRegistration>) => void
+  ): Promise<void> {
+    const [pending, stored, nonces] = await Promise.all([
+      storage.get<PendingStatePayload>(PENDING_STATE_KEY),
+      storage.get<Record<string, PushRegistration>>(REGISTRATIONS_KEY),
+      storage.get<Record<string, number>>(SEEN_NONCES_KEY)
+    ]);
+    const registrations: Record<string, PushRegistration> | undefined = change
+      ? Object.assign(Object.create(null), stored)
+      : stored;
+    if (change && registrations) change(registrations);
     let earliest = Infinity;
     if (pending) {
       const expiry = Date.parse(pending.updated_at ?? '') + PENDING_RETENTION_MS;
@@ -796,7 +804,7 @@ export class SessionDO {
       }
       if (Object.keys(retained).length === 0) {
         await storage.delete(REGISTRATIONS_KEY);
-      } else if (Object.keys(retained).length !== Object.keys(registrations).length) {
+      } else if (change || Object.keys(retained).length !== Object.keys(registrations).length) {
         await storage.put(REGISTRATIONS_KEY, retained);
       }
     }
@@ -845,11 +853,12 @@ export class SessionDO {
     });
   }
 
-  private async saveRegistrations(registrations: Record<string, PushRegistration>): Promise<void> {
-    await this.state.storage.transaction(async (storage) => {
-      await storage.put(REGISTRATIONS_KEY, registrations);
-      await this.expireStoredState(storage, Date.now());
-    });
+  private async changeRegistrations(
+    change: (registrations: Record<string, PushRegistration>) => void
+  ): Promise<void> {
+    await this.state.storage.transaction((storage) =>
+      this.expireStoredState(storage, Date.now(), change)
+    );
   }
 
   // --- Pending state --------------------------------------------------------
@@ -977,7 +986,7 @@ export class SessionDO {
         await this.reportProviderTokenRateLimit(APNS_TEAM_ID, APNS_KEY_ID);
       }
       console.warn(
-        `APNs push failed: status=${response.status} device=${registration.pairedDeviceId} reason=${reason ?? text}`
+        `APNs push failed: status=${response.status} permanent=${shouldRemoveRegistration(response.status, reason)}`
       );
     }
     return { status: response.status, reason };
@@ -991,8 +1000,14 @@ export class SessionDO {
     if (!response.ok) {
       throw new Error(`broker_status_${response.status}`);
     }
-    const payload = (await response.json()) as { token?: string };
-    if (!payload.token) {
+    const payload: unknown = await response.json();
+    if (
+      !payload ||
+      typeof payload !== 'object' ||
+      !('token' in payload) ||
+      typeof payload.token !== 'string' ||
+      !payload.token.trim()
+    ) {
       throw new Error('broker_missing_token');
     }
     return payload.token;

@@ -477,6 +477,91 @@ test("failed GitHub calls release only their own reserved slot", async (t) => {
   );
 });
 
+test("rejects malformed success receipts and keeps the reservation", async (t) => {
+  freezeTime(t);
+  const responses = [
+    {},
+    { number: 0 },
+    { number: -1 },
+    { number: "42" },
+    { number: 3.5 },
+    null,
+  ];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(JSON.stringify(responses.shift()), { status: 201 }),
+  );
+  for (const _ of [...responses]) {
+    const env = makeEnv();
+    const { request } = await issueRequest();
+    const response = await issueWorker.fetch(request, env);
+    assert.equal(response.status, 502);
+    assert.deepEqual(await response.json(), {
+      error: "GitHub issue creation failed.",
+    });
+    const limiter = env.ISSUE_RATE_LIMIT.objects.get("rate:198.51.100.10");
+    assert.equal(
+      (await limiter.durableObject.state.storage.get("ratelimit:198.51.100.10"))
+        .length,
+      1,
+    );
+  }
+});
+
+test("discards upstream error content and reports a rejected release", async (t) => {
+  freezeTime(t);
+  const env = makeEnv();
+  const namespace = env.ISSUE_RATE_LIMIT;
+  env.ISSUE_RATE_LIMIT = {
+    idFromName: (name) => namespace.idFromName(name),
+    get: (id) => ({
+      fetch: async (req) =>
+        new URL(req.url).pathname.endsWith("/release")
+          ? new Response(null, { status: 503 })
+          : namespace.get(id).fetch(req),
+    }),
+  };
+  const errors = t.mock.method(console, "error", () => {});
+  let cancelled = false;
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("private issue content"));
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () => new Response(body, { status: 422 }),
+  );
+  const { request } = await issueRequest();
+  const response = await issueWorker.fetch(request, env);
+  assert.equal(response.status, 502);
+  assert.equal(cancelled, true);
+  assert.deepEqual(
+    errors.mock.calls.map((call) => call.arguments),
+    [
+      ["Issue rate limit release rejected", 503],
+      ["GitHub API error", 422],
+    ],
+  );
+});
+
+test("rejects blank issue service configuration before reserving a slot", async (t) => {
+  freezeTime(t);
+  const calls = mockGitHub(t);
+  const env = makeEnv();
+  env.GITHUB_ISSUE_PAT = "   ";
+  const { request } = await issueRequest();
+  assert.equal((await issueWorker.fetch(request, env)).status, 503);
+  assert.equal(calls.length, 0);
+  assert.equal(env.ISSUE_RATE_LIMIT.objects.has("rate:198.51.100.10"), false);
+});
+
 test("keeps the rate slot when GitHub succeeds but returns unreadable JSON", async (t) => {
   freezeTime(t);
   t.mock.method(

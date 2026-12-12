@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Relay registrations now survive concurrent updates. Push delivery tracks partial failures, and oversized JSON streams stop at the byte limit. Issue reports only succeed with a valid GitHub issue number.
 - CI now runs issue worker tests when shared relay code changes and rejects expired or mismatched cached checks.
 
 - Window opacity now shows the same percentage in the stepper and settings summary, including after repeated adjustments.

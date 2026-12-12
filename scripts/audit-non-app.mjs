@@ -14,12 +14,11 @@ export function readSources() {
       if (/\.(mjs|js|ts)$/.test(name)) read(dir + "/" + name);
     }
   }
-  // Some support APIs are used only by the runner's fixture builders.
-  for (const name of fs.readdirSync(path.join(root, "scripts/quality/tests"))) {
-    if (name.endsWith(".test.mjs")) read("scripts/quality/tests/" + name);
-  }
   for (const file of [
+    // The attestation writer is also used to build test fixtures.
+    "scripts/quality/tests/cache.test.mjs",
     "services/chau7-relay/package.json", "services/chau7-issues/package.json",
+    "services/chau7-relay/tsconfig.json",
   ]) read(file);
   return sources;
 }
@@ -43,6 +42,26 @@ export function audit(sources) {
         (!text.includes("entry.schema !== CACHE_SCHEMA_VERSION") || !text.includes("entry.key !== key") ||
          !text.includes("age >= RETENTION_MS") || !text.includes("resultsDir"))) {
       fail(file, "validate and expire cached results");
+    }
+    if (file.endsWith("/tsconfig.json")) {
+      const flags = JSON.parse(text).compilerOptions;
+      if (!flags.strict || !flags.noUncheckedIndexedAccess) fail(file, "require checked indexing");
+    }
+    if (file.endsWith("relay/src/session.ts")) {
+      const registration = text.slice(text.indexOf("private async handlePushRegister"), text.indexOf("private async handlePushNotify"));
+      if (!registration.includes("this.changeRegistrations(") || /(?:load|save)Registrations\(/.test(registration)) {
+        fail(file, "update registrations in one transaction");
+      }
+      if (!/await Promise\.all\(\[\s*storage\.get<PendingStatePayload>/.test(text)) fail(file, "start independent expiry reads together");
+      if (text.includes("reason ?? text") || !text.includes("status >= 200 && status < 300")) fail(file, "classify push outcomes without raw provider text");
+    }
+    if (file.endsWith("relay/src/validation.js") &&
+        (!text.includes("value.byteLength") || !text.includes("reader.releaseLock()") || /await request\.text\(/.test(text))) {
+      fail(file, "cap streaming bytes and release the reader");
+    }
+    if (file.endsWith("issues/src/worker.js")) {
+      if (!text.includes("Number.isSafeInteger(githubData.number)") || !text.includes("githubData.number <= 0")) fail(file, "require a positive issue number");
+      if (/githubResponse\.text\(/.test(text) || !text.includes("!released.ok")) fail(file, "discard upstream errors and check release status");
     }
     if (file.endsWith("/package.json")) {
       const pkg = JSON.parse(text);

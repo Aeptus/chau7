@@ -26,10 +26,26 @@ test("shared inputs both trigger and invalidate the consuming worker", () => {
   assert.ok(relay.applies({ changedFiles: ["services/chau7-remote/docs/fixtures/pending_state.json"] }));
 });
 
+test("worker rules reject unsafe indexing, split writes, unbounded payloads and invalid receipts", () => {
+  const sources = readSources();
+  for (const [file, before, after, issue] of [
+    ["relay/tsconfig.json", '"noUncheckedIndexedAccess": true', '"noUncheckedIndexedAccess": false', "indexing"],
+    ["relay/src/session.ts", "this.changeRegistrations(", "this.saveRegistrations(", "one transaction"],
+    ["relay/src/session.ts", "Promise.all([", "sequential([", "expiry reads"],
+    ["relay/src/session.ts", "status >= 200 && status < 300", "status < 400", "push outcomes"],
+    ["relay/src/validation.js", "value.byteLength", "value.length", "streaming bytes"],
+    ["issues/src/worker.js", "Number.isSafeInteger(githubData.number)", "true", "issue number"],
+    ["issues/src/worker.js", "!released.ok", "false", "release status"],
+  ]) {
+    const path = "services/chau7-" + file;
+    assert.ok(audit({ [path]: sources[path].replaceAll(before, after) }).join().includes(issue), issue);
+  }
+});
+
 test("retire unused helper exports and keep worker imports local", () => {
   const helper = "scripts/quality/helpers.mjs";
   const worker = "services/chau7-issues/src/worker.js";
-  assert.deepEqual(audit({ [helper]: "export function used() {}\nused()", [worker]: "import x from '../../chau7-relay/src/token.js'" }), []);
+  assert.deepEqual(audit({ [helper]: "export function used() {}\nused()", [worker]: readSources()[worker] }), []);
   assert.match(audit({ [helper]: "export function abandoned() {}" }).join(), /unreferenced/);
   assert.match(audit({ [worker]: "import x from '../../chau7-relay/src/session.ts'" }).join(), /unexpected worker import/);
   assert.match(audit({ "services/chau7-issues/package.json": '{"private":true,"dependencies":{"unused":"1"}}' }).join(), /dependency budget/);

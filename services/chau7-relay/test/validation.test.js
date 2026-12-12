@@ -15,9 +15,31 @@ import {
 function fakeRequest(text, headers = {}) {
   return {
     headers: { get: (name) => headers[name] ?? headers[name.toLowerCase()] ?? null },
-    text: async () => text
+    body: new Response(text).body
   };
 }
+
+test('readJsonBody counts split UTF-8 bytes and cancels oversized streams', async () => {
+  const bytes = new TextEncoder().encode('"é"');
+  for (const limit of [3, 4]) {
+    let cancelled = false;
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.slice(0, 2));
+        controller.enqueue(bytes.slice(2));
+        if (limit === bytes.length) controller.close();
+      },
+      cancel() {
+        cancelled = true;
+      }
+    });
+    const result = await readJsonBody({ body, headers: new Headers() }, limit);
+    if (limit === bytes.length) assert.deepEqual(result, { ok: true, value: 'é' });
+    else assert.equal(result.status, 413);
+    assert.equal(body.locked, false);
+    assert.equal(cancelled, limit < bytes.length);
+  }
+});
 
 test('readJsonBody parses valid JSON', async () => {
   const result = await readJsonBody(fakeRequest('{"a":1}'));

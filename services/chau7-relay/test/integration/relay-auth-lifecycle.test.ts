@@ -72,7 +72,7 @@ it('a device credential cannot forge another device or the other role at real ad
   for (const [device, role] of [
     [target, 'ios'],
     [source, 'mac']
-  ]) {
+  ] as const) {
     const forged = await mintToken({
       deviceId: device,
       role,
