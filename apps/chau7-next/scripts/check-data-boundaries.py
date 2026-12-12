@@ -51,3 +51,8 @@ if re.search(r"\blet\s+_\s*=|\.(?:ok|is_ok|unwrap_or_default)\s*\(|\b(?:load_dir
 picker = app / "workspace/pickers.rs"
 if not re.search(r"\bmatch\s+snippets::migrate_to_clean_json\(", picker.read_text()):
     sys.exit(f"{picker}: handle manual snippet migration errors")
+
+for operation in ("create_snippet", "duplicate_snippet"):
+    body = snippet_source.split(f"pub fn {operation}(", 1)[1].split("\n}", 1)[0]
+    if re.search(r"\.exists\s*\(|\bsave_snippet\s*\(", body) or "create_file(" not in body:
+        sys.exit(f"{store}: {operation} must atomically claim its destination")
