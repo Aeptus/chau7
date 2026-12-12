@@ -56,3 +56,13 @@ for operation in ("create_snippet", "duplicate_snippet"):
     body = snippet_source.split(f"pub fn {operation}(", 1)[1].split("\n}", 1)[0]
     if re.search(r"\.exists\s*\(|\bsave_snippet\s*\(", body) or "create_file(" not in body:
         sys.exit(f"{store}: {operation} must atomically claim its destination")
+
+manager = app / "snippets/manager.rs"
+dialogs = manager.read_text()
+if "pending_copy:" in dialogs:
+    sys.exit(f"{manager}: capture the copied entry in the picker callback")
+for action in ("pick_repo", "load_import_file", "save_export_file"):
+    body = dialogs.split(f"fn {action}(", 1)[1].split("\n    }", 1)[0]
+    guard = body.find("dialog.begin()")
+    if guard < 0 or guard > body.find("cx.prompt_for_") or "dialog.finish(&ticket)" not in body:
+        sys.exit(f"{manager}: guard {action} before opening the dialog and verify its ticket")

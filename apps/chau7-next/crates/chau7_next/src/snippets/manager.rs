@@ -3,6 +3,7 @@
 //! footer, and the import/export sheet.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::Duration;
 
 use chau7_next_core::snippet_store::{self, Snippet, SnippetEntry, SnippetSource};
@@ -69,9 +70,37 @@ enum Panel {
     Sheet(Box<Sheet>),
 }
 
+/// Each dialog holds a distinct ticket. Closing a sheet or changing the
+/// destination invalidates its ticket without affecting a new dialog.
+#[derive(Default)]
+struct FileDialog(Option<Rc<()>>);
+
+impl FileDialog {
+    fn busy(&self) -> bool {
+        self.0.is_some()
+    }
+
+    fn begin(&mut self) -> Option<Rc<()>> {
+        if self.busy() {
+            return None;
+        }
+        let ticket = Rc::new(());
+        self.0 = Some(ticket.clone());
+        Some(ticket)
+    }
+
+    fn finish(&mut self, ticket: &Rc<()>) -> bool {
+        self.0
+            .take_if(|active| Rc::ptr_eq(active, ticket))
+            .is_some()
+    }
+}
+
 /// The import/export sheet.
 struct Sheet {
     import: bool,
+    dialog: FileDialog,
+    _input: gpui::Subscription,
     source: SnippetSource,
     import_text: Entity<TextareaState>,
     export_text: Entity<TextareaState>,
@@ -88,8 +117,7 @@ pub struct SnippetsManager {
     panel: Panel,
     /// Shown in the detail panel (for example an invalid repository).
     notice: Option<String>,
-    /// The snippet waiting for the folder chooser of "Copy to Repo...".
-    pending_copy: Option<SnippetEntry>,
+    repo_dialog: FileDialog,
     _subscription: gpui::Subscription,
     _reload: gpui::Task<()>,
 }
@@ -123,7 +151,7 @@ impl SnippetsManager {
             selected: None,
             panel: Panel::Detail,
             notice: None,
-            pending_copy: None,
+            repo_dialog: FileDialog::default(),
             _subscription: subscription,
             _reload: reload,
         };
@@ -286,10 +314,17 @@ impl SnippetsManager {
     /// Ask for a folder; it must be (inside) a git repository.
     fn pick_repo(
         &mut self,
-        then: fn(&mut Self, PathBuf, &mut Window, &mut Context<Self>),
+        then: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(ticket) = self.repo_dialog.begin() else {
+            return;
+        };
+        let editor = match &self.panel {
+            Panel::Editor { form, .. } => Some(form.identity()),
+            _ => None,
+        };
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -297,26 +332,35 @@ impl SnippetsManager {
             prompt: Some("Choose a git repository".into()),
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else {
-                return;
-            };
-            let Some(folder) = paths.into_iter().next() else {
-                return;
-            };
-            this.update_in(
-                cx,
-                |this, window, cx| match crate::platform::process::git_root(&folder) {
-                    Some(root) => then(this, root, window, cx),
-                    None => {
-                        this.notice = Some("That folder is not a git repository.".to_string());
-                        if let Panel::Editor { error, .. } = &mut this.panel {
-                            *error = this.notice.clone();
+            let result = rx.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if !this.repo_dialog.finish(&ticket) {
+                    return;
+                }
+                if let Some(id) = editor
+                    && !matches!(&this.panel, Panel::Editor {form, ..} if form.identity() == id)
+                {
+                    return;
+                }
+                let message = match result {
+                    Ok(Ok(Some(paths))) => {
+                        let Some(folder) = paths.first() else { return };
+                        if let Some(root) = crate::platform::process::git_root(folder) {
+                            then(this, root, window, cx);
+                            return;
                         }
-                        cx.notify();
+                        "That folder is not a git repository.".to_string()
                     }
-                },
-            )
-            .ok();
+                    Ok(Ok(None)) => return,
+                    Ok(Err(err)) => format!("Folder selection failed: {err}"),
+                    Err(_) => "Folder selection interrupted.".to_string(),
+                };
+                this.notice = Some(message);
+                if let Panel::Editor { error, .. } = &mut this.panel {
+                    *error = this.notice.clone();
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -330,6 +374,12 @@ impl SnippetsManager {
         let export_text = cx.new(|cx| TextareaState::new(window, cx).rows(14));
         self.panel = Panel::Sheet(Box::new(Sheet {
             import,
+            dialog: FileDialog::default(),
+            _input: cx.subscribe(&import_text, |_, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    cx.notify();
+                }
+            }),
             source: SnippetSource::Global,
             import_text,
             export_text,
@@ -369,7 +419,13 @@ impl SnippetsManager {
         let Panel::Sheet(sheet) = &self.panel else {
             return;
         };
-        let text = sheet.import_text.read(cx).value().to_string();
+        if !sheet.import || sheet.dialog.busy() {
+            return;
+        }
+        let text = sheet.import_text.read(cx).value();
+        if text.is_empty() {
+            return;
+        }
         let root = cx.global::<AppData>().root.clone();
         let settings = self.settings(cx);
         let paths = super::paths(&root, &settings);
@@ -388,6 +444,18 @@ impl SnippetsManager {
     }
 
     fn load_import_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Panel::Sheet(sheet) = &mut self.panel else {
+            return;
+        };
+        if !sheet.import {
+            return;
+        }
+        let Some(ticket) = sheet.dialog.begin() else {
+            return;
+        };
+        let original = sheet.import_text.read(cx).value();
+        sheet.status = None;
+        cx.notify();
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: true,
             directories: false,
@@ -395,34 +463,59 @@ impl SnippetsManager {
             prompt: None,
         });
         cx.spawn_in(window, async move |this, cx| {
-            let Ok(Ok(Some(paths))) = rx.await else {
-                return;
+            let result = match rx.await {
+                Ok(Ok(Some(paths))) => match paths.into_iter().next() {
+                    Some(file) => cx
+                        .background_spawn(async move { std::fs::read_to_string(file) })
+                        .await
+                        .map(Some)
+                        .map_err(|err| err.to_string()),
+                    None => Ok(None),
+                },
+                Ok(Ok(None)) => Ok(None),
+                Ok(Err(err)) => Err(err.to_string()),
+                Err(_) => Err("File selection interrupted".into()),
             };
-            let Some(file) = paths.into_iter().next() else {
-                return;
-            };
-            let text = std::fs::read_to_string(&file);
-            this.update_in(cx, |this, window, cx| match text {
-                Ok(text) => {
-                    if let Panel::Sheet(sheet) = &this.panel {
+            let _ = this.update_in(cx, |this, window, cx| {
+                let Panel::Sheet(sheet) = &mut this.panel else {
+                    return;
+                };
+                if !sheet.dialog.finish(&ticket) {
+                    return;
+                }
+                sheet.status = match result {
+                    Ok(None) => None,
+                    Ok(Some(_)) if sheet.import_text.read(cx).value() != original => Some((
+                        "Draft changed. Load the file again to replace it.".into(),
+                        true,
+                    )),
+                    Ok(Some(text)) => {
                         sheet
                             .import_text
                             .update(cx, |state, cx| state.set_value(text, window, cx));
+                        Some(("File loaded".into(), false))
                     }
-                    this.set_status("File loaded", false, cx);
-                }
-                Err(err) => this.set_status(format!("Error: {err}"), true, cx),
-            })
-            .ok();
+                    Err(err) => Some((format!("Error: {err}"), true)),
+                };
+                cx.notify();
+            });
         })
         .detach();
     }
 
     fn save_export_file(&mut self, cx: &mut Context<Self>) {
-        let Panel::Sheet(sheet) = &self.panel else {
+        let Panel::Sheet(sheet) = &mut self.panel else {
             return;
         };
         let text = sheet.export_text.read(cx).value().to_string();
+        if sheet.import || text.is_empty() {
+            return;
+        }
+        let Some(ticket) = sheet.dialog.begin() else {
+            return;
+        };
+        sheet.status = None;
+        cx.notify();
         let name = format!(
             "{}-snippets.json",
             sheet.source.display_name().to_lowercase()
@@ -430,15 +523,35 @@ impl SnippetsManager {
         let dir = cx.global::<AppData>().root.home().to_path_buf();
         let rx = cx.prompt_for_new_path(&dir, Some(&name));
         cx.spawn(async move |this, cx| {
-            let Ok(Ok(Some(path))) = rx.await else {
-                return;
+            let result = match rx.await {
+                Ok(Ok(Some(path))) => cx
+                    .background_spawn(async move {
+                        chau7_next_core::atomic_file::write(&path, text.as_bytes())
+                    })
+                    .await
+                    .map(Some)
+                    .map_err(|err| err.to_string()),
+                Ok(Ok(None)) => Ok(None),
+                Ok(Err(err)) => Err(err.to_string()),
+                Err(_) => Err("Save dialog interrupted".into()),
             };
-            let result = std::fs::write(&path, text);
-            this.update(cx, |this, cx| match result {
-                Ok(()) => this.set_status("Saved!", false, cx),
-                Err(err) => this.set_status(format!("Error: {err}"), true, cx),
-            })
-            .ok();
+            if let Err(err) = &result {
+                log::warn!("snippet export failed: {err}");
+            }
+            let _ = this.update(cx, |this, cx| {
+                let Panel::Sheet(sheet) = &mut this.panel else {
+                    return;
+                };
+                if !sheet.dialog.finish(&ticket) {
+                    return;
+                }
+                sheet.status = match result {
+                    Ok(None) => None,
+                    Ok(Some(())) => Some(("Saved!".into(), false)),
+                    Err(err) => Some((format!("Error: {err}"), true)),
+                };
+                cx.notify();
+            });
         })
         .detach();
     }
@@ -890,17 +1003,10 @@ impl SnippetsManager {
                                 d.child(
                                     self.text_button("mgr-copy-repo", "Copy to Repo...", false, chrome)
                                         .on_click(cx.listener(move |this, _, window, cx| {
-                                            this.pending_copy = Some(copy_choose.clone());
+                                            let entry = copy_choose.clone();
                                             this.pick_repo(
-                                                |this, root, _, cx| {
-                                                    if let Some(entry) = this.pending_copy.take() {
-                                                        this.copy_to(
-                                                            &entry,
-                                                            SnippetSource::Repo,
-                                                            Some(root),
-                                                            cx,
-                                                        );
-                                                    }
+                                                move |this, root, _, cx| {
+                                                    this.copy_to(&entry, SnippetSource::Repo, Some(root), cx);
                                                 },
                                                 window,
                                                 cx,
@@ -1370,6 +1476,11 @@ impl SnippetsManager {
                     .child(source.display_name())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Panel::Sheet(sheet) = &mut this.panel {
+                            if sheet.source == source {
+                                return;
+                            }
+                            sheet.dialog = FileDialog::default();
+                            sheet.status = None;
                             sheet.source = source;
                         }
                         let import = matches!(&this.panel, Panel::Sheet(s) if s.import);
@@ -1380,6 +1491,7 @@ impl SnippetsManager {
                     }))
             })
             .collect();
+        let busy = sheet.dialog.busy();
         let import = sheet.import;
         let has_text = if import {
             !sheet.import_text.read(cx).value().is_empty()
@@ -1463,16 +1575,23 @@ impl SnippetsManager {
                                         false,
                                         chrome,
                                     )
-                                    .on_click(cx.listener(
-                                        |this, _, window, cx| this.load_import_file(window, cx),
-                                    )),
+                                    .when(busy, |d| d.opacity(0.5))
+                                    .when(!busy, |d| {
+                                        d.on_click(cx.listener(|this, _, window, cx| {
+                                            this.load_import_file(window, cx)
+                                        }))
+                                    }),
                                 )
                                 .child(
                                     self.text_button("mgr-do-import", "Import", true, chrome)
-                                        .when(!has_text, |d| d.opacity(0.5))
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.perform_import(cx)),
-                                        ),
+                                        .when(!has_text || busy, |d| d.opacity(0.5))
+                                        .when(has_text && !busy, |d| {
+                                            d.on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    this.perform_import(cx)
+                                                }),
+                                            )
+                                        }),
                                 )
                             })
                             .when(!import, |d| {
@@ -1504,9 +1623,14 @@ impl SnippetsManager {
                                         false,
                                         chrome,
                                     )
-                                    .when(!has_text, |d| d.opacity(0.5))
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.save_export_file(cx)),
+                                    .when(!has_text || busy, |d| d.opacity(0.5))
+                                    .when(
+                                        has_text && !busy,
+                                        |d| {
+                                            d.on_click(cx.listener(|this, _, _, cx| {
+                                                this.save_export_file(cx)
+                                            }))
+                                        },
                                     ),
                                 )
                             })
@@ -1654,4 +1778,24 @@ fn recent_repos(cx: &App) -> Vec<String> {
         .root
         .recent_repos_file();
     chau7_next_core::repo_metadata::load_recent(&file)
+}
+
+#[cfg(test)]
+mod dialog_tests {
+    use super::FileDialog;
+
+    #[test]
+    fn first_click_locks_and_stale_results_cannot_unlock_a_new_sheet() {
+        let mut dialog = FileDialog::default();
+        let old = dialog.begin().unwrap();
+        assert!(dialog.busy());
+        assert!(dialog.begin().is_none());
+        let mut reopened = FileDialog::default();
+        let current = reopened.begin().unwrap();
+        assert!(!reopened.finish(&old));
+        assert!(reopened.busy());
+        assert!(reopened.finish(&current));
+        assert!(!reopened.finish(&current));
+        assert!(reopened.begin().is_some());
+    }
 }
