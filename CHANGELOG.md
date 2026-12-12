@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Separated telemetry retention rules from SQLite operations and added a build check for macOS workspace dependencies.
+
 - Window opacity now shows the same percentage in the stepper and settings summary, including after repeated adjustments.
 
 - Telemetry skips unreadable turn positions and continues latency and cost backfills past malformed runs.

@@ -1,5 +1,6 @@
-"""Check the optimizer before Cargo resolves or builds any packages."""
+"""Check native dependency directions and the optimizer before Cargo resolves or builds any packages."""
 
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -15,7 +16,36 @@ def violations(manifest):
                 yield "keep tempfile in dev-dependencies"
 
 
+def check_layers(root):
+    # The only legal workspace edges point from an executable to core.
+    # This stricter rule also precludes cycles, even behind target cfgs.
+    workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
+    members = {}
+    for member in workspace["members"]:
+        manifest = tomllib.loads((root / member / "Cargo.toml").read_text())
+        members[manifest["package"]["name"]] = manifest
+    core = "chau7_next_core"
+    for name, manifest in members.items():
+        for section in (manifest, *manifest.get("target", {}).values()):
+            for kind in ("dependencies", "build-dependencies", "dev-dependencies"):
+                for alias, declared in section.get(kind, {}).items():
+                    spec = declared
+                    if isinstance(spec, dict) and spec.get("workspace"):
+                        spec = workspace["dependencies"][alias]
+                    package = spec.get("package", alias) if isinstance(spec, dict) else alias
+                    if package in members and (package != core or name == core):
+                        sys.exit(f"{name}: forbidden workspace dependency on {package}")
+                    if name != "chau7_next" and (package == "gpui" or package.startswith("gpui-")):
+                        sys.exit(f"{name}: only the UI may depend on {package}")
+
+    policy = root / "crates/chau7_next_core/src/telemetry/retention/policy.rs"
+    source = re.sub(r"(?m)^\s*//.*$", "", policy.read_text())
+    if re.search(r"\b(?:rusqlite|gpui|reqwest|ureq|crate)::|\bsuper::(?!\*)", source):
+        sys.exit(f"{policy}: keep retention rules independent of adapters")
+
+
 if __name__ == "__main__":
+    check_layers(Path(__file__).resolve().parents[1])
     path = Path(__file__).resolve().parents[3] / "crates/chau7_optim/Cargo.toml"
     with path.open("rb") as source:
         manifest = tomllib.load(source)
