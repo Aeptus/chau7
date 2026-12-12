@@ -624,17 +624,12 @@ pub fn merge_entries(
             });
         }
     }
-    entries.sort_by(|a, b| {
-        b.snippet
-            .is_pinned
-            .cmp(&a.snippet.is_pinned)
-            .then(b.source.priority().cmp(&a.source.priority()))
-            .then_with(|| {
-                a.snippet
-                    .title
-                    .to_lowercase()
-                    .cmp(&b.snippet.title.to_lowercase())
-            })
+    entries.sort_by_cached_key(|entry| {
+        (
+            std::cmp::Reverse(entry.snippet.is_pinned),
+            std::cmp::Reverse(entry.source.priority()),
+            entry.snippet.title.to_lowercase(),
+        )
     });
     entries
 }
@@ -1748,6 +1743,22 @@ mod tests {
         let repo_same = entries.iter().find(|e| e.snippet.title == "Repo same");
         assert!(!repo_same.unwrap().is_overridden);
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn equal_unicode_titles_keep_input_order() {
+        let entries = merge_entries(
+            &paths(Path::new("/x")),
+            vec![
+                Snippet::new("z", "École", "one"),
+                Snippet::new("a", "école", "two"),
+            ],
+            Vec::new(),
+            Vec::new(),
+            None,
+        );
+        assert_eq!(entries[0].snippet.id, "z");
+        assert_eq!(entries[1].snippet.id, "a");
     }
 
     #[test]
