@@ -20,6 +20,7 @@ export function readSources() {
     "services/chau7-relay/package.json", "services/chau7-issues/package.json",
     "services/chau7-proxy/baseline.go", "services/chau7-proxy/proxy.go", "services/chau7-proxy/db.go",
     "services/chau7-relay/tsconfig.json",
+    "services/chau7-proxy/main.go", "services/chau7-proxy/pricing.go",
     "services/chau7-proxy/ipc.go", "services/chau7-proxy/streaming_rate.go",
   ]) read(file);
   return sources;
@@ -52,6 +53,12 @@ export function audit(sources) {
     }
     if (file === "scripts/quality/runner.mjs" && !text.includes("hashExistingFiles(root, LOCKFILE_INPUTS)")) {
       fail(file, "share lockfile inputs with the result cache");
+    }
+    if (file.endsWith("/pricing.go") && /\brange\s+PricingTable\b/.test(text)) {
+      fail(file, "resolve versioned rates in deterministic order");
+    }
+    if (file.endsWith("/main.go") && !/^\s*LoadCustomPricing\(\)/m.test(text)) {
+      fail(file, "load custom rates before serving");
     }
     if (file.endsWith("/ipc.go")) {
       const progress = text.slice(text.indexOf("func (n *IPCNotifier) NotifyGenerationProgress"), text.indexOf("// NotifyTaskCandidate"));

@@ -44,6 +44,7 @@ func main() {
 		log.Printf("Configuration error: %v", err)
 		os.Exit(78) // EX_CONFIG: the host must not retry unchanged settings.
 	}
+	LoadCustomPricing()
 	go watchParentProcess(config.ParentPID)
 
 	// Initialize database

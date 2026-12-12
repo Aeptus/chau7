@@ -80,3 +80,8 @@ test("retire unused helper exports and keep worker imports local", () => {
   assert.match(audit({ "services/chau7-issues/package.json": '{"private":true,"dependencies":{"unused":"1"}}' }).join(), /dependency budget/);
   assert.match(audit({ "scripts/quality/cache.mjs": "return entry" }).join(), /expire cached/);
 });
+
+test("pricing requires ordered resolution and startup configuration", () => {
+  assert.match(audit({ "proxy/pricing.go": "for name := range PricingTable {" }).join(), /deterministic/);
+  assert.match(audit({ "proxy/main.go": "func main() {}" }).join(), /custom rates/);
+});
