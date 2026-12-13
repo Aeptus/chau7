@@ -86,6 +86,34 @@ class ProductionUpdaterTests(unittest.TestCase):
         )
         return path
 
+    def test_linked_day_needs_approval_and_matching_session_metadata(self):
+        session_id = str(uuid.uuid4())
+        state = self.native_resume_state(session_id)
+        path = self.native_history(session_id)
+        day = self.root / "offloaded"
+        path.parent.rename(day)
+        path.parent.symlink_to(day, target_is_directory=True)
+        other = self.root / "unrelated"
+        other.mkdir()
+        shutil.copyfile(day / path.name, other / path.name)
+
+        def status(*days):
+            return CORE.audit_codex_resume_histories(state, self.root, approved_days=days)[0]["status"]
+
+        self.assertEqual(status(), "unavailable")
+        self.assertEqual(status(other), "unavailable")
+        self.assertEqual(status(day), "available")
+        day.chmod(0o777)
+        with self.assertRaisesRegex(CORE.UpdateError, "user-owned"):
+            status(day)
+        day.chmod(0o700)
+        self.native_history(session_id, recorded_id=str(uuid.uuid4()))
+        self.assertEqual(status(day), "unavailable")
+        path.unlink()
+        path.symlink_to(other / path.name)
+        with self.assertRaisesRegex(CORE.UpdateError, "symlink"):
+            status(day)
+
     def test_native_resume_audit_rejects_missing_active_history_before_quit(self):
         session_id = str(uuid.uuid4())
         with self.assertRaisesRegex(CORE.UpdateError, "No quit was requested"):
