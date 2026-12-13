@@ -228,6 +228,21 @@ class ProductionUpdaterTests(unittest.TestCase):
         with self.assertRaises(CORE.UpdateError):
             CORE.require_codex_resume_histories(state, self.root)
 
+    def test_pending_launch_guidance_is_specific_to_missing_identity(self):
+        tab = str(uuid.uuid4())
+        state = self.native_resume_state(str(uuid.uuid4()))
+        panes = state["identity"]["panes"]
+        state["identity"]["tabs"] = {tab: {"panes": panes}}
+        for pending in (False, True):
+            if pending:
+                del panes[1]["ai_session_id"]
+            with mock.patch("builtins.print") as output, self.assertRaises(CORE.UpdateError):
+                CORE.require_codex_resume_histories(state, self.root)
+            messages = " ".join(call.args[0] for call in output.call_args_list)
+            self.assertIn(tab, messages)
+            self.assertEqual("MCP launch" in messages, pending)
+            self.assertEqual("close the tab if unused" in messages, pending)
+
     def test_native_resume_audit_rejects_provider_without_confirmed_identity(self):
         state = {"identity": {"panes": {1: {"ai_provider": "codex"}}}}
         with self.assertRaises(CORE.UpdateError):

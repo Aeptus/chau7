@@ -1117,9 +1117,16 @@ def require_codex_resume_histories(state, home, report_path=None, *,
               "after `codex unarchive <id>`:", flush=True)
         for entry in held:
             print(f"    pane {entry['pane_id']}: {entry['session_id']}", flush=True)
+    if any(entry["status"] == "missing_identity" for entry in entries):
+        print("A Codex tab without a session ID may be waiting for approval after an MCP launch. "
+              "Before rebuilding, review and start the pending request and wait for a verified "
+              "session ID, or close the tab if unused. Keep existing conversations open.", flush=True)
     for entry in entries:
         if entry["active"] and entry["status"] not in accounted_for:
-            print(f"  pane {entry['pane_id']}: {entry['status']}", flush=True)
+            pane_id = entry["pane_id"]
+            tab_id = next((key for key, tab in state["identity"].get("tabs", {}).items()
+                           if pane_id in tab["panes"]), "unknown")
+            print(f"  tab {tab_id}, pane {pane_id}: {entry['status']}", flush=True)
     for tab_uuid, pane_id in required_panes:
         tab = state["identity"]["tabs"].get(tab_uuid)
         require(tab is not None and pane_id in tab["panes"],
