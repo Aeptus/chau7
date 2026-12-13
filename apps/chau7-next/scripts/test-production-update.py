@@ -114,6 +114,31 @@ class ProductionUpdaterTests(unittest.TestCase):
         with self.assertRaisesRegex(CORE.UpdateError, "symlink"):
             status(day)
 
+    def test_required_pane_needs_a_unique_active_history_in_the_same_tab(self):
+        session_id, tab = str(uuid.uuid4()), str(uuid.uuid4())
+        self.native_history(session_id)
+        state = self.native_resume_state(session_id)
+        panes = state["identity"]["panes"]
+        state["identity"]["tabs"] = {tab: {"panes": panes}}
+
+        def check():
+            return CORE.require_codex_resume_histories(state, self.root, required_panes=[(tab, 1)])
+
+        self.assertEqual(check()[0]["status"], "available")
+        panes[2] = panes[1].copy()
+        with self.assertRaisesRegex(CORE.UpdateError, "shares its conversation"):
+            check()
+        del panes[2]
+        panes[1] = {"archived_ai_resume": {"provider": "codex", "session_id": session_id}}
+        with self.assertRaisesRegex(CORE.UpdateError, "no verified active"):
+            check()
+        panes[1] = {"ai_provider": "codex"}
+        with self.assertRaisesRegex(CORE.UpdateError, "no verified active"):
+            check()
+        del panes[1]
+        with self.assertRaisesRegex(CORE.UpdateError, "absent"):
+            check()
+
     def test_native_resume_audit_rejects_missing_active_history_before_quit(self):
         session_id = str(uuid.uuid4())
         with self.assertRaisesRegex(CORE.UpdateError, "No quit was requested"):

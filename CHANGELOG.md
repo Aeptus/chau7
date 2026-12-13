@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- The macOS updater can verify Codex histories in explicitly approved linked day folders and identifies panes with missing resume metadata.
+- The macOS updater can verify Codex histories in explicitly approved linked day folders and require specific panes to have unique, resumable conversations.
 
 - Rebuilding transcript metrics in the background refreshes analytics and tab hover cards when records change. Older reads can no longer restore pre-repair figures.
 

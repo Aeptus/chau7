@@ -142,3 +142,9 @@ if (
     or "os.walk(sessions, followlinks=False)" not in update_source
 ):
     sys.exit(f"{updater}: verify explicit Codex days in both dry run and apply without following arbitrary links")
+
+if (
+    update_source.count("required_panes=args.require_codex_pane") != 2
+    or "required_panes=required_panes" not in update_source
+):
+    sys.exit(f"{updater}: enforce required Codex panes in both dry run and apply")
