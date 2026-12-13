@@ -961,7 +961,39 @@ def codex_archive_directory(home, approved_archive=None):
     return archive
 
 
-def audit_codex_resume_histories(state, home, *, approved_archive=None):
+def codex_session_files(sessions, approved_days):
+    """Visit ordinary date folders and only explicitly approved linked days."""
+    approved = set()
+    for path in approved_days:
+        day = plain_path(path, "approved Codex day")
+        info = day.stat()
+        require(stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o022,
+                "approved Codex day must be user-owned and not group or public writable")
+        approved.add(day)
+    for directory, subdirectories, files in os.walk(sessions, followlinks=False):
+        folder = Path(directory)
+        depth = len(folder.relative_to(sessions).parts)
+        regular = []
+        for name in subdirectories:
+            if not name.isascii() or not name.isdigit():
+                continue
+            child = folder / name
+            if not child.is_symlink():
+                regular.append(name)
+            elif approved and depth == 2:
+                try:
+                    target = child.resolve(strict=True)
+                except (OSError, RuntimeError):
+                    continue
+                if target in approved:
+                    # Read only direct artifacts at the checked canonical target.
+                    with os.scandir(target) as listing:
+                        yield target, [item.name for item in listing]
+        subdirectories[:] = regular
+        yield folder, files
+
+
+def audit_codex_resume_histories(state, home, *, approved_archive=None, approved_days=()):
     """Verify exact native IDs, using the same store as Rust restore preparation.
 
     No directory/time fallback, provider mutation or transcript body read.
@@ -1004,9 +1036,7 @@ def audit_codex_resume_histories(state, home, *, approved_archive=None):
         sessions = plain_path(home / ".codex/sessions", "Codex session store", must_exist=False)
         if sessions.exists():
             require(sessions.is_dir(), "Codex session store is not a directory")
-            for directory, subdirectories, files in os.walk(sessions, followlinks=False):
-                subdirectories[:] = [name for name in subdirectories
-                                     if name.isdigit() and not (Path(directory) / name).is_symlink()]
+            for directory, files in codex_session_files(sessions, approved_days):
                 for name in files:
                     matched = next((sid for sid in pending if name.endswith(f"-{sid}.jsonl")), None)
                     if matched is None:
@@ -1054,8 +1084,10 @@ def audit_codex_resume_histories(state, home, *, approved_archive=None):
 
 
 def require_codex_resume_histories(state, home, report_path=None, *,
-                                  approved_archive=None, allowed_missing_pane=None):
-    entries = audit_codex_resume_histories(state, home, approved_archive=approved_archive)
+                                  approved_archive=None, approved_days=(), required_panes=(),
+                                  allowed_missing_pane=None):
+    entries = audit_codex_resume_histories(state, home, approved_archive=approved_archive,
+                                           approved_days=approved_days)
     if allowed_missing_pane is not None:
         tab_uuid, pane_id = allowed_missing_pane
         tab = state["identity"]["tabs"].get(tab_uuid)
@@ -1085,6 +1117,25 @@ def require_codex_resume_histories(state, home, report_path=None, *,
               "after `codex unarchive <id>`:", flush=True)
         for entry in held:
             print(f"    pane {entry['pane_id']}: {entry['session_id']}", flush=True)
+    if any(entry["status"] == "missing_identity" for entry in entries):
+        print("A Codex tab without a session ID may be waiting for approval after an MCP launch. "
+              "Before rebuilding, review and start the pending request and wait for a verified "
+              "session ID, or close the tab if unused. Keep existing conversations open.", flush=True)
+    for entry in entries:
+        if entry["active"] and entry["status"] not in accounted_for:
+            pane_id = entry["pane_id"]
+            tab_id = next((key for key, tab in state["identity"].get("tabs", {}).items()
+                           if pane_id in tab["panes"]), "unknown")
+            print(f"  tab {tab_id}, pane {pane_id}: {entry['status']}", flush=True)
+    for tab_uuid, pane_id in required_panes:
+        tab = state["identity"]["tabs"].get(tab_uuid)
+        require(tab is not None and pane_id in tab["panes"],
+                f"required Codex pane {pane_id} is absent from the specified saved tab")
+        match = next((entry for entry in entries if entry["pane_id"] == pane_id), None)
+        require(match is not None and match["active"] and match["status"] == "available",
+                f"required Codex pane {pane_id} has no verified active conversation")
+        require(sum(entry["session_id"] == match["session_id"] for entry in entries) == 1,
+                f"required Codex pane {pane_id} shares its conversation with another pane")
     require(missing == 0,
             f"{missing} active saved Codex conversation(s) have no verified local history. "
             "No quit was requested. Restore the exact provider histories or deliberately "
@@ -1807,7 +1858,8 @@ def require_terminal():
 
 
 def apply_update(candidate, receipt_path, expected_sha, wait_seconds, info, home, *,
-                 approved_archive=None, allowed_missing_pane=None):
+                 approved_archive=None, approved_days=(), required_panes=(),
+                 allowed_missing_pane=None):
     require_terminal()
     roots = state_roots(home)
     run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + str(os.getpid()) + "-" + uuid.uuid4().hex[:8]
@@ -1827,7 +1879,8 @@ def apply_update(candidate, receipt_path, expected_sha, wait_seconds, info, home
     try:
         require_prior_restore_losses_resolved(home, prequit, backup)
         require_codex_resume_histories(prequit, home, backup / "native-resume-audit.json",
-                                       approved_archive=approved_archive,
+                                       approved_archive=approved_archive, approved_days=approved_days,
+                                       required_panes=required_panes,
                                        allowed_missing_pane=allowed_missing_pane)
     except UpdateError as error:
         try:
@@ -2026,6 +2079,10 @@ def make_parser():
     parser.add_argument("--expected-sha", required=True, help="full clean source commit SHA")
     parser.add_argument("--codex-archive", type=Path,
                         help="explicit absolute target of the configured Codex archive for read-only history verification")
+    parser.add_argument("--codex-session-day", type=Path, action="append", default=[],
+                        help="absolute target of a linked Codex YYYY/MM/DD folder (repeatable)")
+    parser.add_argument("--require-codex-pane", type=parse_saved_pane, action="append", default=[],
+                        help="require a verified live history for a saved tab UUID:pane ID (repeatable)")
     parser.add_argument("--allow-missing-codex-pane", type=parse_saved_pane,
                         help="acknowledge a single saved tab UUID:pane ID whose Codex identity is missing")
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -2075,6 +2132,7 @@ def main(argv=None):
             current_state = read_restore_state(state_root, "live Rust restore state")
             current_state["snapshot_root"] = state_root
             require_codex_resume_histories(current_state, home, approved_archive=args.codex_archive,
+                                           approved_days=args.codex_session_day, required_panes=args.require_codex_pane,
                                            allowed_missing_pane=args.allow_missing_codex_pane)
             try:
                 recovered_count = inspect_prior_restore_losses(home, current_state)
@@ -2095,6 +2153,7 @@ def main(argv=None):
             return 0
         apply_update(candidate, receipt_path, args.expected_sha, args.wait_seconds,
                      candidate_info, home, approved_archive=args.codex_archive,
+                     approved_days=args.codex_session_day, required_panes=args.require_codex_pane,
                      allowed_missing_pane=args.allow_missing_codex_pane)
         return 0
     except UpdateError as error:

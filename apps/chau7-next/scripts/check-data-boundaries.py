@@ -133,3 +133,18 @@ if not all(f"{view}.invalidate_all()" in repair for view in ("hover", "analytics
 tickets = app / "telemetry/cache.rs"
 if "self.next_generation.fetch_add(" not in tickets.read_text():
     sys.exit(f"{tickets}: allocate refresh generations across cache clears")
+
+updater = Path(__file__).with_name("update-macos-production.command")
+update_source = updater.read_text()
+if (
+    update_source.count("approved_days=args.codex_session_day") != 2
+    or update_source.count("approved_days=approved_days") != 2
+    or "os.walk(sessions, followlinks=False)" not in update_source
+):
+    sys.exit(f"{updater}: verify explicit Codex days in both dry run and apply without following arbitrary links")
+
+if (
+    update_source.count("required_panes=args.require_codex_pane") != 2
+    or "required_panes=required_panes" not in update_source
+):
+    sys.exit(f"{updater}: enforce required Codex panes in both dry run and apply")

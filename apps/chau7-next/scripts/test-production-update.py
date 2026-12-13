@@ -86,6 +86,59 @@ class ProductionUpdaterTests(unittest.TestCase):
         )
         return path
 
+    def test_linked_day_needs_approval_and_matching_session_metadata(self):
+        session_id = str(uuid.uuid4())
+        state = self.native_resume_state(session_id)
+        path = self.native_history(session_id)
+        day = self.root / "offloaded"
+        path.parent.rename(day)
+        path.parent.symlink_to(day, target_is_directory=True)
+        other = self.root / "unrelated"
+        other.mkdir()
+        shutil.copyfile(day / path.name, other / path.name)
+
+        def status(*days):
+            return CORE.audit_codex_resume_histories(state, self.root, approved_days=days)[0]["status"]
+
+        self.assertEqual(status(), "unavailable")
+        self.assertEqual(status(other), "unavailable")
+        self.assertEqual(status(day), "available")
+        day.chmod(0o777)
+        with self.assertRaisesRegex(CORE.UpdateError, "user-owned"):
+            status(day)
+        day.chmod(0o700)
+        self.native_history(session_id, recorded_id=str(uuid.uuid4()))
+        self.assertEqual(status(day), "unavailable")
+        path.unlink()
+        path.symlink_to(other / path.name)
+        with self.assertRaisesRegex(CORE.UpdateError, "symlink"):
+            status(day)
+
+    def test_required_pane_needs_a_unique_active_history_in_the_same_tab(self):
+        session_id, tab = str(uuid.uuid4()), str(uuid.uuid4())
+        self.native_history(session_id)
+        state = self.native_resume_state(session_id)
+        panes = state["identity"]["panes"]
+        state["identity"]["tabs"] = {tab: {"panes": panes}}
+
+        def check():
+            return CORE.require_codex_resume_histories(state, self.root, required_panes=[(tab, 1)])
+
+        self.assertEqual(check()[0]["status"], "available")
+        panes[2] = panes[1].copy()
+        with self.assertRaisesRegex(CORE.UpdateError, "shares its conversation"):
+            check()
+        del panes[2]
+        panes[1] = {"archived_ai_resume": {"provider": "codex", "session_id": session_id}}
+        with self.assertRaisesRegex(CORE.UpdateError, "no verified active"):
+            check()
+        panes[1] = {"ai_provider": "codex"}
+        with self.assertRaisesRegex(CORE.UpdateError, "no verified active"):
+            check()
+        del panes[1]
+        with self.assertRaisesRegex(CORE.UpdateError, "absent"):
+            check()
+
     def test_native_resume_audit_rejects_missing_active_history_before_quit(self):
         session_id = str(uuid.uuid4())
         with self.assertRaisesRegex(CORE.UpdateError, "No quit was requested"):
@@ -174,6 +227,21 @@ class ProductionUpdaterTests(unittest.TestCase):
         state["identity"]["panes"][1] = {"ai_provider": "codex", "ai_resume_command": "codex resume '"}
         with self.assertRaises(CORE.UpdateError):
             CORE.require_codex_resume_histories(state, self.root)
+
+    def test_pending_launch_guidance_is_specific_to_missing_identity(self):
+        tab = str(uuid.uuid4())
+        state = self.native_resume_state(str(uuid.uuid4()))
+        panes = state["identity"]["panes"]
+        state["identity"]["tabs"] = {tab: {"panes": panes}}
+        for pending in (False, True):
+            if pending:
+                del panes[1]["ai_session_id"]
+            with mock.patch("builtins.print") as output, self.assertRaises(CORE.UpdateError):
+                CORE.require_codex_resume_histories(state, self.root)
+            messages = " ".join(call.args[0] for call in output.call_args_list)
+            self.assertIn(tab, messages)
+            self.assertEqual("MCP launch" in messages, pending)
+            self.assertEqual("close the tab if unused" in messages, pending)
 
     def test_native_resume_audit_rejects_provider_without_confirmed_identity(self):
         state = {"identity": {"panes": {1: {"ai_provider": "codex"}}}}
