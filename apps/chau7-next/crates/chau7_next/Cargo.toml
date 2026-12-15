@@ -37,7 +37,7 @@ regex.workspace = true
 unicode-segmentation = "1"
 # File watching (FSEvents/kqueue on macOS, inotify on Linux); the version
 # gpui-component already uses.
-notify = { version = "8.2.0", features = ["macos_kqueue"] }
+notify = { version = "9.0.0", features = ["macos_kqueue"] }
 # The OS preferred languages, for "System Default" (l10n).
 sys-locale = "0.3"
 
