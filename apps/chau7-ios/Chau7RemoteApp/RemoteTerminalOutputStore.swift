@@ -14,6 +14,10 @@ struct RemoteTerminalOutputStore {
     /// a flush appends in place, and a trim runs once per 32 KB of output.
     static let trimSlackBytes = 32768
 
+    private(set) var positions: [UInt32: TerminalCursor] = [:]
+    // Retain just the latest host grid. Text tails cover other tabs.
+    private(set) var grid: (id: UInt32, data: Data)?
+    private var updated: [UInt32: Date] = [:]
     private var committedByTabID: [UInt32: String] = [:]
     private var pendingByTabID = RemotePendingOutputBuffer<String>()
     /// UTF-8 scalars may be split across arbitrary PTY/WebSocket frames. Keep
@@ -33,18 +37,78 @@ struct RemoteTerminalOutputStore {
     }
 
     mutating func reset() {
+        grid = nil
+        positions.removeAll()
+        updated.removeAll()
         committedByTabID.removeAll()
         pendingByTabID.removeAll(keepingCapacity: true)
         incompleteUTF8ByTabID.removeAll(keepingCapacity: true)
     }
 
     mutating func retainVisibleTabs(_ visibleTabIDs: Set<UInt32>) {
+        if let grid, !visibleTabIDs.contains(grid.id) { self.grid = nil }
+        positions = positions.filter { visibleTabIDs.contains($0.key) }
+        updated = updated.filter { visibleTabIDs.contains($0.key) }
         committedByTabID = committedByTabID.filter { visibleTabIDs.contains($0.key) }
         pendingByTabID.retain(only: visibleTabIDs)
         incompleteUTF8ByTabID = incompleteUTF8ByTabID.filter { visibleTabIDs.contains($0.key) }
     }
 
+    mutating func setGrid(_ data: Data?, for id: UInt32) {
+        guard let data, data.count <= TerminalArchive.gridLimit else {
+            if grid?.id == id { grid = nil }
+            return
+        }
+        grid = (id, data)
+        updated[id] = Date()
+    }
+
+    func archive(tabs: [RemoteTabDescriptor], active: UInt32) -> TerminalArchive {
+        let recent = tabs.filter { updated[$0.tabID] != nil }.sorted { lhs, rhs in
+            if lhs.tabID == active || rhs.tabID == active { return lhs.tabID == active && rhs.tabID != active }
+            return updated[lhs.tabID, default: .distantPast] > updated[rhs.tabID, default: .distantPast]
+        }
+        return TerminalArchive(entries: recent.prefix(TerminalArchive.limit).map { tab in
+            TerminalArchive.Entry(
+                tab: tab, transcript: Data(visibleOutput(for: tab.tabID).utf8),
+                grid: grid?.id == tab.tabID ? grid?.data : nil,
+                partial: incompleteUTF8ByTabID[tab.tabID] ?? Data(), cursor: positions[tab.tabID],
+                updated: updated[tab.tabID, default: .distantPast]
+            )
+        })
+    }
+
+    mutating func restore(_ archive: TerminalArchive) {
+        reset()
+        for entry in archive.entries {
+            let id = entry.tab.tabID
+            if let bytes = entry.grid { grid = (id, bytes) }
+            committedByTabID[id] = entry.text
+            incompleteUTF8ByTabID[id] = entry.partial
+            positions[id] = entry.cursor
+            updated[id] = entry.updated
+        }
+    }
+
+    /// Check the entire range before mutation. Resume replies may span
+    /// several live-frame budgets and must never be silently truncated.
+    mutating func appendDelta(_ data: Data, at cursor: TerminalCursor, to tabID: UInt32) -> Bool {
+        guard positions[tabID] == cursor, data.count <= RemoteOutputTuning.maxRetainedBytes,
+              let next = cursor.advanced(by: data.count) else { return false }
+        var rest = data[...]
+        while !rest.isEmpty {
+            let chunk = rest.prefix(RemoteOutputTuning.maxIncomingFrameBytes)
+            append(Data(chunk), to: tabID)
+            rest = rest.dropFirst(chunk.count)
+        }
+        positions[tabID] = next
+        updated[tabID] = Date()
+        return true
+    }
+
     mutating func append(_ data: Data, to tabID: UInt32) {
+        positions[tabID] = nil
+        updated[tabID] = Date()
         let chunk = RemoteOutputTuning.capIncomingFrame(data)
         guard !chunk.isEmpty else { return }
 
@@ -61,7 +125,10 @@ struct RemoteTerminalOutputStore {
         }
     }
 
-    mutating func replaceSnapshot(_ data: Data, for tabID: UInt32) {
+    mutating func replaceSnapshot(_ data: Data, for tabID: UInt32, cursor: TerminalCursor? = nil) {
+        setGrid(nil, for: tabID)
+        positions[tabID] = cursor
+        updated[tabID] = Date()
         let text = String(decoding: RemoteOutputTuning.capSnapshot(data), as: UTF8.self)
         pendingByTabID.drain(tabID: tabID)
         incompleteUTF8ByTabID[tabID] = nil
