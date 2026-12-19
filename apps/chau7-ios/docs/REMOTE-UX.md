@@ -61,7 +61,9 @@ The transport and payload contract live in
 3. In Codex, the completions include `/status` and `/statusline`. Use the shortcut arrows to highlight `/status`, then use the shortcut **Return** to open it. Use **Esc** when the terminal app offers cancellation. **Tab** and **Backspace** go directly to the running terminal app.
 4. To check a follow-up menu, type `/model` the same way, then press the shortcut **Return** to open the picker. Move the highlight and press **Esc** to close the picker.
 
-Use **Send** to submit a local draft normally. The software keyboard’s Return also submits when Hold to Send is off.
+Typing and pasting edit a local draft for the selected tab. Touch and hold the editor to paste. **Send** submits the draft. Return submits when Hold to Send is off and adds a line when it’s on. Shortcut keys go to the Mac immediately.
+
+You can start the next draft while the send indicator spins. Each tab allows one pending submission. If delivery is uncertain, check the terminal before dismissing the warning. You can copy the previous command from the warning if you’ve already started a new draft. The app never resends it automatically.
 
 ## Terminal scrolling
 

@@ -33,6 +33,8 @@
 		3444751E8047E3029A044EF4 /* RemotePairingStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BD2F8E828F4FF717280653F /* RemotePairingStore.swift */; };
 		4A94D77231F2A00100A1B001 /* RemoteModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D77131F2A00100A1B001 /* RemoteModels.swift */; };
 		4A94D77431F2A00100A1B001 /* TerminalView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D77331F2A00100A1B001 /* TerminalView.swift */; };
+		D27E154431F2A00100A1B001 /* RemoteActionStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = D27E154331F2A00100A1B001 /* RemoteActionStyle.swift */; };
+		D27E153431F2A00100A1B001 /* TerminalInputPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D27E153331F2A00100A1B001 /* TerminalInputPanel.swift */; };
 		4A94D77631F2A00100A1B001 /* ApprovalsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D77531F2A00100A1B001 /* ApprovalsView.swift */; };
 		4A94D77831F2A00100A1B001 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D77731F2A00100A1B001 /* SettingsView.swift */; };
 		4A94D78231F2A00100A1B001 /* RemoteActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D78131F2A00100A1B001 /* RemoteActivityAttributes.swift */; };
@@ -119,6 +121,8 @@
 		03E6A0C2ED2794AA74FE8FE3 /* ApprovalCoordinator.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ApprovalCoordinator.swift; sourceTree = "<group>"; };
 		4A94D77131F2A00100A1B001 /* RemoteModels.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteModels.swift; sourceTree = "<group>"; };
 		4A94D77331F2A00100A1B001 /* TerminalView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalView.swift; sourceTree = "<group>"; };
+		D27E154331F2A00100A1B001 /* RemoteActionStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteActionStyle.swift; sourceTree = "<group>"; };
+		D27E153331F2A00100A1B001 /* TerminalInputPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalInputPanel.swift; sourceTree = "<group>"; };
 		4A94D77531F2A00100A1B001 /* ApprovalsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApprovalsView.swift; sourceTree = "<group>"; };
 		4A94D77731F2A00100A1B001 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		4A94D78131F2A00100A1B001 /* RemoteActivityAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteActivityAttributes.swift; sourceTree = "<group>"; };
@@ -226,6 +230,8 @@
 				4A94D78F31F2A00100A1B001 /* RemoteTerminalOutputStore.swift */,
 				EB47A78F31F2A00100A1B001 /* RemoteTerminalHistory.swift */,
 				4A94D77331F2A00100A1B001 /* TerminalView.swift */,
+				D27E154331F2A00100A1B001 /* RemoteActionStyle.swift */,
+				D27E153331F2A00100A1B001 /* TerminalInputPanel.swift */,
 				C7A098000000000000000001 /* RemoteTabPickerView.swift */,
 				4A94D77531F2A00100A1B001 /* ApprovalsView.swift */,
 				4A94D77731F2A00100A1B001 /* SettingsView.swift */,
@@ -502,6 +508,8 @@
 				EB47A79031F2A00100A1B001 /* RemoteTerminalHistory.swift in Sources */,
 				4A94D77831F2A00100A1B001 /* SettingsView.swift in Sources */,
 				4A94D77431F2A00100A1B001 /* TerminalView.swift in Sources */,
+				D27E154431F2A00100A1B001 /* RemoteActionStyle.swift in Sources */,
+				D27E153431F2A00100A1B001 /* TerminalInputPanel.swift in Sources */,
 				C7A098000000000000000002 /* RemoteTabPickerView.swift in Sources */,
 				84B3034D2F3107BB00A7D19E /* KeychainStore.swift in Sources */,
 				84B3034F2F3107BB00A7D19E /* PairingSheetView.swift in Sources */,

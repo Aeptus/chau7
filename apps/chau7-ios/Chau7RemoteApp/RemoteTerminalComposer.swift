@@ -23,7 +23,10 @@ struct RemoteTerminalComposer: UIViewRepresentable {
     func updateUIView(_ view: RemoteTerminalComposerTextView, context: Context) {
         context.coordinator.parent = self
         view.holdToSend = holdToSend
-        view.onSubmit = onSubmit
+        view.onSubmit = { [weak view, weak coordinator = context.coordinator] in
+            guard let view else { return }
+            coordinator?.submit(from: view)
+        }
         if view.text != text {
             view.text = text
             view.selectedRange = NSRange(location: text.utf16.count, length: 0)
@@ -41,6 +44,14 @@ struct RemoteTerminalComposer: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         var parent: RemoteTerminalComposer
         init(_ parent: RemoteTerminalComposer) { self.parent = parent }
+        func submit(from view: UITextView) {
+            parent.onSubmit()
+            // Hardware keys can arrive before SwiftUI updates the text view.
+            // Mirror a successful handoff immediately, leaving a refused or
+            // protected command in place.
+            if parent.text.isEmpty && !view.text.isEmpty { view.text = "" }
+        }
+
         func textViewDidChange(_ textView: UITextView) { parent.text = textView.text }
         func textViewDidBeginEditing(_ textView: UITextView) { publishFocus(true) }
         func textViewDidEndEditing(_ textView: UITextView) { publishFocus(false) }
@@ -110,7 +121,7 @@ final class RemoteTerminalComposerTextView: UITextView, UITextPasteDelegate {
         revealCaret()
     }
 
-    /// Text set from outside (Paste button, restored draft) and a resize do not
+    /// Text set from outside (restored draft or tab switch) and a resize do not
     /// scroll on their own; without this the end of a long draft stays hidden.
     func revealCaret() {
         if isScrollEnabled {
@@ -131,7 +142,7 @@ final class RemoteTerminalComposerTextView: UITextView, UITextPasteDelegate {
     }
 
     override func insertText(_ text: String) {
-        if RemoteComposerInputPolicy.shouldSubmit(insertedText: text, isPasting: isPasting,
+        if markedTextRange == nil, RemoteComposerInputPolicy.shouldSubmit(insertedText: text, isPasting: isPasting,
                                                   holdToSend: holdToSend) {
             onSubmit?()
         } else {

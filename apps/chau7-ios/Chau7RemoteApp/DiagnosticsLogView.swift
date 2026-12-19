@@ -331,7 +331,7 @@ struct DiagnosticsLogView: View {
                 }
             }
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.vertical, 2)
         }
         .background(Color(UIColor.secondarySystemBackground))
     }
@@ -345,6 +345,8 @@ struct DiagnosticsLogView: View {
                 .background(isOn ? Color.accentColor : Color(UIColor.tertiarySystemBackground))
                 .foregroundStyle(isOn ? Color.white : Color.primary)
                 .clipShape(Capsule())
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
     }
