@@ -32,8 +32,14 @@ fn rejects_stale_responses_and_cursors() {
 }
 #[test]
 fn negotiate_only_supported_reads() {
-    let mut caps = json!({"ok":true,"schema_version":1,"status":"ok","revision":"r","result":{"server":"aethyme-knowledge","input_schema":{"properties":{"operation":{"enum":["search"]}}}}});
+    let mut caps = json!({"ok":true,"schema_version":1,"status":"ok","revision":"r","result":{"server":"aethyme-knowledge","write_authorized":false,"collections":["public"],"input_schema":{"properties":{"operation":{"enum":["search"]}}}}});
     assert_eq!(wire::negotiate(&caps, &query()).unwrap(), "r");
+    caps["result"]["write_authorized"] = json!(true);
+    assert_eq!(wire::negotiate(&caps, &query()), Err(Failure::Incompatible));
+    caps["result"]["write_authorized"] = json!(false);
+    caps["result"]["collections"] = json!(["public", "other"]);
+    assert_eq!(wire::negotiate(&caps, &query()), Err(Failure::Incompatible));
+    caps["result"]["collections"] = json!(["public"]);
     caps["revision"] = json!("new");
     assert_eq!(wire::negotiate(&caps, &query()), Err(Failure::Stale));
     caps["schema_version"] = json!(2);
@@ -57,6 +63,7 @@ fn cancellation_and_unavailable_are_distinct() {
     let client = Library {
         binary: "/missing/absent".into(),
         root: "/".into(),
+        session: Default::default(),
     };
     assert_eq!(client.fetch(query(), &c).unwrap_err(), Failure::Unavailable);
     c.cancel();

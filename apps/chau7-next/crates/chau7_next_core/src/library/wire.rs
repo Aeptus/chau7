@@ -19,6 +19,8 @@ pub(super) fn negotiate(caps: &Value, q: &Query) -> Result<String, Failure> {
     let result = &caps["result"];
     let methods = &result["input_schema"]["properties"]["operation"]["enum"];
     if result["server"] != "aethyme-knowledge"
+        || result["write_authorized"] != false
+        || result["collections"] != json!(["public"])
         || !methods
             .as_array()
             .is_some_and(|ops| ops.iter().any(|op| op == q.operation))

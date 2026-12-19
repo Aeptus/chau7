@@ -18,6 +18,7 @@ mod wire;
 pub struct Library {
     binary: PathBuf,
     root: PathBuf,
+    session: Arc<std::sync::Mutex<Option<process::Session>>>,
 }
 
 #[derive(Clone, Default)]
@@ -93,7 +94,11 @@ impl Library {
         }
         let binary = PathBuf::from(std::env::var_os("CHAU7_KNOWLEDGE_BIN")?);
         let root = PathBuf::from(std::env::var_os("CHAU7_KNOWLEDGE_ROOT")?);
-        (binary.is_absolute() && root.is_absolute()).then_some(Self { binary, root })
+        (binary.is_absolute() && root.is_absolute()).then_some(Self {
+            binary,
+            root,
+            session: Default::default(),
+        })
     }
 
     /// Call on a background worker. Every page is bound to the initial generation.
@@ -117,21 +122,8 @@ impl Library {
         {
             return Err(Failure::Invalid);
         }
-        let (caps, bytes) = process::call(
-            self,
-            json!({"schema_version":1,"operation":"capabilities"}),
-            cancel,
-        )?;
-        let revision = wire::negotiate(&caps, &query)?;
-        let request = json!({"schema_version":1,"operation":query.operation,"revision":revision,
-            "request":query.text,"limit":6,"cursor":query.cursor});
-        let (reply, size) = process::call(self, request, cancel)?;
-        if cancel.stopped() {
-            return Err(Failure::Cancelled);
-        }
-        let mut page = wire::decode(reply, query, revision)?;
+        let mut page = process::fetch(self, query, cancel)?;
         page.elapsed_ms = start.elapsed().as_millis();
-        page.response_bytes = bytes + size;
         Ok(page)
     }
 }

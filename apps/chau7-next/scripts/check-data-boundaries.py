@@ -47,6 +47,15 @@ for path in [
                 "library readers must use the read-only Aethyme service",
             )
         )
+# A warm reader must negotiate the read-only MCP protocol. Reintroducing
+# the single-command transport would start two processes for every page.
+rules.append(
+    (
+        core / "library/process.rs",
+        r'"knowledge"\s*,\s*"request"',
+        "reuse the Help MCP process across knowledge reads",
+    )
+)
 for path, pattern, message in rules:
     relative = path.relative_to(crates)
     text = re.sub(r"(?m)^[ \t]*//.*$", "", path.read_text())
