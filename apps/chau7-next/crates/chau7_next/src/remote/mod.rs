@@ -18,6 +18,7 @@
 
 pub mod agent;
 mod env;
+mod replay;
 pub mod host;
 pub mod ipc;
 mod scheduling;
@@ -322,6 +323,7 @@ pub fn record_output(session: u64, data: &[u8], cx: &mut App) {
     let batching = output_batching_enabled();
     let full = entity.update(cx, |rc, _| {
         if !rc.terminal_consumed() {
+            rc.host.remember_output(session, data);
             rc.host.discard_pending_output();
             rc.output_due = None;
             return false;

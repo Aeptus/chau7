@@ -119,3 +119,11 @@ test("core reachability follows the widget and excludes test-only cycles", () =>
   assert.match(failures.join(), /Legacy.swift/);
   assert.match(failures.join(), /Obsolete.swift/);
 });
+
+test("terminal replay requires a bounded same-stream suffix", () => {
+  const valid = readTransit();
+  assert.deepEqual(auditTransit(valid), []);
+  for (const token of ["200_000", "s.end.stream == cursor.stream", "checked_sub(cursor.offset)"]) {
+    assert.match(auditTransit({ ...valid, replay: valid.replay.replace(token, "") }).join(), /bound replay/);
+  }
+});

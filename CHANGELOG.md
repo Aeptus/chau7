@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The Mac can send only the terminal bytes an iPhone missed during a brief disconnect. Older phones still receive full snapshots.
+
 - When a Codex tab has no session ID, the updater identifies the tab and explains how to handle a pending MCP launch.
 
 - The macOS updater can verify Codex histories in explicitly approved linked day folders and require specific panes to have unique, resumable conversations.

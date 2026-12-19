@@ -3,6 +3,7 @@
 import fs from "node:fs";
 
 const files = {
+  replay: "apps/chau7-next/crates/chau7_next/src/remote/replay.rs",
   activity: "apps/chau7-ios/Chau7RemoteApp/RemoteLiveActivityManager.swift",
   diagnostics: "apps/chau7-ios/Chau7RemoteApp/DiagnosticsLog.swift",
   client: "apps/chau7-ios/Chau7RemoteApp/RemoteClient.swift",
@@ -26,6 +27,11 @@ export function readTransit() {
 export function auditTransit(input) {
   const failures = [];
   const fail = (file, message) => failures.push(files[file] + " " + message);
+  if (!/const WINDOW: usize = 200_000;/.test(input.replay) ||
+      !/checked_sub\(cursor.offset\)/.test(input.replay) ||
+      !/s.session == session && s.end.stream == cursor.stream/.test(input.replay)) {
+    fail("replay", "bound replay and verify session, stream and offset");
+  }
   const eventCases = source => source.match(/enum RemoteClientTelemetryEventType[^{]*\{([\s\S]*?)\n\}/)?.[1] ?? "";
   const swift = Array.from(eventCases(input.swiftEvents).matchAll(/^\s*case (\w+)(?:\s*=\s*"(\w+)")?/gm), m => m[2] ?? m[1]);
   const rust = new Set(Array.from(eventCases(input.rustEvents).matchAll(/#\[serde\(rename = "(\w+)"\)\]/g), m => m[1]));
