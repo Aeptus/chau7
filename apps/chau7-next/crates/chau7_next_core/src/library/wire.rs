@@ -1,0 +1,111 @@
+use super::*;
+pub(super) fn validate(v: &Value) -> Result<(), Failure> {
+    if v["schema_version"] != 1 {
+        return Err(Failure::Incompatible);
+    }
+    match (v["ok"].as_bool(), v["status"].as_str()) {
+        (Some(true), Some("ok" | "partial")) => Ok(()),
+        (Some(false), Some("stale")) => Err(Failure::Stale),
+        (Some(false), Some("cancelled")) => Err(Failure::Cancelled),
+        (Some(false), Some("denied")) => Err(Failure::Denied),
+        (Some(false), Some("unavailable")) => Err(Failure::Unavailable),
+        (Some(false), Some("invalid")) => Err(Failure::Invalid),
+        _ => Err(Failure::Incompatible),
+    }
+}
+
+pub(super) fn negotiate(caps: &Value, q: &Query) -> Result<String, Failure> {
+    validate(caps)?;
+    let result = &caps["result"];
+    let methods = &result["input_schema"]["properties"]["operation"]["enum"];
+    if result["server"] != "aethyme-knowledge"
+        || !methods
+            .as_array()
+            .is_some_and(|ops| ops.iter().any(|op| op == q.operation))
+    {
+        return Err(Failure::Incompatible);
+    }
+    let rev = caps["revision"]
+        .as_str()
+        .filter(|s| !s.is_empty() && s.len() <= 256)
+        .ok_or(Failure::Incompatible)?;
+    if q.revision.as_deref().is_some_and(|r| r != rev) {
+        return Err(Failure::Stale);
+    }
+    Ok(rev.into())
+}
+
+pub(super) fn decode(v: Value, query: Query, revision: String) -> Result<Page, Failure> {
+    validate(&v)?;
+    if v["revision"] != revision {
+        return Err(Failure::Stale);
+    }
+    let result = &v["result"];
+    if !result.is_object() {
+        return Err(Failure::Incompatible);
+    }
+    let panel = matches!(query.operation, "telemetry" | "health");
+    let items: Vec<Citation> = if panel {
+        Vec::new()
+    } else {
+        serde_json::from_value(result["citations"].clone()).map_err(|_| Failure::Incompatible)?
+    };
+    if items.len() > 6 || items.len() + query.cursor > 32 {
+        return Err(Failure::TooLarge);
+    }
+    let next = match v.get("next_cursor") {
+        Some(Value::Null) => None,
+        Some(n)
+            if !items.is_empty()
+                && n.as_u64() == Some((query.cursor + items.len()) as u64)
+                && query.cursor + items.len() < 32 =>
+        {
+            Some(query.cursor + items.len())
+        }
+        _ => return Err(Failure::Incompatible),
+    };
+    let diagnostics = summary(query.operation, result);
+    Ok(Page {
+        query,
+        revision,
+        next,
+        partial: v["status"] == "partial",
+        items,
+        diagnostics,
+        elapsed_ms: 0,
+        response_bytes: 0,
+    })
+}
+
+fn summary(op: &str, result: &Value) -> Vec<String> {
+    let number = |v: &Value| {
+        v.as_number()
+            .map(ToString::to_string)
+            .unwrap_or_else(|| "unknown".into())
+    };
+    match op {
+        "telemetry" => {
+            let mut rows = Vec::new();
+            for key in ["baseline", "candidate"] {
+                let s = &result[key];
+                rows.push(format!(
+                    "{key} · {} samples · mean {} ms · coverage {} · unknown {}",
+                    number(&s["samples"]),
+                    number(&s["mean_ms"]),
+                    number(&s["coverage"]),
+                    number(&s["unknown"])
+                ));
+            }
+            rows.push(format!("Difference · {} ms", number(&result["delta_ms"])));
+            rows
+        }
+        "health" => [
+            "samples", "current", "archived", "unknown", "disputed", "coverage",
+        ]
+        .into_iter()
+        .map(|k| format!("{k} · {}", number(&result[k])))
+        .collect(),
+        "review" => vec!["Human review required. No claim has been changed.".into()],
+        _ => Vec::new(),
+    }
+}

@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- With the optional Aethyme library enabled, press Return in Help to search public evidence, check its revision, and open related material. Bundled topics remain available offline.
+
 - When a Codex tab has no session ID, the updater identifies the tab and explains how to handle a pending MCP launch.
 
 - The macOS updater can verify Codex histories in explicitly approved linked day folders and require specific panes to have unique, resumable conversations.

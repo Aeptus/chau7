@@ -52,6 +52,7 @@ pub mod json_pretty;
 pub mod key_encoding;
 pub mod kitty_keyboard;
 pub mod l10n;
+pub mod library;
 pub mod line_timestamps;
 pub mod link_detect;
 pub mod llm_provider;
