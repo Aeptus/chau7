@@ -15,6 +15,7 @@ while IFS= read -r line; do
     *'"method":"tools/call"'*)
        [ "$initialized" = 1 ] || exit 5
        case "$line" in *'"collection":"public"'*) ;; *) exit 6 ;; esac
+       error=false
        case "$line" in
          *'"operation":"capabilities"'*)
            echo "probe" >> probes
@@ -22,11 +23,14 @@ while IFS= read -r line; do
            text='{\"schema_version\":1,\"ok\":true,\"status\":\"ok\",\"revision\":\"'"$pin"'\",\"result\":{\"server\":\"aethyme-knowledge\",\"write_authorized\":false,\"collections\":[\"public\"],\"input_schema\":{\"properties\":{\"operation\":{\"enum\":[\"search\"]}}}}}' ;;
          *'"request":"delay"'*) touch waiting; exec sleep 15 ;;
          *'"request":"oversize"'*) printf '%140000d\n' 0; exit 0 ;;
-         *'"revision":"pin"'*) text='{\"schema_version\":1,\"ok\":true,\"status\":\"partial\",\"revision\":\"pin\",\"next_cursor\":null,\"result\":{\"citations\":[]}}' ;;
+         *'"revision":"pin"'*) if [ -e moved ]; then
+              error=true
+              text='{\"schema_version\":1,\"ok\":false,\"status\":\"stale\"}'
+           else text='{\"schema_version\":1,\"ok\":true,\"status\":\"partial\",\"revision\":\"pin\",\"next_cursor\":null,\"result\":{\"citations\":[]}}'; fi ;;
          *) exit 7 ;;
        esac
        case "$line" in *'"request":"wrong"'*) id=101 ;; esac
-       result='{"isError":false,"content":[{"type":"text","text":"'"$text"'"}]}' ;;
+       result='{"isError":'"$error"',"content":[{"type":"text","text":"'"$text"'"}]}' ;;
     *) exit 8 ;;
   esac
   id=$((id+1))
@@ -75,7 +79,7 @@ fn search(text: &str) -> Query {
 
 #[test]
 fn shared_child_rechecks_each_pin() {
-    let (_fixture, client) = setup();
+    let (fixture, client) = setup();
     let first = client
         .fetch(
             Query {
@@ -99,9 +103,16 @@ fn shared_child_rechecks_each_pin() {
             .unwrap_err(),
         Failure::Stale
     );
-    for (file, count) in [("launches", 1), ("probes", 3)] {
+    // Stale replies invalidate the negotiated pin, but leave the stream usable.
+    assert_eq!(
+        client
+            .fetch(search("four"), &Cancellation::default())
+            .unwrap_err(),
+        Failure::Stale
+    );
+    for (file, count) in [("launches", 1), ("probes", 2)] {
         assert_eq!(
-            std::fs::read_to_string(client.root.join(file))
+            std::fs::read_to_string(fixture.0.join(file))
                 .unwrap()
                 .lines()
                 .count(),
@@ -112,7 +123,7 @@ fn shared_child_rechecks_each_pin() {
 
 #[test]
 fn failed_transport_is_discarded() {
-    let (_fixture, client) = setup();
+    let (fixture, client) = setup();
     for (text, expected) in [
         ("wrong", Failure::Incompatible),
         ("oversize", Failure::TooLarge),
@@ -124,11 +135,12 @@ fn failed_transport_is_discarded() {
             expected
         );
     }
+    assert_reaped(&fixture);
     client
         .fetch(search("retry"), &Cancellation::default())
         .unwrap();
     assert_eq!(
-        std::fs::read_to_string(client.root.join("launches"))
+        std::fs::read_to_string(fixture.0.join("launches"))
             .unwrap()
             .lines()
             .count(),
@@ -138,7 +150,7 @@ fn failed_transport_is_discarded() {
 
 #[test]
 fn cancelling_an_active_read_allows_a_fresh_child() {
-    let (_fixture, client) = setup();
+    let (fixture, client) = setup();
     let cancel = Cancellation::default();
     let token = cancel.clone();
     let reader = client.clone();
@@ -150,11 +162,12 @@ fn cancelling_an_active_read_allows_a_fresh_child() {
     assert!(client.root.join("waiting").exists());
     cancel.cancel();
     assert_eq!(handle.join().unwrap().unwrap_err(), Failure::Cancelled);
+    assert_reaped(&fixture);
     client
         .fetch(search("retry"), &Cancellation::default())
         .unwrap();
     assert_eq!(
-        std::fs::read_to_string(client.root.join("launches"))
+        std::fs::read_to_string(fixture.0.join("launches"))
             .unwrap()
             .lines()
             .count(),
@@ -164,7 +177,7 @@ fn cancelling_an_active_read_allows_a_fresh_child() {
 
 #[test]
 fn concurrent_clones_keep_request_ids_in_order() {
-    let (_fixture, client) = setup();
+    let (fixture, client) = setup();
     let another = client.clone();
     let pending =
         std::thread::spawn(move || another.fetch(search("one"), &Cancellation::default()));
@@ -174,10 +187,85 @@ fn concurrent_clones_keep_request_ids_in_order() {
     assert_eq!(result.query.text, "two");
     assert_eq!(pending.join().unwrap().unwrap().query.text, "one");
     assert_eq!(
-        std::fs::read_to_string(client.root.join("launches"))
+        std::fs::read_to_string(fixture.0.join("launches"))
             .unwrap()
             .lines()
             .count(),
         1
     );
+}
+
+// A zombie still has a PID. Check the actual fixture children after the
+// asynchronous I/O worker has had a chance to wait for each one.
+fn assert_reaped(fixture: &Fixture) {
+    let ids = std::fs::read_to_string(fixture.0.join("launches")).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    for id in ids.lines() {
+        loop {
+            let output = std::process::Command::new("ps")
+                .args(["-p", id, "-o", "pid="])
+                .output()
+                .unwrap();
+            if output.status.code() == Some(1) && output.stdout.is_empty() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "child {id} still present: {output:?}"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+#[test]
+fn closing_the_last_reader_reaps_the_child_after_each_reopen() {
+    let (fixture, client) = setup();
+    for _ in 0..3 {
+        let reader = Library {
+            binary: client.binary.clone(),
+            root: client.root.clone(),
+            session: Default::default(),
+        };
+        let other = reader.clone();
+        let token = Cancellation::default();
+        reader.fetch(search("open"), &token).unwrap();
+        drop(reader);
+        for _ in 0..20 {
+            other.fetch(search("repeat"), &token).unwrap();
+        }
+        other
+            .fetch(
+                Query {
+                    revision: None,
+                    ..search("fresh")
+                },
+                &token,
+            )
+            .unwrap();
+        assert_eq!(
+            other
+                .fetch(
+                    Query {
+                        operation: "read",
+                        ..search("unsupported")
+                    },
+                    &token
+                )
+                .unwrap_err(),
+            Failure::Incompatible
+        );
+        other.fetch(search("recover"), &token).unwrap();
+        drop(other);
+        assert_reaped(&fixture);
+    }
+    for (file, count) in [("launches", 6), ("probes", 12)] {
+        assert_eq!(
+            std::fs::read_to_string(fixture.0.join(file))
+                .unwrap()
+                .lines()
+                .count(),
+            count
+        );
+    }
 }

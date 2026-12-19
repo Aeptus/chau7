@@ -27,12 +27,24 @@ impl Session {
                 return Err(Failure::Incompatible);
             }
         }
-        let caps = self.tool(
-            json!({"schema_version":1,"operation":"capabilities","collection":"public"}),
-            cancel,
-            deadline,
-        )?;
-        let revision = wire::negotiate(&caps, &query)?;
+        // The child's public read-only mode and supported methods are fixed
+        // at startup. A pinned call still checks its revision at the server
+        // and in decode. New searches must discover the current revision.
+        let revision = match &self.negotiated {
+            Some((op, pin)) if *op == query.operation && query.revision.as_ref() == Some(pin) => {
+                pin.clone()
+            }
+            _ => {
+                let caps = self.tool(
+                    json!({"schema_version":1,"operation":"capabilities","collection":"public"}),
+                    cancel,
+                    deadline,
+                )?;
+                let revision = wire::negotiate(&caps, &query)?;
+                self.negotiated = Some((query.operation, revision.clone()));
+                revision
+            }
+        };
         let response = self.tool(
             json!({
                "schema_version": 1,
@@ -97,7 +109,7 @@ impl Session {
         }
         self.sequence = self.sequence.checked_add(1).ok_or(Failure::Unavailable)?;
         let frame = json!({"jsonrpc":"2.0","id":self.sequence,"method":method,"params":params});
-        request.extend_from_slice(frame.to_string().as_bytes());
+        serde_json::to_writer(&mut request, &frame).map_err(|_| Failure::Incompatible)?;
         request.push(b'\n');
         if request.len() > MAX {
             return Err(Failure::TooLarge);

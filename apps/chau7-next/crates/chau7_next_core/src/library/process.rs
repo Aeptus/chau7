@@ -15,7 +15,9 @@ type Frame = Result<Vec<u8>, Failure>;
 #[derive(Debug)]
 pub(super) struct Session {
     child: Arc<Mutex<Child>>,
-    sender: mpsc::Sender<(Vec<u8>, mpsc::Sender<Frame>)>,
+    sender: mpsc::Sender<Vec<u8>>,
+    replies: mpsc::Receiver<Frame>,
+    negotiated: Option<(&'static str, String)>,
     sequence: u64,
     bytes: usize,
 }
@@ -50,7 +52,11 @@ pub(super) fn fetch(
         _ => Session::start(client)?,
     };
     let result = session.page(query, cancel, deadline);
-    if result.is_ok() {
+    if matches!(result, Err(Failure::Stale)) {
+        // A complete stale reply leaves framing intact. Re-negotiate next time.
+        session.negotiated = None;
+        *slot = Some(session);
+    } else if result.is_ok() {
         *slot = Some(session);
     } else {
         // Unblock a pending pipe read/write. The I/O worker owns reaping.
@@ -85,11 +91,14 @@ impl Session {
         let mut output = BufReader::new(child.stdout.take().unwrap());
         let child = Arc::new(Mutex::new(child));
         let service = child.clone();
-        let (sender, receiver) = mpsc::channel::<(Vec<u8>, mpsc::Sender<Frame>)>();
+        // The session lock permits just one outstanding exchange. An interrupted
+        // exchange discards both channels so no later caller can consume its reply.
+        let (sender, receiver) = mpsc::channel::<Vec<u8>>();
+        let (reply, replies) = mpsc::channel();
         let worker = std::thread::Builder::new()
             .name("library-io".into())
             .spawn(move || {
-                while let Ok((request, reply)) = receiver.recv_timeout(IDLE) {
+                while let Ok(request) = receiver.recv_timeout(IDLE) {
                     let result = exchange(&mut input, &mut output, &request);
                     let failed = result.is_err();
                     if reply.send(result).is_err() || failed {
@@ -111,6 +120,8 @@ impl Session {
         Ok(Self {
             child,
             sender,
+            replies,
+            negotiated: None,
             sequence: 0,
             bytes: 0,
         })
@@ -118,13 +129,12 @@ impl Session {
 
     fn exchange(&mut self, request: Vec<u8>, cancel: &Cancellation, deadline: Instant) -> Frame {
         check(cancel, deadline)?;
-        let (tx, rx) = mpsc::channel();
         self.sender
-            .send((request, tx))
+            .send(request)
             .map_err(|_| Failure::Unavailable)?;
         loop {
             check(cancel, deadline)?;
-            match rx.recv_timeout(POLL) {
+            match self.replies.recv_timeout(POLL) {
                 Ok(result) => {
                     let bytes = result?;
                     self.bytes += bytes.len();

@@ -37,12 +37,12 @@ pub(super) fn negotiate(caps: &Value, q: &Query) -> Result<String, Failure> {
     Ok(rev.into())
 }
 
-pub(super) fn decode(v: Value, query: Query, revision: String) -> Result<Page, Failure> {
+pub(super) fn decode(mut v: Value, query: Query, revision: String) -> Result<Page, Failure> {
     validate(&v)?;
     if v["revision"] != revision {
         return Err(Failure::Stale);
     }
-    let result = &v["result"];
+    let result = &mut v["result"];
     if !result.is_object() {
         return Err(Failure::Incompatible);
     }
@@ -50,8 +50,13 @@ pub(super) fn decode(v: Value, query: Query, revision: String) -> Result<Page, F
     let items: Vec<Citation> = if panel {
         Vec::new()
     } else {
-        serde_json::from_value(result["citations"].clone()).map_err(|_| Failure::Incompatible)?
+        let citations = result
+            .get_mut("citations")
+            .ok_or(Failure::Incompatible)?
+            .take();
+        serde_json::from_value(citations).map_err(|_| Failure::Incompatible)?
     };
+    let diagnostics = summary(query.operation, result);
     if items.len() > 6 || items.len() + query.cursor > 32 {
         return Err(Failure::TooLarge);
     }
@@ -66,7 +71,6 @@ pub(super) fn decode(v: Value, query: Query, revision: String) -> Result<Page, F
         }
         _ => return Err(Failure::Incompatible),
     };
-    let diagnostics = summary(query.operation, result);
     Ok(Page {
         query,
         revision,
