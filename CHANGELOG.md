@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- On iPhone, start the next draft while the previous command sends. Terminal and approval controls take up less space. Touch and hold the input field to paste.
+
 - iPhone keeps the last terminal view through reconnects. Settings → Terminal History enables encrypted offline reading for up to eight sessions. Saved output stays read-only until the Mac confirms the terminal.
 
 - The Mac can send only the terminal bytes an iPhone missed during a brief disconnect. Older phones still receive full snapshots. Closing a terminal or stopping the agent releases its replay buffer.

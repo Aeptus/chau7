@@ -1129,72 +1129,56 @@ final class RemoteStreamingPerformanceWindowTests: XCTestCase {
 final class RemoteTransportTests: XCTestCase {
     func testComposerSubmissionRetainsDraftOnFailureAndNeverRetriesItAutomatically() {
         var submission = RemoteInputSubmissionState()
-        let sendID = UUID()
-        XCTAssertTrue(submission.begin(id: sendID, text: "rm -rf /tmp/example"))
-        XCTAssertFalse(submission.begin(id: UUID(), text: "rm -rf /tmp/example"), "pending submission cannot be sent twice")
-
-        let result = submission.resolve(
-            id: sendID,
-            outcome: .failed("socket closed"),
-            currentDraft: "rm -rf /tmp/example"
-        )
-
-        XCTAssertEqual(result?.draft, "rm -rf /tmp/example")
-        XCTAssertEqual(result?.transportCompleted, false)
-        XCTAssertEqual(result?.deliveryUncertain, true)
+        let id = UUID()
+        submission.draft = "deploy"
+        XCTAssertEqual(submission.begin(id: id), "deploy")
+        XCTAssertTrue(submission.resolve(id: id, outcome: .failed("socket closed")))
+        XCTAssertEqual(submission.draft, "deploy")
         XCTAssertFalse(submission.isPending)
-        XCTAssertTrue(submission.requiresRetryAcknowledgement)
-        XCTAssertFalse(submission.begin(id: UUID(), text: "rm -rf /tmp/example"), "retry requires an explicit acknowledgement")
-        XCTAssertNil(
-            submission.resolve(id: sendID, outcome: .transportCompleted, currentDraft: "rm -rf /tmp/example"),
-            "a late or duplicate callback cannot clear the retained command"
-        )
+        XCTAssertNil(submission.begin(id: UUID()))
+        XCTAssertFalse(submission.resolve(id: id, outcome: .transportCompleted))
         submission.acknowledgeDeliveryUncertainty()
-        XCTAssertTrue(submission.begin(id: UUID(), text: "rm -rf /tmp/example"), "the user can choose to retry after inspecting delivery")
+        XCTAssertEqual(submission.begin(id: UUID()), "deploy")
     }
 
-    func testComposerClearsOnlyTheDraftThatWasSuccessfullySubmitted() {
+    func testSlowSendAllowsEditingEvenAnIdenticalNextCommand() {
         var submission = RemoteInputSubmissionState()
-        let sendID = UUID()
-        XCTAssertTrue(submission.begin(id: sendID, text: "echo first"))
-
-        let result = submission.resolve(
-            id: sendID,
-            outcome: .transportCompleted,
-            currentDraft: "echo first"
-        )
-
-        XCTAssertEqual(result?.draft, "")
-        XCTAssertEqual(result?.transportCompleted, true)
-        XCTAssertEqual(result?.deliveryUncertain, false)
-        XCTAssertFalse(submission.requiresRetryAcknowledgement)
-
-        let editedID = UUID()
-        XCTAssertTrue(submission.begin(id: editedID, text: "echo sent"))
-        let editedDraft = submission.resolve(
-            id: editedID,
-            outcome: .transportCompleted,
-            currentDraft: "new draft"
-        )
-        XCTAssertEqual(editedDraft?.draft, "new draft", "a completion only clears the text it submitted")
+        let id = UUID()
+        XCTAssertNil(submission.begin(id: id))
+        submission.draft = "pwd"
+        XCTAssertEqual(submission.begin(id: id), "pwd")
+        XCTAssertTrue(submission.draft.isEmpty)
+        submission.draft = "pwd"
+        XCTAssertNil(submission.begin(id: UUID()))
+        XCTAssertTrue(submission.resolve(id: id, outcome: .transportCompleted))
+        XCTAssertEqual(submission.draft, "pwd")
+        XCTAssertTrue(submission.canSubmit)
     }
 
-    func testIndeterminateComposerSendRetainsDraftUntilUserAcknowledges() {
+    func testIndeterminateSendKeepsBothTextsUntilAcknowledgement() {
         var submission = RemoteInputSubmissionState()
-        let sendID = UUID()
-        XCTAssertTrue(submission.begin(id: sendID, text: "deploy production"))
-
-        let result = submission.resolve(
-            id: sendID,
-            outcome: .indeterminate,
-            currentDraft: "deploy production"
-        )
-
-        XCTAssertEqual(result?.draft, "deploy production")
-        XCTAssertEqual(result?.deliveryUncertain, true)
-        XCTAssertFalse(submission.begin(id: UUID(), text: "deploy production"))
+        let id = UUID()
+        submission.draft = "deploy"
+        XCTAssertEqual(submission.begin(id: id), "deploy")
+        submission.draft = "status"
+        XCTAssertTrue(submission.resolve(id: id, outcome: .indeterminate))
+        XCTAssertEqual(submission.uncertainText, "deploy")
+        XCTAssertNil(submission.begin(id: UUID()))
         submission.acknowledgeDeliveryUncertainty()
-        XCTAssertTrue(submission.begin(id: UUID(), text: "deploy production"))
+        XCTAssertNil(submission.uncertainText)
+        XCTAssertEqual(submission.begin(id: UUID()), "status")
+    }
+
+    func testImmediateRejectionRestoresDraftAndStaleCallbacksCannotSettleRetry() {
+        var submission = RemoteInputSubmissionState()
+        let id = UUID()
+        submission.draft = "pwd"
+        XCTAssertEqual(submission.begin(id: id), "pwd")
+        submission.cancel(id: id)
+        XCTAssertEqual(submission.begin(id: UUID()), "pwd")
+        submission.cancel(id: id)
+        XCTAssertFalse(submission.resolve(id: id, outcome: .indeterminate))
+        XCTAssertTrue(submission.isPending)
     }
 
     func testOldGenerationSendCompletionIsAmbiguous() {
@@ -1850,14 +1834,13 @@ final class PairingPayloadValidatorTests: XCTestCase {
 final class RemoteTerminalDraftsTests: XCTestCase {
     func testDraftsRemainBoundToTheirTerminalWhenAnotherSendCompletes() {
         var drafts = RemoteTerminalDrafts()
-        drafts[1] = "first"
-        drafts[2] = "second"
-        var send = RemoteInputSubmissionState()
+        drafts[1].draft = "first"
+        drafts[2].draft = "second"
         let id = UUID()
-        XCTAssertTrue(send.begin(id: id, text: drafts[1]))
-        let result = send.resolve(id: id, outcome: .transportCompleted, currentDraft: drafts[1])
-        drafts[1] = result?.draft ?? "unexpected"
-        XCTAssertEqual(drafts[1], "")
-        XCTAssertEqual(drafts[2], "second")
+        XCTAssertEqual(drafts[1].begin(id: id), "first")
+        XCTAssertTrue(drafts[2].canSubmit)
+        XCTAssertTrue(drafts[1].resolve(id: id, outcome: .transportCompleted))
+        XCTAssertTrue(drafts[1].isEmpty)
+        XCTAssertEqual(drafts[2].draft, "second")
     }
 }

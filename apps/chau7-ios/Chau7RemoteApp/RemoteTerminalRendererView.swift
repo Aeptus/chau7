@@ -105,19 +105,10 @@ struct RemoteTerminalRendererView: View {
         }
         .overlay(alignment: .bottomTrailing) {
             if isAwayFromBottom {
-                Button {
+                JumpToLatestButton {
                     client.terminalRenderer.scrollActive(toNormalized: 0)
-                } label: {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(Color.accentColor, in: Circle())
-                        .shadow(radius: 4, y: 2)
                 }
-                .accessibilityLabel("Jump to latest output")
-                .padding(.trailing, 14)
-                .padding(.bottom, 14)
+                .padding(6)
                 .transition(.scale.combined(with: .opacity))
             }
         }

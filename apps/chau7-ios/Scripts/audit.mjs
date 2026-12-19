@@ -91,6 +91,15 @@ export function audit({ sources, images, resources, project, settings = [], core
       if (/Task\s*\{\s*await \w+\.submit\(/.test(code)) failures.push(file + " lock before starting submission");
       if (/\b(?:tabs|entries|pendingApprovals)\.sorted\b/.test(code)) failures.push(file + " sort outside rendering");
     }
+    if (file.endsWith("/RemoteTerminalComposer.swift") && /\.(?:sendInput|sendKeyInput|sendEncrypted)\s*\(/.test(code)) {
+      failures.push(file + " keep native editing local");
+    }
+    if (/\/Terminal(?:View|InputPanel)\.swift$/.test(file)) {
+      if (/\bPasteButton\s*\(/.test(code)) failures.push(file + " use native paste in the editor");
+      if (/\bRemoteTerminalComposer\([\s\S]*?\n\s*\)\s*\.disabled\([^)]*isPending/.test(code)) {
+        failures.push(file + " keep the draft editable during delivery");
+      }
+    }
     if (file.endsWith("/RemoteClient.swift")) {
       const pairing = code.match(/var pairingInfo:[\s\S]*?\n    \}/)?.[0] ?? "";
       if (!/approvalHistory\.removeAll\(/.test(pairing)) failures.push(file + " clear approval history on pairing change");

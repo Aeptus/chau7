@@ -43,72 +43,68 @@ struct PendingStateFetchFence: Equatable {
 /// Drafts stay with the terminal they were written for, including when a
 /// send completes after the user has switched tabs.
 struct RemoteTerminalDrafts {
-    private var drafts: [UInt32: String] = [:]
+    private var entries: [UInt32: RemoteInputSubmissionState] = [:]
 
-    subscript(tabID: UInt32) -> String {
-        get { drafts[tabID, default: ""] }
-        set { drafts[tabID] = newValue.isEmpty ? nil : newValue }
+    subscript(tabID: UInt32) -> RemoteInputSubmissionState {
+        get { entries[tabID, default: RemoteInputSubmissionState()] }
+        set { entries[tabID] = newValue.isEmpty ? nil : newValue }
     }
 }
 
-/// UI-side lifecycle for one composer submission. A terminal command is
-/// never retried automatically: after an asynchronous error or socket change,
-/// delivery may be ambiguous and the draft stays available for inspection.
-struct RemoteInputSubmissionState: Equatable {
-    struct Resolution: Equatable {
-        let draft: String
-        let transportCompleted: Bool
-        let deliveryUncertain: Bool
+/// Move the submitted text out of the editor immediately. Only the matching
+/// callback may settle it, even when the next draft is identical.
+struct RemoteInputSubmissionState {
+    private enum Delivery {
+        case idle
+        case sending(UUID, String)
+        case uncertain(String)
     }
 
-    private(set) var pendingID: UUID?
-    private var submittedText: String?
-    private(set) var requiresRetryAcknowledgement = false
+    var draft = ""
+    private var delivery = Delivery.idle
 
-    var isPending: Bool { pendingID != nil }
+    var isPending: Bool {
+        if case .sending = delivery { return true }
+        return false
+    }
 
-    mutating func begin(id: UUID, text: String) -> Bool {
-        guard !text.isEmpty, pendingID == nil, !requiresRetryAcknowledgement else { return false }
-        pendingID = id
-        submittedText = text
-        return true
+    var uncertainText: String? {
+        if case let .uncertain(text) = delivery { return text }
+        return nil
+    }
+
+    var isEmpty: Bool { draft.isEmpty && !isPending && uncertainText == nil }
+    var canSubmit: Bool { !draft.isEmpty && !isPending && uncertainText == nil }
+
+    mutating func begin(id: UUID) -> String? {
+        guard canSubmit else { return nil }
+        let text = draft
+        delivery = .sending(id, text)
+        draft = ""
+        return text
     }
 
     mutating func acknowledgeDeliveryUncertainty() {
-        requiresRetryAcknowledgement = false
+        if case .uncertain = delivery { delivery = .idle }
     }
 
+    /// Synchronous refusal happens before editing can resume.
     mutating func cancel(id: UUID) {
-        guard pendingID == id else { return }
-        pendingID = nil
-        submittedText = nil
+        guard case let .sending(current, text) = delivery, current == id else { return }
+        delivery = .idle
+        draft = text
     }
 
-    mutating func resolve(
-        id: UUID,
-        outcome: RemoteSendOutcome,
-        currentDraft: String
-    ) -> Resolution? {
-        guard pendingID == id, let submittedText else { return nil }
-        pendingID = nil
-        self.submittedText = nil
-
+    mutating func resolve(id: UUID, outcome: RemoteSendOutcome) -> Bool {
+        guard case let .sending(current, text) = delivery, current == id else { return false }
         switch outcome {
         case .transportCompleted:
-            requiresRetryAcknowledgement = false
-            return Resolution(
-                draft: currentDraft == submittedText ? "" : currentDraft,
-                transportCompleted: true,
-                deliveryUncertain: false
-            )
+            delivery = .idle
         case .failed, .indeterminate:
-            requiresRetryAcknowledgement = true
-            return Resolution(
-                draft: currentDraft,
-                transportCompleted: false,
-                deliveryUncertain: true
-            )
+            delivery = .uncertain(text)
+            if draft.isEmpty { draft = text }
         }
+        return true
     }
 }
 

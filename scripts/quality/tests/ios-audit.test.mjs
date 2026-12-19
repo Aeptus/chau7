@@ -17,6 +17,22 @@ test("iOS audit runs before native work in affected and full CI", () => {
   assert.deepEqual(audit(inputs), []);
 });
 
+test("keep terminal editing local and available during a send", () => {
+  const panel = "Chau7RemoteApp/TerminalInputPanel.swift";
+  const editor = "Chau7RemoteApp/RemoteTerminalComposer.swift";
+  const failures = check("", { sources: {
+    [panel]: "RemoteTerminalComposer(text: binding\n).disabled(submission.isPending)\nPasteButton(payloadType: String.self)",
+    [editor]: "func textViewDidChange() { client.sendInput(text) }",
+  } }).join();
+  assert.match(failures, /keep native editing local/);
+  assert.match(failures, /keep the draft editable/);
+  assert.match(failures, /use native paste/);
+  assert.deepEqual(check("", { sources: {
+    [panel]: "RemoteTerminalComposer(text: binding\n)\nButton(action: submit).disabled(submission.isPending)",
+    [editor]: "parent.text = textView.text",
+  } }), []);
+});
+
 test("reject dead UI, stale recovery text and orphan assets but keep generated images and framework callbacks", () => {
   assert.deepEqual(check("func metadataOutput() {}\nlet image = Image(.activityLogo)", { images: ["ActivityLogo"] }), []);
   assert.match(check("struct NeverShown: View {} // NeverShown()").join(), /unreferenced NeverShown/);
