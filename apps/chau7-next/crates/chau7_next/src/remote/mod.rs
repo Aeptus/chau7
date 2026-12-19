@@ -18,9 +18,9 @@
 
 pub mod agent;
 mod env;
-mod replay;
 pub mod host;
 pub mod ipc;
+mod replay;
 mod scheduling;
 pub mod snapshot;
 pub mod viewer_ui;

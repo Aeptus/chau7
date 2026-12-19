@@ -50,6 +50,10 @@ struct Stream {
 pub(super) struct Replay(VecDeque<Stream>);
 
 impl Replay {
+    pub fn retain(&mut self, present: impl Fn(u64) -> bool) {
+        self.0.retain(|stream| present(stream.session));
+    }
+
     pub fn checkpoint(&mut self, session: u64) -> Cursor {
         self.0.retain(|s| s.session != session);
         if self.0.len() >= STREAMS {

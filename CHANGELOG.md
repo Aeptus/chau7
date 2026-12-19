@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - iPhone keeps the last terminal view through reconnects. Settings → Terminal History enables encrypted offline reading for up to eight sessions. Saved output stays read-only until the Mac confirms the terminal.
 
-- The Mac can send only the terminal bytes an iPhone missed during a brief disconnect. Older phones still receive full snapshots.
+- The Mac can send only the terminal bytes an iPhone missed during a brief disconnect. Older phones still receive full snapshots. Closing a terminal or stopping the agent releases its replay buffer.
 
 - When a Codex tab has no session ID, the updater identifies the tab and explains how to handle a pending MCP launch.
 

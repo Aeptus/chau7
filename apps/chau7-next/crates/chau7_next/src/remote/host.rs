@@ -747,6 +747,8 @@ impl RemoteHost {
 
     /// The agent was stopped (`stopAgent`).
     pub fn on_agent_stopped(&mut self) {
+        self.replay = Replay::default();
+        self.resume_enabled = false;
         self.output_timing = false;
         self.pending_output = None;
         self.pending_protected.clear();
@@ -1771,6 +1773,8 @@ impl RemoteHost {
             log::info!("Remote: no controllable tabs");
         }
         let descriptors = self.registry.rebuild(&Self::entries(&tabs, selected));
+        self.replay
+            .retain(|session| self.registry.tab_id_for_session(session).is_some());
         self.selected_tab_id = selected.and_then(|k| self.registry.tab_id(k));
         if !self.full() || (!force && self.last_tab_list.as_ref() == Some(&descriptors)) {
             return false;
@@ -2951,6 +2955,45 @@ pub(crate) mod tests {
                 RemoteFrameType::TerminalGridSnapshot
             ]
         );
+    }
+
+    #[test]
+    fn viewport_renewal_is_silent_and_explicit_resume_does_not_duplicate_a_pending_batch() {
+        let (mut host, mut env, mut out) = connected();
+        host.handle_frame(
+            frame(
+                RemoteFrameType::SessionReady,
+                0,
+                r#"{"terminal_resume":true}"#,
+            ),
+            &mut env,
+            &mut out,
+        );
+        host.handle_frame(client_state("replay"), &mut env, &mut out);
+        out.clear();
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        let snap = out
+            .iter()
+            .find(|f| f.frame_type() == Some(RemoteFrameType::Snapshot))
+            .unwrap();
+        let stream = uuid::Uuid::from_slice(&snap.payload[1..17]).unwrap();
+        out.clear();
+        host.record_output(200, b"pending");
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        assert!(out.is_empty());
+        let request = serde_json::json!({"cols":42, "rows":30, "subscribe":true,
+            "resume":{"stream":stream,"offset":0}});
+        host.handle_frame(
+            frame(RemoteFrameType::TerminalViewport, 2, &request.to_string()),
+            &mut env,
+            &mut out,
+        );
+        assert_eq!(&out[0].payload[25..], b"pending");
+        assert!(!host.has_pending_output());
+        assert_eq!(env.selected, Some(10));
+        env.tabs.pop();
+        host.send_tab_list(&mut env, &mut out, false);
+        assert!(host.replay.append(200, b"closed").is_none());
     }
 
     #[test]
