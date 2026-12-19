@@ -3,6 +3,7 @@
 import fs from "node:fs";
 
 const files = {
+  history: "apps/chau7-ios/Chau7RemoteApp/RemoteTerminalHistory.swift",
   replay: "apps/chau7-next/crates/chau7_next/src/remote/replay.rs",
   activity: "apps/chau7-ios/Chau7RemoteApp/RemoteLiveActivityManager.swift",
   diagnostics: "apps/chau7-ios/Chau7RemoteApp/DiagnosticsLog.swift",
@@ -31,6 +32,14 @@ export function auditTransit(input) {
       !/checked_sub\(cursor.offset\)/.test(input.replay) ||
       !/s.session == session && s.end.stream == cursor.stream/.test(input.replay)) {
     fail("replay", "bound replay and verify session, stream and offset");
+  }
+  if (!input.history.includes("static let flag: UInt8 = 0x04") ||
+      !input.replay.includes("const POSITIONED: u8 = 0x04") ||
+      !input.history.includes("AES.GCM.seal(") ||
+      !input.history.includes(".completeFileProtection") ||
+      !input.client.includes("historyFile(for: oldValue).clear()") ||
+      !input.client.includes("hasLiveMacInventory && confirmedTerminalID == tabID")) {
+    fail("history", "protect offline history, clear on peer change and require a confirmed terminal");
   }
   const eventCases = source => source.match(/enum RemoteClientTelemetryEventType[^{]*\{([\s\S]*?)\n\}/)?.[1] ?? "";
   const swift = Array.from(eventCases(input.swiftEvents).matchAll(/^\s*case (\w+)(?:\s*=\s*"(\w+)")?/gm), m => m[2] ?? m[1]);

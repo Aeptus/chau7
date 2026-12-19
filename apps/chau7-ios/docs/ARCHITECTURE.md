@@ -91,6 +91,37 @@ single-subscription model bounds Mac CPU, relay traffic, and iPhone battery use
 while the per-tab replay cache keeps recently viewed content ready for fast
 switching.
 
+#### Offline reading and recovery
+
+A transient disconnect keeps the renderer and the last text on screen. Settings
+can enable a local encrypted cache for 1, 24 or 168 hours. It defaults to off.
+The cache holds up to eight viewed tabs, 200,000 bytes of text per tab, any
+incomplete UTF-8 suffix, the latest alternate-screen grid up to 800,000 bytes,
+and each tab's cursor. The iPhone coalesces saves for five seconds and queues
+a save on backgrounding. The system can evict the cache.
+
+The app derives a local AES-GCM key from the Keychain device key and paired
+Mac identity using HKDF-SHA256. It stores a protected file in Caches. Turning
+storage off, switching peers, forgetting the Mac or explicitly disconnecting
+clears the file. On launch only authenticated, unexpired entries are restored.
+The tab picker works offline. Terminal input requires both live inventory and
+an authoritative checkpoint for the selected tab.
+
+The phone advertises `terminal_resume` in SESSION_READY. A supporting Mac
+echoes it in TAB_LIST and waits for the subscription. TAB_SWITCH and
+TERMINAL_VIEWPORT can carry `resume` with a stream UUID and byte offset.
+An explicit viewport subscription uses `subscribe: true`, unlike a lease renewal.
+The Mac tracks up to eight viewed PTYs and 200,000 raw bytes each. A new
+baseline rotates the UUID. Missing, mismatched or expired cursors get a full
+replacement. Numeric tab IDs alone never establish continuity.
+
+For negotiated SNAPSHOT and OUTPUT frames, flag `0x04` indicates a 25-byte
+prefix inside encryption. A mode byte (0 for replacement, 1 for delta) precedes
+16 UUID bytes and a little-endian UInt64 offset. Deltas start at that offset.
+Only PTY bytes count toward the next offset. The optional OUTPUT timing header
+follows the prefix. A mismatched delta triggers CHECKPOINT_REQUEST. Legacy
+peers continue using unprefixed snapshots.
+
 #### Streaming latency diagnostics
 
 Each timed output frame carries its macOS capture and send timestamps. iOS then

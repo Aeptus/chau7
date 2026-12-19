@@ -54,6 +54,11 @@ final class RemoteClient {
     private(set) var isConnected = false {
         didSet {
             guard oldValue != isConnected else { return }
+            if !isConnected {
+                confirmedTerminalID = nil
+                hasLiveMacInventory = false
+                remoteSubscribedTabID = nil
+            }
             DiagnosticsLog.shared.info(.connection, "Connection state changed", [
                 "connected": isConnected ? "true" : "false"
             ])
@@ -88,7 +93,7 @@ final class RemoteClient {
     /// Features the connected Mac advertised in its tab list. Empty against
     /// older Macs — senders must fall back (e.g. escape text over .input).
     private(set) var macCapabilities: Set<String> = []
-    @ObservationIgnored private var hasLiveMacInventory = false
+    private(set) var hasLiveMacInventory = false
 
     // MARK: - Pairing (persisted in Keychain)
 
@@ -142,6 +147,11 @@ final class RemoteClient {
     var pairingInfo: PairingInfo? {
         didSet {
             if oldValue != pairingInfo {
+                // On an unlock retry the old value is nil. Keep the saved
+                // archive until we can authenticate it with the real key.
+                if let oldValue {
+                    historyFile(for: oldValue).clear()
+                }
                 // Every connect attempt reassigns the same pairing; only a
                 // real change is worth a Keychain write.
                 if !isPairingUnconfirmed {
@@ -209,6 +219,11 @@ final class RemoteClient {
     private var handshakeTimeoutTask: Task<Void, Never>?
     private var shouldReconnect = false
     private var outputStore = RemoteTerminalOutputStore()
+    @ObservationIgnored private var historySave: Task<Void, Never>?
+    private var confirmedTerminalID: UInt32?
+    private(set) var retention = TerminalRetention(rawValue:
+        UserDefaults.standard.integer(forKey: TerminalRetention.preference)) ?? .off
+
     private var outputFlushTask: Task<Void, Never>?
     private var strippedOutputRefreshTask: Task<Void, Never>?
     private var remoteSessionID: String?
@@ -312,6 +327,7 @@ final class RemoteClient {
             self.keychainReloadPending = true
         }
 
+        restoreHistory()
         backgroundKeepalive.onExpire = { [weak self] in
             self?.handleBackgroundTaskExpiration()
         }
@@ -355,6 +371,70 @@ final class RemoteClient {
         Task { @MainActor [weak self] in
             self?.schedulePendingStateFetch(reason: "launch", force: true)
         }
+    }
+
+    // MARK: - Offline terminal history
+
+    var showingTerminalPreview: Bool {
+        activeTabID != 0 && (!isConnected || !hasLiveMacInventory || confirmedTerminalID != activeTabID)
+    }
+
+    private var historyFile: TerminalHistoryFile? {
+        guard let pairingInfo, !keychainReloadPending else { return nil }
+        return historyFile(for: pairingInfo)
+    }
+
+    private func historyFile(for pairingInfo: PairingInfo) -> TerminalHistoryFile {
+        TerminalHistoryFile(deviceKey: session.iosKey.rawRepresentation,
+                                   peer: pairingInfo.deviceID + "|" + pairingInfo.macPub)
+    }
+
+    func setRetention(_ value: TerminalRetention) {
+        retention = value
+        UserDefaults.standard.set(value.rawValue, forKey: TerminalRetention.preference)
+        if value == .off {
+            historySave?.cancel()
+            historySave = nil
+            historyFile?.clear()
+        } else {
+            saveHistory()
+        }
+    }
+
+    private func restoreHistory() {
+        guard retention != .off, !userDisconnected, tabs.isEmpty,
+              let archive = historyFile?.load(retention), let first = archive.entries.first else { return }
+        outputStore.restore(archive)
+        tabs = archive.entries.map { $0.tab }
+        activeTabID = first.tab.tabID
+        refreshVisibleOutput(prioritizeStrippedOutput: true)
+        terminalRenderer.setActiveTab(activeTabID)
+        if desiredTerminalPresentation == .replay {
+            for entry in archive.entries {
+                let id = entry.tab.tabID
+                terminalRenderer.replaceSnapshot(entry.transcript + entry.partial, for: id)
+                if let bytes = entry.grid, let grid = RemoteTerminalRenderStateDecoder.decodeGridSnapshot(bytes) {
+                    terminalRenderer.setTerminalSize(cols: grid.cols, rows: grid.rows, alternateScreenActive: true, for: id)
+                    terminalRenderer.replaceGridSnapshot(grid, for: id)
+                }
+            }
+        }
+    }
+
+    private func scheduleHistorySave() {
+        guard retention != .off, historySave == nil, !isPairingUnconfirmed else { return }
+        historySave = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            self?.saveHistory()
+        }
+    }
+
+    private func saveHistory() {
+        historySave?.cancel()
+        historySave = nil
+        guard retention != .off, !isPairingUnconfirmed, !userDisconnected, let historyFile else { return }
+        historyFile.save(outputStore.archive(tabs: tabs, active: activeTabID).retained(retention, now: Date()))
     }
 
     // MARK: - Connection
@@ -442,8 +522,9 @@ final class RemoteClient {
         desiredTerminalPresentation = presentation
 
         if enabled {
-            if let snapshot = outputText.data(using: .utf8), !snapshot.isEmpty {
-                terminalRenderer.replaceSnapshot(snapshot, for: activeTabID)
+            terminalRenderer.setActiveTab(activeTabID)
+            for entry in outputStore.archive(tabs: tabs, active: activeTabID).entries {
+                terminalRenderer.replaceSnapshot(entry.transcript + entry.partial, for: entry.tab.tabID)
             }
         } else {
             terminalRenderer.reset()
@@ -454,6 +535,7 @@ final class RemoteClient {
             "presentation": presentation.rawValue
         ])
         sendClientStateIfPossible()
+        requestActiveTabRefreshIfPossible()
     }
 
     private func startConnection(
@@ -577,6 +659,10 @@ final class RemoteClient {
         case .background:
             DiagnosticsLog.shared.markBackgroundTransition()
             backgroundKeepalive.begin()
+            flushPendingOutput()
+            saveHistory()
+            confirmedTerminalID = nil
+            remoteSubscribedTabID = nil
             currentAppState = .background
             desiredStreamMode = .approvalsOnly
             outputFlushTask?.cancel()
@@ -627,9 +713,10 @@ final class RemoteClient {
     /// rest of the process.
     private func reloadKeychainStateIfNeeded() {
         guard keychainReloadPending, let iosKey = RemotePairingStore.loadOrCreateIOSKey() else { return }
-        keychainReloadPending = false
         session = RemoteSessionController(iosKey: iosKey)
         pairingInfo = RemotePairingStore.loadPairing()
+        keychainReloadPending = false
+        restoreHistory()
         DiagnosticsLog.shared.info(.lifecycle, "Keychain state reloaded after unlock")
     }
 
@@ -716,12 +803,22 @@ final class RemoteClient {
             previousPairing: pairingInfo, nextPairing: pairingInfo, discardingUserIntent: clearIntent
         ) {
             tabs = []
+            activeTabID = 0
+            historySave?.cancel()
+            historySave = nil
+            if trigger == .manual { historyFile?.clear() }
+            outputStore.reset()
+            terminalRenderer.reset()
+            outputText = ""
+            strippedOutputText = ""
+        } else {
+            flushPendingOutput()
+            refreshVisibleOutput(prioritizeStrippedOutput: true)
         }
+        confirmedTerminalID = nil
         tabInventoryState = .unavailable
         remoteSubscribedTabID = nil
         lastReceivedOutputTabID = nil
-        outputStore.reset()
-        terminalRenderer.reset()
         outputFlushTask?.cancel()
         outputFlushTask = nil
         strippedOutputRefreshTask?.cancel()
@@ -735,8 +832,6 @@ final class RemoteClient {
         macCapabilities = []
         hasLiveMacInventory = false
         interruptPromptReply()
-        outputText = ""
-        strippedOutputText = ""
         if clearIntent {
             pendingInteractivePrompts = []
             promptResponseStates = [:]
@@ -902,11 +997,17 @@ final class RemoteClient {
             && macCapabilities.contains(RemoteTabListPayload.terminalViewportCapability)
     }
 
+    private func subscription(viewport: RemoteTerminalViewport?, subscribe: Bool) -> TerminalSubscription {
+        TerminalSubscription(tab: activeTabID, viewport: viewport, subscribe: subscribe,
+            resume: macCapabilities.contains("terminal_resume") ? outputStore.positions[activeTabID] : nil)
+    }
+
     @discardableResult
-    private func sendTerminalViewportIfPossible() -> Bool {
+    private func sendTerminalViewportIfPossible(subscribe: Bool = false) -> Bool {
+        let subscribe = subscribe || remoteSubscribedTabID != activeTabID
         guard hasLiveMacInventory, usesTerminalViewport, isConnected, currentAppState == .foreground,
               desiredStreamMode == .full, activeTabID != 0, let terminalViewport,
-              let data = try? RemoteJSON.encoder.encode(terminalViewport),
+              let data = try? RemoteJSON.encoder.encode(subscription(viewport: terminalViewport, subscribe: subscribe)),
               sendEncrypted(type: .terminalViewport, tabID: activeTabID, payload: data)
         else { return false }
         remoteSubscribedTabID = activeTabID
@@ -914,12 +1015,15 @@ final class RemoteClient {
     }
 
     func switchTab(_ tabID: UInt32) {
+        guard tabs.contains(where: { $0.tabID == tabID }) else { return }
+        confirmedTerminalID = nil
         activeTabID = tabID
+        scheduleHistorySave()
         flushPendingOutput(for: tabID)
-        refreshVisibleOutput(prioritizeStrippedOutput: true)
         terminalRenderer.setActiveTab(tabID)
-        emitTelemetry(type: .tabSwitched, tabID: tabID, tabTitle: tabTitle(for: tabID))
-        if isConnected {
+        refreshVisibleOutput(prioritizeStrippedOutput: true)
+        if isConnected && hasLiveMacInventory {
+            emitTelemetry(type: .tabSwitched, tabID: tabID, tabTitle: tabTitle(for: tabID))
             requestActiveTabRefreshIfPossible()
         }
     }
@@ -1434,7 +1538,7 @@ final class RemoteClient {
             // local derivation was lost or rejected while the peer re-keyed.
             if let remoteSessionID {
                 sendJSON(
-                    SessionReadyPayload(sessionID: remoteSessionID),
+                    TerminalReady(sessionID: remoteSessionID),
                     type: .sessionReady,
                     encrypt: true
                 )
@@ -1476,7 +1580,7 @@ final class RemoteClient {
                 transportGeneration: transportGeneration,
                 receivedAt: receivedAt
             )
-        case .snapshot: storeSnapshot(payload, tabID: frame.tabID)
+        case .snapshot: storeSnapshot(payload, flags: frame.flags, tabID: frame.tabID)
         case .terminalSize: handleTerminalSize(payload, tabID: frame.tabID)
         case .relayCredential: handleRelayCredential(payload)
         case .terminalGridSnapshot:
@@ -1551,6 +1655,9 @@ private func handleTerminalSize(_ data: Data, tabID: UInt32) {
           let payload: RemoteTerminalSizePayload = decodePayload(data, as: RemoteTerminalSizePayload.self, context: "handleTerminalSize"),
           payload.cols > 0,
           payload.rows > 0 else { return }
+    if payload.alternateScreenActive != true {
+        outputStore.setGrid(nil, for: tabID)
+    }
     terminalRenderer.setTerminalSize(
         cols: payload.cols,
         rows: payload.rows,
@@ -1669,7 +1776,7 @@ private func handlePairAccept(_ data: Data) {
     }
 
     private func handleCachedTabList(_ data: Data) {
-        guard !hasLiveMacInventory,
+        guard !hasLiveMacInventory, tabs.isEmpty,
               let msg: TabListPayload = decodePayload(data, as: TabListPayload.self, context: "handleCachedTabList")
         else { return }
         applyTabListPayload(msg, source: "cached")
@@ -1705,6 +1812,7 @@ private func handlePairAccept(_ data: Data) {
             remoteSubscribedTabID = nil
         }
         if activeTabChanged {
+            confirmedTerminalID = nil
             activeTabID = nextActiveTabID
         }
         if tabInventoryState != .ready {
@@ -1727,12 +1835,13 @@ private func handlePairAccept(_ data: Data) {
         if membershipChanged {
             let visibleTabIDs = Set(tabs.map(\.tabID))
             outputStore.retainVisibleTabs(visibleTabIDs)
+            scheduleHistorySave()
             terminalRenderer.retainVisibleTabs(visibleTabIDs)
             pendingInteractivePrompts.removeAll { !visibleTabIDs.contains($0.tabID) }
         }
         if membershipChanged || activeTabChanged {
-            refreshVisibleOutput(prioritizeStrippedOutput: true)
             terminalRenderer.setActiveTab(activeTabID)
+            refreshVisibleOutput(prioritizeStrippedOutput: true)
         }
 
         // SESSION_READY can arrive before the first live inventory, when
@@ -1779,7 +1888,7 @@ private func handlePairAccept(_ data: Data) {
     }
 
     private func appendOutput(
-        _ payload: Data,
+        _ raw: Data,
         flags: UInt8,
         tabID: UInt32,
         sequence: UInt64,
@@ -1787,11 +1896,20 @@ private func handlePairAccept(_ data: Data) {
         receivedAt: Date
     ) {
         guard isStreamingTerminalOutput else { return }
+        let resolvedTabID = resolvedTabID(for: tabID)
+        guard confirmedTerminalID == resolvedTabID else { return }
+        let positioned = flags & PositionedTerminalBytes.flag != 0
+        let packet = positioned ? PositionedTerminalBytes(raw) : nil
+        let payload = packet?.bytes ?? raw
         let data: Data
         let macCapturedAtMicroseconds: UInt64?
         let macSentAtMicroseconds: UInt64?
-        if flags & RemoteFrame.flagOutputTiming != 0,
-           let timedChunk = RemoteTimedOutputChunk.decode(from: payload) {
+        if flags & RemoteFrame.flagOutputTiming != 0 {
+            guard let timedChunk = RemoteTimedOutputChunk.decode(from: payload) else {
+                confirmedTerminalID = nil
+                requestOutputCheckpointIfPossible()
+                return
+            }
             data = timedChunk.bytes
             macCapturedAtMicroseconds = timedChunk.firstCapturedAtMicroseconds
             macSentAtMicroseconds = timedChunk.sentAtMicroseconds
@@ -1813,6 +1931,21 @@ private func handlePairAccept(_ data: Data) {
             macCapturedAtMicroseconds = nil
             macSentAtMicroseconds = nil
         }
+        if positioned {
+            guard let packet, packet.delta, data.count <= RemoteOutputTuning.maxIncomingFrameBytes,
+                  outputStore.appendDelta(data, at: packet.cursor, to: resolvedTabID) else {
+                confirmedTerminalID = nil
+                requestOutputCheckpointIfPossible()
+                return
+            }
+        } else if outputStore.positions[resolvedTabID] != nil {
+            confirmedTerminalID = nil
+            requestOutputCheckpointIfPossible()
+            return
+        } else {
+            outputStore.append(data, to: resolvedTabID)
+        }
+        scheduleHistorySave()
         let signpostID = OSSignpostID(log: perfLog)
         os_signpost(
             .begin,
@@ -1822,7 +1955,6 @@ private func handlePairAccept(_ data: Data) {
             "bytes=%{public}d",
             data.count
         )
-        let resolvedTabID = resolvedTabID(for: tabID)
         lastReceivedOutputTabID = resolvedTabID
         if desiredTerminalPresentation == .replay {
             terminalRenderer.appendOutput(
@@ -1845,7 +1977,6 @@ private func handlePairAccept(_ data: Data) {
         // construction fails after the last checkpoint, the text fallback can
         // still show the output that arrived before the renderer reported its
         // failure. The store retains only the configured tail per visible tab.
-        outputStore.append(data, to: resolvedTabID)
         if outputStore.pendingByteCount(for: resolvedTabID) >= RemoteOutputTuning.maxPendingBytesPerTab {
             flushPendingOutput(for: resolvedTabID)
         } else {
@@ -1862,14 +1993,44 @@ private func handlePairAccept(_ data: Data) {
         )
     }
 
-    private func storeSnapshot(_ data: Data, tabID: UInt32) {
+    private func storeSnapshot(_ payload: Data, flags: UInt8, tabID: UInt32) {
         guard isStreamingTerminalOutput else { return }
-        let resolvedTabID = resolvedTabID(for: tabID)
-        outputStore.replaceSnapshot(data, for: resolvedTabID)
-        if desiredTerminalPresentation == .replay {
-            terminalRenderer.replaceSnapshot(data, for: resolvedTabID)
+        let id = resolvedTabID(for: tabID)
+        guard id != 0, tabs.contains(where: { $0.tabID == id }) else { return }
+        let positioned = flags & PositionedTerminalBytes.flag != 0
+        let packet = positioned ? PositionedTerminalBytes(payload) : nil
+        if positioned && packet == nil {
+            confirmedTerminalID = nil
+            requestOutputCheckpointIfPossible()
+            return
         }
-        if resolvedTabID == activeTabID || activeTabID == 0 {
+        if let packet, packet.delta {
+            guard outputStore.appendDelta(packet.bytes, at: packet.cursor, to: id) else {
+                if id == activeTabID {
+                    confirmedTerminalID = nil
+                    requestOutputCheckpointIfPossible()
+                }
+                return
+            }
+            if desiredTerminalPresentation == .replay {
+                var rest = packet.bytes[...]
+                while !rest.isEmpty {
+                    let chunk = rest.prefix(RemoteOutputTuning.maxIncomingFrameBytes)
+                    terminalRenderer.appendOutput(Data(chunk), for: id)
+                    rest = rest.dropFirst(chunk.count)
+                }
+            }
+            outputStore.flushPendingOutput(for: id)
+        } else {
+            let bytes = packet?.bytes ?? payload
+            outputStore.replaceSnapshot(bytes, for: id, cursor: packet?.cursor)
+            if desiredTerminalPresentation == .replay {
+                terminalRenderer.replaceSnapshot(bytes, for: id)
+            }
+        }
+        scheduleHistorySave()
+        if id == activeTabID {
+            confirmedTerminalID = id
             refreshVisibleOutput(prioritizeStrippedOutput: true)
         }
     }
@@ -1884,7 +2045,11 @@ private func handlePairAccept(_ data: Data) {
         streamingPerformance.recordGridDecode(
             durationMs: Date().timeIntervalSince(decodeStartedAt) * 1000
         )
-        terminalRenderer.replaceGridSnapshot(renderState, for: resolvedTabID)
+        if terminalRenderer.replaceGridSnapshot(renderState, for: resolvedTabID),
+           terminalRenderer.isAlternateScreenActive(for: resolvedTabID) {
+            outputStore.setGrid(data, for: resolvedTabID)
+            scheduleHistorySave()
+        }
     }
 
     private func handleApprovalRequest(_ data: Data) {
@@ -1917,7 +2082,7 @@ private func handlePairAccept(_ data: Data) {
         }
         let sessionID = CryptoUtils.randomBytes(count: 8).base64EncodedString()
         remoteSessionID = sessionID
-        sendJSON(SessionReadyPayload(sessionID: sessionID), type: .sessionReady, encrypt: true)
+        sendJSON(TerminalReady(sessionID: sessionID), type: .sessionReady, encrypt: true)
         status = .encrypted
         DiagnosticsLog.shared.info(.connection, "Local crypto established; awaiting Mac confirmation", [
             "transport_generation": String(transport.generation)
@@ -2341,7 +2506,8 @@ private func handlePairAccept(_ data: Data) {
 
     private func canSendInput(to tabID: UInt32, allowUnlistedTab: Bool) -> Bool {
         guard crypto != nil, isConnected, transport.isOpen, tabID != 0 else { return false }
-        return allowUnlistedTab || tabs.contains(where: { $0.tabID == tabID })
+        return allowUnlistedTab || (hasLiveMacInventory && confirmedTerminalID == tabID
+            && tabs.contains(where: { $0.tabID == tabID }))
     }
 
     @discardableResult
@@ -3013,11 +3179,11 @@ private func handlePairAccept(_ data: Data) {
     private func requestActiveTabRefreshIfPossible() -> Bool {
         // Cached capabilities may predate a Mac upgrade. Wait for live
         // inventory before falling back to the legacy focus-changing request.
-        guard hasLiveMacInventory, crypto != nil, isConnected, activeTabID != 0 else { return false }
+        guard hasLiveMacInventory, isStreamingTerminalOutput, crypto != nil, isConnected, activeTabID != 0 else { return false }
         if usesTerminalViewport {
-            return sendTerminalViewportIfPossible()
+            return sendTerminalViewportIfPossible(subscribe: true)
         }
-        guard let payload = try? RemoteJSON.encoder.encode(TabSwitchPayload(tabID: activeTabID)) else {
+        guard let payload = try? RemoteJSON.encoder.encode(subscription(viewport: nil, subscribe: true)) else {
             return false
         }
         guard sendEncrypted(type: .tabSwitch, tabID: 0, payload: payload) else {

@@ -127,3 +127,16 @@ test("terminal replay requires a bounded same-stream suffix", () => {
     assert.match(auditTransit({ ...valid, replay: valid.replay.replace(token, "") }).join(), /bound replay/);
   }
 });
+
+test("offline terminal previews stay protected and read-only", () => {
+  const valid = readTransit();
+  for (const [file, token] of [
+    ["client", "historyFile(for: oldValue).clear()"],
+    ["client", "confirmedTerminalID == tabID"],
+    ["history", "AES.GCM.seal("],
+    ["history", ".completeFileProtection"],
+    ["replay", "0x04"],
+  ]) {
+    assert.match(auditTransit({ ...valid, [file]: valid[file].replace(token, "") }).join(), /protect offline history/);
+  }
+});
