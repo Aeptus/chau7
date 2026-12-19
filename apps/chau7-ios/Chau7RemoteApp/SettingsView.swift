@@ -180,6 +180,20 @@ struct SettingsView: View {
                     Text("When on, notifications omit the command and directory; open Chau7 to see the full request.")
                 }
 
+                Section {
+                    Picker("Keep Offline History", selection: Binding(
+                        get: { client.retention }, set: { client.setRetention($0) }
+                    )) {
+                        ForEach(TerminalRetention.allCases, id: \.self) { duration in
+                            Text(duration.label).tag(duration)
+                        }
+                    }
+                } header: {
+                    Text("Terminal History")
+                } footer: {
+                    Text("Saves encrypted text from up to eight recently viewed sessions on this iPhone. Output may contain secrets. Turning this off, disconnecting manually or forgetting the Mac deletes the saved copy.")
+                }
+
                 Section("Connection") {
                     if let info = client.pairingInfo {
                         LabeledContent("Relay", value: info.relayURL)

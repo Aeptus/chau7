@@ -119,3 +119,24 @@ test("core reachability follows the widget and excludes test-only cycles", () =>
   assert.match(failures.join(), /Legacy.swift/);
   assert.match(failures.join(), /Obsolete.swift/);
 });
+
+test("terminal replay requires a bounded same-stream suffix", () => {
+  const valid = readTransit();
+  assert.deepEqual(auditTransit(valid), []);
+  for (const token of ["200_000", "s.end.stream == cursor.stream", "checked_sub(cursor.offset)"]) {
+    assert.match(auditTransit({ ...valid, replay: valid.replay.replace(token, "") }).join(), /bound replay/);
+  }
+});
+
+test("offline terminal previews stay protected and read-only", () => {
+  const valid = readTransit();
+  for (const [file, token] of [
+    ["client", "historyFile(for: oldValue).clear()"],
+    ["client", "confirmedTerminalID == tabID"],
+    ["history", "AES.GCM.seal("],
+    ["history", ".completeFileProtection"],
+    ["replay", "0x04"],
+  ]) {
+    assert.match(auditTransit({ ...valid, [file]: valid[file].replace(token, "") }).join(), /protect offline history/);
+  }
+});

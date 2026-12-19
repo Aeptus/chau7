@@ -7,6 +7,7 @@
 //! sessions, input) and a [`FrameSink`] (the IPC socket), so the whole
 //! protocol is tested with a fake app and a fake agent.
 
+use super::replay::{Cursor, Replay};
 use std::collections::{HashMap, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -442,6 +443,7 @@ struct TerminalViewportLease {
 }
 
 struct PendingOutput {
+    position: Option<Cursor>,
     tab_id: u32,
     bytes: Vec<u8>,
     captured_us: Option<u64>,
@@ -486,6 +488,8 @@ pub struct RemoteHost {
     /// Output of the selected tab not sent yet, with its tab ID.
     pending_output: Option<PendingOutput>,
     output_timing: bool,
+    replay: Replay,
+    resume_enabled: bool,
     /// The paired devices may have changed: reread the agent's state file.
     pub devices_dirty: bool,
     /// Viewer joins and leaves from the agent, for the app's viewer state
@@ -726,6 +730,7 @@ impl RemoteHost {
     pub fn on_disconnected(&mut self, env: &mut dyn HostEnv) {
         self.release_terminal_viewport(env);
         self.ipc_connected = false;
+        self.resume_enabled = false;
         self.session_status = None;
         self.connected_device_id = None;
         self.connected_device_name = None;
@@ -742,6 +747,8 @@ impl RemoteHost {
 
     /// The agent was stopped (`stopAgent`).
     pub fn on_agent_stopped(&mut self) {
+        self.replay = Replay::default();
+        self.resume_enabled = false;
         self.output_timing = false;
         self.pending_output = None;
         self.pending_protected.clear();
@@ -750,6 +757,7 @@ impl RemoteHost {
     /// Revoking the connected device marks the session disconnected.
     pub fn on_device_revoked(&mut self, id: &str) {
         if self.connected_device_id.as_deref() == Some(id) {
+            self.replay = Replay::default();
             self.connected_device_id = None;
             self.connected_device_name = None;
             self.session_status = Some("disconnected".into());
@@ -766,7 +774,11 @@ impl RemoteHost {
             return;
         }
         self.send_tab_list(env, sink, true);
-        self.send_selected_snapshot(env, sink);
+        // Current phones subscribe after the live list. Sending the Mac
+        // selection here would invalidate their cursor before it arrives.
+        if !self.resume_enabled {
+            self.send_selected_snapshot(env, sink);
+        }
         self.send_activity(env, sink, true);
     }
 
@@ -795,6 +807,8 @@ impl RemoteHost {
                 }
             }
             RemoteFrameType::SessionReady => {
+                self.resume_enabled = serde_json::from_slice::<serde_json::Value>(&frame.payload)
+                    .is_ok_and(|ready| ready["terminal_resume"] == true);
                 // A new phone can use the same helper and IPC connection.
                 self.output_timing = false;
                 self.pending_output = None;
@@ -828,7 +842,7 @@ impl RemoteHost {
                     Some(key) if !self.viewer_sharing && env.select(key) => {
                         self.release_terminal_viewport(env);
                         self.selected_tab_id = Some(payload.tab_id);
-                        self.send_snapshot(env, sink, payload.tab_id);
+                        self.send_checkpoint(env, sink, payload.tab_id, Cursor::requested(&frame));
                     }
                     _ => self.send_error(
                         sink,
@@ -898,8 +912,15 @@ impl RemoteHost {
                 } else {
                     false
                 };
-                if changed {
-                    self.send_selected_snapshot(env, sink);
+                let subscribe = self.resume_enabled
+                    && frame.tab_id != 0
+                    && self.stream_tab_id() == Some(frame.tab_id)
+                    && serde_json::from_slice::<serde_json::Value>(&frame.payload)
+                        .is_ok_and(|v| v["subscribe"] == true);
+                if (changed || subscribe)
+                    && let Some(tab) = self.stream_tab_id()
+                {
+                    self.send_checkpoint(env, sink, tab, Cursor::requested(&frame));
                 }
             }
             RemoteFrameType::ApprovalResponse => self.handle_approval_response(frame, env, sink),
@@ -1752,11 +1773,13 @@ impl RemoteHost {
             log::info!("Remote: no controllable tabs");
         }
         let descriptors = self.registry.rebuild(&Self::entries(&tabs, selected));
+        self.replay
+            .retain(|session| self.registry.tab_id_for_session(session).is_some());
         self.selected_tab_id = selected.and_then(|k| self.registry.tab_id(k));
         if !self.full() || (!force && self.last_tab_list.as_ref() == Some(&descriptors)) {
             return false;
         }
-        let payload = RemoteTabListPayload {
+        let mut payload = RemoteTabListPayload {
             capabilities: [
                 "key_input",
                 "scoped_prompt_response",
@@ -1770,6 +1793,9 @@ impl RemoteHost {
             .to_vec(),
             tabs: descriptors.clone(),
         };
+        if self.resume_enabled {
+            payload.capabilities.push("terminal_resume".into());
+        }
         self.last_tab_list = Some(descriptors);
         self.send_json(sink, RemoteFrameType::TabList, 0, &payload);
         log::info!("Remote: sent tab list with {} tabs", payload.tabs.len());
@@ -1795,16 +1821,57 @@ impl RemoteHost {
 
     /// Text snapshot then grid snapshot of a tab (`sendSnapshot`).
     pub fn send_snapshot(&mut self, env: &mut dyn HostEnv, sink: &mut dyn FrameSink, tab_id: u32) {
+        self.send_checkpoint(env, sink, tab_id, None);
+    }
+
+    fn send_checkpoint(
+        &mut self,
+        env: &mut dyn HostEnv,
+        sink: &mut dyn FrameSink,
+        tab_id: u32,
+        requested: Option<Cursor>,
+    ) {
         if self.full()
             && let Some(key) = self.key_for(env, tab_id)
-            && let Some(text) = env.text_snapshot(key)
         {
-            self.send(
-                sink,
-                RemoteFrameType::Snapshot,
-                tab_id,
-                RemoteOutputTuning::cap_snapshot(&text),
-            );
+            let session = self
+                .resume_enabled
+                .then(|| env.main_session_id(key))
+                .flatten();
+            let delta = session.zip(requested).and_then(|(id, cursor)| {
+                self.replay.missing(id, cursor).map(|bytes| (cursor, bytes))
+            });
+            let checkpoint = if let Some((cursor, bytes)) = delta {
+                Some((Some(cursor), true, bytes))
+            } else {
+                env.text_snapshot(key).map(|text| {
+                    (
+                        session.map(|id| self.replay.checkpoint(id)),
+                        false,
+                        RemoteOutputTuning::cap_snapshot(&text),
+                    )
+                })
+            };
+            if let Some((position, delta, data)) = checkpoint {
+                // Both the screen and replay already include this batch.
+                if self
+                    .pending_output
+                    .as_ref()
+                    .is_some_and(|p| p.tab_id == tab_id)
+                {
+                    self.pending_output = None;
+                }
+                let mut frame = RemoteFrame::new(
+                    RemoteFrameType::Snapshot.raw_value(),
+                    tab_id,
+                    self.next_seq(),
+                    data,
+                );
+                if let Some(cursor) = position {
+                    cursor.wrap(&mut frame, delta);
+                }
+                sink.send(frame);
+            }
         }
         self.sync_terminal_size(env, sink, tab_id, true);
         // A checkpoint always carries its grid, even an unchanged one.
@@ -1904,7 +1971,15 @@ impl RemoteHost {
 
     /// Output of a session (`recordOutput`): kept when it belongs to the
     /// selected tab. Returns true when the batch is full and should be sent now.
+    pub(super) fn remember_output(&mut self, session: u64, data: &[u8]) {
+        self.replay.append(session, data);
+    }
+
     pub fn record_output(&mut self, session: u64, data: &[u8]) -> bool {
+        let position = self
+            .replay
+            .append(session, data)
+            .filter(|_| self.resume_enabled);
         if !self.ipc_connected || !self.full() {
             return false;
         }
@@ -1918,6 +1993,7 @@ impl RemoteHost {
             Some(batch) if batch.tab_id == tab_id => batch.bytes.extend_from_slice(data),
             _ => {
                 self.pending_output = Some(PendingOutput {
+                    position,
                     tab_id,
                     bytes: data.to_vec(),
                     captured_us: self
@@ -1947,6 +2023,7 @@ impl RemoteHost {
         sink: &mut dyn FrameSink,
     ) -> Option<Vec<u8>> {
         let PendingOutput {
+            position,
             tab_id,
             bytes: data,
             captured_us,
@@ -1957,7 +2034,11 @@ impl RemoteHost {
         let timing = captured_us
             .filter(|_| self.output_timing)
             .map(|start| (start, Utc::now().timestamp_micros() as u64));
-        sink.send(RemoteFrame::output(tab_id, self.next_seq(), &data, timing));
+        let mut frame = RemoteFrame::output(tab_id, self.next_seq(), &data, timing);
+        if let Some(cursor) = position {
+            cursor.wrap(&mut frame, true);
+        }
+        sink.send(frame);
         // Output is what switches a program to or from the alternate screen.
         self.sync_terminal_size(env, sink, tab_id, false);
         self.send_grid_snapshot(env, sink, tab_id, false);
@@ -2874,6 +2955,96 @@ pub(crate) mod tests {
                 RemoteFrameType::TerminalGridSnapshot
             ]
         );
+    }
+
+    #[test]
+    fn viewport_renewal_is_silent_and_explicit_resume_does_not_duplicate_a_pending_batch() {
+        let (mut host, mut env, mut out) = connected();
+        host.handle_frame(
+            frame(
+                RemoteFrameType::SessionReady,
+                0,
+                r#"{"terminal_resume":true}"#,
+            ),
+            &mut env,
+            &mut out,
+        );
+        host.handle_frame(client_state("replay"), &mut env, &mut out);
+        out.clear();
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        let snap = out
+            .iter()
+            .find(|f| f.frame_type() == Some(RemoteFrameType::Snapshot))
+            .unwrap();
+        let stream = uuid::Uuid::from_slice(&snap.payload[1..17]).unwrap();
+        out.clear();
+        host.record_output(200, b"pending");
+        host.handle_frame(iphone_viewport(2, 42, 30), &mut env, &mut out);
+        assert!(out.is_empty());
+        let request = serde_json::json!({"cols":42, "rows":30, "subscribe":true,
+            "resume":{"stream":stream,"offset":0}});
+        host.handle_frame(
+            frame(RemoteFrameType::TerminalViewport, 2, &request.to_string()),
+            &mut env,
+            &mut out,
+        );
+        assert_eq!(&out[0].payload[25..], b"pending");
+        assert!(!host.has_pending_output());
+        assert_eq!(env.selected, Some(10));
+        env.tabs.pop();
+        host.send_tab_list(&mut env, &mut out, false);
+        assert!(host.replay.append(200, b"closed").is_none());
+    }
+
+    #[test]
+    fn negotiated_resume_skips_initial_screen_and_returns_only_missed_bytes() {
+        let (mut host, mut env, _) = connected();
+        let mut out = Vec::new();
+        let ready = || {
+            frame(
+                RemoteFrameType::SessionReady,
+                0,
+                r#"{"terminal_resume":true}"#,
+            )
+        };
+        host.handle_frame(ready(), &mut env, &mut out);
+        assert!(!types(&out).contains(&RemoteFrameType::Snapshot));
+        host.handle_frame(
+            frame(RemoteFrameType::TabSwitch, 0, r#"{"tab_id":1}"#),
+            &mut env,
+            &mut out,
+        );
+        let snap = out
+            .iter()
+            .find(|f| f.frame_type() == Some(RemoteFrameType::Snapshot))
+            .unwrap();
+        assert_eq!(snap.flags, 4);
+        assert_eq!(snap.payload[0], 0);
+        let stream = uuid::Uuid::from_slice(&snap.payload[1..17]).unwrap();
+        host.record_output(100, b"seen");
+        out.clear();
+        host.flush_output(&mut env, &mut out);
+        assert_eq!(&out[0].payload[25..], b"seen");
+        host.on_disconnected(&mut env);
+        host.remember_output(100, b"missed");
+        host.handle_frame(ready(), &mut env, &mut out);
+        let request = serde_json::json!({"tab_id":1,"resume":{"stream":stream,"offset":4}});
+        out.clear();
+        host.handle_frame(
+            frame(RemoteFrameType::TabSwitch, 0, &request.to_string()),
+            &mut env,
+            &mut out,
+        );
+        assert_eq!(out[0].payload[0], 1);
+        assert_eq!(&out[0].payload[25..], b"missed");
+        env.tabs[0].panes[0].session_id = 999;
+        out.clear();
+        host.handle_frame(
+            frame(RemoteFrameType::TabSwitch, 0, &request.to_string()),
+            &mut env,
+            &mut out,
+        );
+        assert_eq!(out[0].payload[0], 0);
     }
 
     #[test]

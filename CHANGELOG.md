@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - With the optional Aethyme library enabled, press Return in Help to search public evidence, check its revision, and open related material. Copy a public citation link into Help to reopen its pinned revision. Timing reports separate Aethyme, resource, repository and CI waits. Repeated searches reuse one read-only connection. Opening another page of the same search now takes one request and still checks the revision. Bundled topics remain available offline.
 
+- iPhone keeps the last terminal view through reconnects. Settings → Terminal History enables encrypted offline reading for up to eight sessions. Saved output stays read-only until the Mac confirms the terminal.
+
+- The Mac can send only the terminal bytes an iPhone missed during a brief disconnect. Older phones still receive full snapshots. Closing a terminal or stopping the agent releases its replay buffer.
+
 - When a Codex tab has no session ID, the updater identifies the tab and explains how to handle a pending MCP launch.
 
 - The macOS updater can verify Codex histories in explicitly approved linked day folders and require specific panes to have unique, resumable conversations.
