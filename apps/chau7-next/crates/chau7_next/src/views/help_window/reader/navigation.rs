@@ -48,6 +48,33 @@ impl HelpView {
                 return;
             }
             "search" if text.is_empty() => None,
+            "search" if text.starts_with("aethyme://") => {
+                let Some((revision, id)) = text
+                    .strip_prefix("aethyme://public/")
+                    .and_then(|s| s.split_once('/'))
+                    .filter(|(rev, id)| {
+                        !rev.is_empty()
+                            && !id.is_empty()
+                            && rev.len() <= 256
+                            && id.len() <= 256
+                            && rev
+                                .bytes()
+                                .chain(id.bytes())
+                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+                    })
+                else {
+                    room.reset();
+                    room.error = Some(Failure::Invalid);
+                    cx.notify();
+                    return;
+                };
+                Some(Query {
+                    operation: "read",
+                    text: id.into(),
+                    revision: Some(revision.into()),
+                    cursor: 0,
+                })
+            }
             "search" => {
                 let (op, term) = text.split_once(' ').unwrap_or(("", &text));
                 let (operation, request) = match op {

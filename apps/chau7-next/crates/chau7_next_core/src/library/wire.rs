@@ -97,6 +97,7 @@ fn summary(op: &str, result: &Value) -> Vec<String> {
                 ));
             }
             rows.push(format!("Difference · {} ms", number(&result["delta_ms"])));
+            rows.extend(super::metrics::attribution(result));
             rows
         }
         "health" => [

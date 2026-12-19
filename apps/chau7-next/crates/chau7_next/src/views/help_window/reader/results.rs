@@ -144,7 +144,35 @@ impl HelpView {
                     })),
                 );
             }
+            let link = format!("aethyme://public/{}/{}", page.revision, c.id);
+            buttons = buttons.child(
+                button(SharedString::from(format!("link-{i}")), "Copy link", chrome).on_click(
+                    cx.listener(move |_, _, _, cx| {
+                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(link.clone()))
+                    }),
+                ),
+            );
             card = card.child(buttons);
+            if page.query.operation == "read" {
+                for (j, id) in c.relations.iter().take(12).enumerate() {
+                    let query = Query {
+                        operation: "read",
+                        text: id.clone(),
+                        revision: Some(page.revision.clone()),
+                        cursor: 0,
+                    };
+                    card = card.child(
+                        button(
+                            SharedString::from(format!("relation-{i}-{j}")),
+                            format!("Related · {id}"),
+                            chrome,
+                        )
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.load_page(query.clone(), cx)),
+                        ),
+                    );
+                }
+            }
             panel = panel.child(card);
         }
         Some(panel.into_any_element())

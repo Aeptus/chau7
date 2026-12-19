@@ -96,6 +96,11 @@ impl HelpView {
                         gpui_kit::component::input::InputEvent::PressEnter { .. }
                     ) {
                         this.library_action("search", cx);
+                    } else if matches!(event, gpui_kit::component::input::InputEvent::Change)
+                        && let Some(room) = this.room.as_mut()
+                    {
+                        room.stop();
+                        cx.notify();
                     }
                 },
             )
@@ -235,6 +240,7 @@ impl Render for HelpView {
 
         let library = self.library_results(chrome, cx);
         let active = library.is_some();
+        let toolbar = self.room.as_ref().map(|_| self.toolbar(chrome, cx));
         let list = topics.iter().map(|t| {
             let id = t.id;
             let on = !active && t.id == current.id;
@@ -301,7 +307,7 @@ impl Render for HelpView {
                             .id("help-navigation")
                             .when(self.room.is_some(), |d| d.overflow_y_scroll())
                             .child(Input::new(&self.search))
-                            .when(self.room.is_some(), |d| d.child(self.toolbar(chrome, cx)))
+                            .children(toolbar)
                             .child(div().flex().flex_col().gap_0p5().children(list))
                             .when(topics.is_empty(), |d| {
                                 d.child(
