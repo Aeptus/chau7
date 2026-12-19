@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		F1A4001531F2A00100A1B001 /* WidgetAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F1A4001431F2A00100A1B001 /* WidgetAssets.xcassets */; };
 		C7A215000000000000000001 /* RemoteTerminalOutputStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D78F31F2A00100A1B001 /* RemoteTerminalOutputStore.swift */; };
+		EB47A2150000000000000001 /* RemoteTerminalHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB47A78F31F2A00100A1B001 /* RemoteTerminalHistory.swift */; };
 		C7A196000000000000000002 /* RemoteTerminalCellMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A196000000000000000001 /* RemoteTerminalCellMetrics.swift */; };
 		C7A196000000000000000003 /* RemoteTerminalCellMetrics.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A196000000000000000001 /* RemoteTerminalCellMetrics.swift */; };
 		C7A196000000000000000005 /* RemoteTerminalCellMetricsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7A196000000000000000004 /* RemoteTerminalCellMetricsTests.swift */; };
@@ -40,6 +41,7 @@
 		4A94D78731F2A00100A1B001 /* RemoteActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D78131F2A00100A1B001 /* RemoteActivityAttributes.swift */; };
 		4A94D78E31F2A00100A1B001 /* Chau7RemoteWidget.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 4A94D78931F2A00100A1B001 /* Chau7RemoteWidget.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		4A94D79031F2A00100A1B001 /* RemoteTerminalOutputStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D78F31F2A00100A1B001 /* RemoteTerminalOutputStore.swift */; };
+		EB47A79031F2A00100A1B001 /* RemoteTerminalHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB47A78F31F2A00100A1B001 /* RemoteTerminalHistory.swift */; };
 		4A94D79131F2A00100A1B001 /* RemoteRustTerminalPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D79231F2A00100A1B001 /* RemoteRustTerminalPlayback.swift */; };
 		4A94D79331F2A00100A1B001 /* RemoteTerminalRendererStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D79431F2A00100A1B001 /* RemoteTerminalRendererStore.swift */; };
 		4A94D79531F2A00100A1B001 /* RemoteTerminalRendererView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A94D79631F2A00100A1B001 /* RemoteTerminalRendererView.swift */; };
@@ -125,6 +127,7 @@
 		4A94D78831F2A00100A1B001 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		4A94D78931F2A00100A1B001 /* Chau7RemoteWidget.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = Chau7RemoteWidget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		4A94D78F31F2A00100A1B001 /* RemoteTerminalOutputStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalOutputStore.swift; sourceTree = "<group>"; };
+		EB47A78F31F2A00100A1B001 /* RemoteTerminalHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalHistory.swift; sourceTree = "<group>"; };
 		4A94D79231F2A00100A1B001 /* RemoteRustTerminalPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteRustTerminalPlayback.swift; sourceTree = "<group>"; };
 		4A94D79431F2A00100A1B001 /* RemoteTerminalRendererStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalRendererStore.swift; sourceTree = "<group>"; };
 		4A94D79631F2A00100A1B001 /* RemoteTerminalRendererView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteTerminalRendererView.swift; sourceTree = "<group>"; };
@@ -221,6 +224,7 @@
 				4A94D79431F2A00100A1B001 /* RemoteTerminalRendererStore.swift */,
 				4A94D79631F2A00100A1B001 /* RemoteTerminalRendererView.swift */,
 				4A94D78F31F2A00100A1B001 /* RemoteTerminalOutputStore.swift */,
+				EB47A78F31F2A00100A1B001 /* RemoteTerminalHistory.swift */,
 				4A94D77331F2A00100A1B001 /* TerminalView.swift */,
 				C7A098000000000000000001 /* RemoteTabPickerView.swift */,
 				4A94D77531F2A00100A1B001 /* ApprovalsView.swift */,
@@ -468,6 +472,7 @@
 				C7A196000000000000000005 /* RemoteTerminalCellMetricsTests.swift in Sources */,
 				AFB28EFD06FD3AC670A01E92 /* RemoteTransport.swift in Sources */,
 				C7A215000000000000000001 /* RemoteTerminalOutputStore.swift in Sources */,
+				EB47A2150000000000000001 /* RemoteTerminalHistory.swift in Sources */,
 				E570863FEAD1BF0245EC079F /* RemoteSessionController.swift in Sources */,
 				58B00A5CA2C678BDB76285BD /* RemoteConnectionStatus.swift in Sources */,
 				65E060C5E28959F2B6FA70E9 /* ApprovalCoordinator.swift in Sources */,
@@ -494,6 +499,7 @@
 				4A94D79331F2A00100A1B001 /* RemoteTerminalRendererStore.swift in Sources */,
 				4A94D79531F2A00100A1B001 /* RemoteTerminalRendererView.swift in Sources */,
 				4A94D79031F2A00100A1B001 /* RemoteTerminalOutputStore.swift in Sources */,
+				EB47A79031F2A00100A1B001 /* RemoteTerminalHistory.swift in Sources */,
 				4A94D77831F2A00100A1B001 /* SettingsView.swift in Sources */,
 				4A94D77431F2A00100A1B001 /* TerminalView.swift in Sources */,
 				C7A098000000000000000002 /* RemoteTabPickerView.swift in Sources */,

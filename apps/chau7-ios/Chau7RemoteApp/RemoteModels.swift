@@ -22,10 +22,8 @@ typealias HelloPayload = RemoteHelloPayload
 typealias PairRequestPayload = RemotePairRequestPayload
 typealias PairAcceptPayload = RemotePairAcceptPayload
 typealias PairRejectPayload = RemotePairRejectPayload
-typealias SessionReadyPayload = RemoteSessionReadyPayload
 typealias TabListPayload = RemoteTabListPayload
 typealias RemoteTab = RemoteTabDescriptor
-typealias TabSwitchPayload = RemoteTabSwitchPayload
 
 enum RemoteTabOrdering {
     static func alphabetically(_ tabs: [RemoteTab]) -> [RemoteTab] {
