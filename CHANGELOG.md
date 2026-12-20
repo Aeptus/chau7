@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- With the optional Aethyme library enabled, press Return in Help to search public evidence, check its revision, and open related material. Copy a public citation link into Help to reopen its pinned revision. Timing reports separate Aethyme, resource, repository and CI waits. Repeated searches reuse one read-only connection. Opening another page of the same search takes one request and still checks the revision. Type `open 1` or `why 1` to read or explain a numbered result. Help labels evidence that needs source verification. Bundled topics remain available offline.
+- With the optional Aethyme library enabled, press Return in Help to search public evidence, check its revision, and open related material. Copy a public citation link into Help to reopen its pinned revision. Back and Forward revisit recent reading queries; versioned saved queries and history persist between launches. Timing reports separate Aethyme, resource, repository and CI waits. Repeated searches reuse one read-only connection. Opening another page of the same search takes one request and still checks the revision. Type `open 1` or `why 1` to read or explain a numbered result. Help labels evidence that needs source verification. Bundled topics remain available offline.
 
 - iPhone keeps the last terminal view through reconnects. Settings → Terminal History enables encrypted offline reading for up to eight sessions. Saved output stays read-only until the Mac confirms the terminal.
 
