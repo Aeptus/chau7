@@ -128,10 +128,48 @@ A changed revision requires a new search. Source references without a stable
 ID show a file and available lines for manual verification.
 
 Use `health` for catalogue coverage and `telemetry` for observed command
-timing. Missing data stays unknown. Use `close` to return to bundled topics
-if the service is unavailable. Quit the test app and relaunch without
-`CHAU7_KNOWLEDGE_C8` to disable the reader. Bookmarks and history live only
-in the Help window.
+timing. Timing & quality also displays an optional offline Playground
+comparison when the operator selects a report through Aethyme. Missing
+data stays unknown. Use `close` to return to bundled topics if the service
+is unavailable. Quit the test app and relaunch without `CHAU7_KNOWLEDGE_C8`
+to disable the reader.
+
+The reader saves up to 24 bookmarks and 24 history entries per repository
+in `reading-room-*.json` in the active channel's config directory. These
+include search text and pinned identifiers. Clear history removes saved
+history and keeps bookmarks. Select citations to preview a review, then copy
+it or choose an idle local agent and confirm insertion. The reader rechecks
+the page and recipient. A draft still needs manual submission.
+
+### Public reading list
+
+Run `python3 scripts/parity.py --check` and `python3 scripts/reading-list.py`
+from this directory. The latter inspects the committed revision and reports
+the reading list, source checks, per-tool registry capabilities and exclusions.
+Use `--selection` to emit a public excerpt selection for an isolated
+`aethyme knowledge curate` preview of that same commit. Check the preview and
+line ranges before publishing any excerpt. The script never publishes.
+Keep the returned selection with its IDs for subsequent refreshes.
+
+**Phone viewport.** Start with [terminal scrolling](../chau7-ios/docs/REMOTE-UX.md#terminal-scrolling),
+then read the [wire contract](../../services/chau7-remote/docs/PROTOCOL.md)
+and [replay architecture](../chau7-ios/docs/ARCHITECTURE.md).
+The [Mac host tests](crates/chau7_next/src/remote/host.rs) cover routing,
+expiry and release. The [iOS geometry tests](../chau7-ios/Chau7RemoteAppTests/RemoteClientCollaboratorTests.swift)
+cover sizing. A lease changes the running program's terminal size while
+preserving Mac focus.
+
+**Multiple Macs require review.** The [product scope](../chau7-ios/docs/REMOTE-UX.md#scope-v1)
+lists multiple Macs. The [UI assessment](../chau7-ios/docs/UX-UI-RECOMMENDATIONS.md)
+flags the missing switcher and the [client](../chau7-ios/Chau7RemoteApp/RemoteClient.swift)
+exposes one active pairing. Ask the iOS maintainer to reconcile this before
+claiming support or changing the requirement.
+
+**Agent detection.** Read [AIX-001 through AIX-003](../../docs/rust-port/inventory/AI.md)
+alongside the [current registry](crates/chau7_next_core/src/command_detection.rs).
+A command match, an output signature and a resume command are distinct
+capabilities. Registry entries alone cannot establish successful detection
+in a live terminal.
 
 ## Data and coexistence
 
