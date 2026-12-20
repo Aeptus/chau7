@@ -34,6 +34,14 @@ impl ReadingRoom {
         })
     }
 
+    fn save(&mut self, query: Query) {
+        self.bookmarks.retain(|q| q != &query);
+        if self.bookmarks.len() >= 24 {
+            self.bookmarks.remove(0);
+        }
+        self.bookmarks.push(query);
+    }
+
     pub(super) fn stop(&mut self) {
         if let Some(active) = self.pending.take() {
             active.cancel();

@@ -9,6 +9,7 @@ use std::sync::{
 #[cfg(all(test, unix))]
 mod cli_tests;
 mod metrics;
+mod navigation;
 mod process;
 #[cfg(test)]
 mod tests;

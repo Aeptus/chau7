@@ -103,6 +103,20 @@ fn summary(op: &str, result: &Value) -> Vec<String> {
                 ));
             }
             rows.push(format!("Difference · {} ms", number(&result["delta_ms"])));
+            if result["log_status"] != "observed" {
+                rows.push("Timing history unavailable or empty.".into());
+            }
+            for key in ["baseline", "candidate"] {
+                let s = &result[key];
+                rows.push(format!(
+                    "{key} · engine {} samples, mean {} ms · wall coverage {} · unattributed {} ms",
+                    number(&s["engine_samples"]),
+                    number(&s["engine_mean_ms"]),
+                    number(&s["wall_time_coverage"]),
+                    number(&s["unknown_ms"])
+                ));
+            }
+            rows.push("Observed timings only. Retrieval precision and recall require labelled evaluation.".into());
             rows.extend(super::metrics::attribution(result));
             rows
         }
@@ -112,7 +126,22 @@ fn summary(op: &str, result: &Value) -> Vec<String> {
         .into_iter()
         .map(|k| format!("{k} · {}", number(&result[k])))
         .collect(),
-        "review" => vec!["Human review required. No claim has been changed.".into()],
-        _ => Vec::new(),
+        _ => {
+            let mut rows = Vec::new();
+            if op == "review" {
+                rows.push("Review preview only. No request submitted and no claim changed.".into());
+            }
+            let trust = &result["trust_policy"];
+            if trust["safe_to_use_as_answer"] != true || trust["degraded"] == true {
+                rows.push(
+                    "Navigation only. Verify freshness and applicability against the source."
+                        .into(),
+                );
+                if let Some(reason) = trust["reason"].as_str().filter(|v| !v.is_empty()) {
+                    rows.push(reason.chars().take(320).collect());
+                }
+            }
+            rows
+        }
     }
 }
