@@ -116,7 +116,7 @@ fn summary(op: &str, result: &Value) -> Vec<String> {
                     number(&s["unknown_ms"])
                 ));
             }
-            rows.push("Observed timings only. Retrieval precision and recall require labelled evaluation.".into());
+            rows.extend(super::quality::rows(&result["offline_quality"]));
             rows.extend(super::metrics::attribution(result));
             rows
         }
