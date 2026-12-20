@@ -79,18 +79,24 @@ impl HelpView {
                 actions = actions.child(
                     button(format!("review-action-{label}"), label, chrome).on_click(cx.listener(
                         move |this, _, _, cx| {
-                            if let Some(room) = this.room.as_mut() {
-                                if let Some(page) = room.page.as_ref() {
-                                    match handoff::prepare_preview(
-                                        action,
-                                        &page.query,
-                                        &page.revision,
-                                        &page.items,
-                                        &room.review_selection,
-                                    ) {
-                                        Ok(packet) => room.review_preview = Some(packet.text),
-                                        Err(error) => room.review_preview = Some(error.into()),
+                            if let Some(room) = this.room.as_mut()
+                                && let Some(page) = room.page.as_ref()
+                            {
+                                room.destination = None;
+                                room.delivery_status = None;
+                                room.review_action = None;
+                                match handoff::prepare_preview(
+                                    action,
+                                    &page.query,
+                                    &page.revision,
+                                    &page.items,
+                                    &room.review_selection,
+                                ) {
+                                    Ok(packet) => {
+                                        room.review_action = Some(action);
+                                        room.review_preview = Some(packet.text);
                                     }
+                                    Err(error) => room.review_preview = Some(error.into()),
                                 }
                             }
                             cx.notify();
@@ -103,6 +109,9 @@ impl HelpView {
                     if let Some(room) = this.room.as_mut() {
                         room.review_selection.clear();
                         room.review_preview = None;
+                        room.review_action = None;
+                        room.destination = None;
+                        room.delivery_status = None;
                     }
                     cx.notify();
                 })),
@@ -113,6 +122,7 @@ impl HelpView {
             panel = panel
                 .child(
                     div()
+                        .id("review-preview")
                         .max_h(px(180.))
                         .overflow_y_scroll()
                         .rounded_md()
@@ -134,6 +144,9 @@ impl HelpView {
                         }),
                     ),
                 );
+        }
+        if room.review_action.is_some() && room.review_preview.is_some() {
+            panel = panel.child(self.delivery_controls(room, chrome, cx));
         }
         for (i, c) in page.items.iter().enumerate() {
             let facets = c.facets();
@@ -210,6 +223,9 @@ impl HelpView {
                             room.review_selection.push(citation_id.clone());
                         }
                         room.review_preview = None;
+                        room.review_action = None;
+                        room.destination = None;
+                        room.delivery_status = None;
                     }
                     cx.notify();
                 })),
