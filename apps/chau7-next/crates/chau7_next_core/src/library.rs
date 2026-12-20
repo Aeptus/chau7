@@ -11,6 +11,7 @@ mod cli_tests;
 mod metrics;
 mod navigation;
 mod process;
+mod quality;
 #[cfg(test)]
 mod tests;
 mod wire;

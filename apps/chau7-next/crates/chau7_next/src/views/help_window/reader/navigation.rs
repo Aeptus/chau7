@@ -131,7 +131,7 @@ impl HelpView {
                 room.page.as_ref().is_some_and(|p| p.next.is_some()),
             ),
             ("health", "Health", true),
-            ("telemetry", "Timing", true),
+            ("telemetry", "Timing & quality", true),
             (
                 "cancel",
                 "Close",
