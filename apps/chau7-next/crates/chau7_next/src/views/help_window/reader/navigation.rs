@@ -126,6 +126,16 @@ impl HelpView {
                 );
             }
         }
+        for (index, query) in room.bookmarks.iter().cloned().enumerate() {
+            bar = bar.child(
+                button(
+                    SharedString::from(format!("library-bookmark-{index}")),
+                    format!("Saved {} · {}", index + 1, query.text),
+                    chrome,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| this.load_page(query.clone(), cx))),
+            );
+        }
         bar
     }
 }

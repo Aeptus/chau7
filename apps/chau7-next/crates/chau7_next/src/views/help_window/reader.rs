@@ -3,6 +3,7 @@ use super::*;
 use crate::debug::ui::button;
 use chau7_next_core::library::{Cancellation, Failure, Library, Page, Query};
 mod navigation;
+mod persistence;
 mod results;
 
 pub(super) struct ReadingRoom {
@@ -13,6 +14,7 @@ pub(super) struct ReadingRoom {
     history: Vec<Query>,
     forward: Vec<Query>,
     bookmarks: Vec<Query>,
+    state_path: std::path::PathBuf,
     filter: Option<(String, String)>,
 }
 
@@ -24,14 +26,17 @@ impl Drop for ReadingRoom {
 
 impl ReadingRoom {
     pub(super) fn configured() -> Option<Self> {
+        let state_path = persistence::path(&chau7_next_core::data_root::DataRoot::from_env());
+        let saved = persistence::load(&state_path);
         Some(Self {
             client: Library::configured()?,
             pending: None,
             page: None,
             error: None,
-            history: Vec::new(),
+            history: saved.history,
             forward: Vec::new(),
-            bookmarks: Vec::new(),
+            bookmarks: saved.bookmarks,
+            state_path,
             filter: None,
         })
     }
@@ -42,6 +47,7 @@ impl ReadingRoom {
             self.bookmarks.remove(0);
         }
         self.bookmarks.push(query);
+        persistence::save(&self.state_path, &self.bookmarks, &self.history);
     }
 
     pub(super) fn stop(&mut self) {
@@ -95,6 +101,7 @@ impl HelpView {
                             }
                             room.history.push(saved);
                         }
+                        persistence::save(&room.state_path, &room.bookmarks, &room.history);
                         room.page = Some(page);
                     }
                     Err(error) => room.error = Some(error),
