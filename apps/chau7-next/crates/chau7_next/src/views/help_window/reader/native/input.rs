@@ -1,7 +1,7 @@
 //! Dispatch only to the isolated reading fixture window.
 use super::*;
 use gpui::{
-    Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta,
+    Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, ScrollDelta,
     ScrollWheelEvent, TouchPhase, point,
 };
 pub(super) async fn settled(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<()> {
@@ -106,7 +106,7 @@ pub(super) async fn enter(
     settled(window, cx).await?;
     cx.update_window(window, |_, window, cx| -> Result<()> {
         ensure!(
-            search.read(cx).focus_handle().is_focused(window),
+            search.read(cx).focus_handle(cx).is_focused(window),
             "native query input did not acquire focus"
         );
         ensure!(

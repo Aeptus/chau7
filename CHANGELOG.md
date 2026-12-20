@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- The macOS reading-room acceptance test now sends Return through AppKit to the isolated Help window and checks visible navigation, saved records, review previews and recovery from invalid input.
+- The macOS reading-room acceptance test now sends Return through AppKit to the isolated Help window and checks visible navigation, saved records, review previews and recovery from invalid input. With operator settings enabled it also checks correction preview, discard and experiment inspection.
 
 - In Help, review public proposals with a before-and-after preview, return drafts for changes and confirm signed approvals. Timing & quality can replay pinned experiment evidence and show whether a gain was verified. Both controls require explicit operator configuration. Editing is available only when the configured root exactly matches the selected repository path.
 

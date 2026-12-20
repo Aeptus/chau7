@@ -3,6 +3,7 @@
 use super::*;
 use anyhow::{Context as _, Result, ensure};
 use gpui::{AppContext, AsyncApp};
+mod controls;
 mod input;
 use gpui_kit::test::TestWindowExt;
 use input::{click, enter, settled};
@@ -105,7 +106,8 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
     })?;
     cx.update_window(window, |_, window, _| -> Result<()> {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let raw = HasWindowHandle::window_handle(window)?;
+        let raw =
+            HasWindowHandle::window_handle(window).map_err(|e| anyhow::anyhow!(e.to_string()))?;
         ensure!(
             matches!(raw.as_raw(), RawWindowHandle::AppKit(_)),
             "Help is not in an AppKit window"
@@ -167,6 +169,7 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
     click(window, "help-navigation", "library-back", cx).await?;
     page(window, &view, "search", cx).await?;
 
+    let mut correction_preview = false;
     let mut navigation = Vec::new();
     for operation in ["context", "explain", "neighborhood", "impact", "review"] {
         click(
@@ -181,6 +184,9 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
             related.query.text == target.text && related.revision == search.revision,
             "{operation} lost its pinned first result"
         );
+        if operation == "review" {
+            correction_preview = controls::editor(window, &view, &related, cx).await?;
+        }
         navigation.push(json!({"operation":operation,"items":related.items.len(),"elapsed_ms":related.elapsed_ms,"response_bytes":related.response_bytes}));
         click(window, "help-navigation", "library-back", cx).await?;
         page(window, &view, "search", cx).await?;
@@ -216,6 +222,7 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
         "Saved did not reopen the pinned record"
     );
 
+    let experiment_stage = controls::experiment(window, &view, cx).await?;
     // An invalid visible result number must surface the reader's actual error.
     enter(window, &view, "open 999999", cx).await?;
     cx.update(|cx| -> Result<()> {
@@ -263,6 +270,8 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
     Ok(json!({
         "help_entry": "registered ShowHelp action",
         "native_window": "AppKit",
+        "correction_preview_discarded":correction_preview,
+        "experiment_stage":experiment_stage,
         "query_edit": "InputState.replace_all",
         "query_submit": "NSApplication.sendEvent Return",
         "navigation_dispatch": "GPUI PlatformInput mouse and wheel events",

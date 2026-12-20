@@ -1,6 +1,12 @@
 //! Reading room lives alongside bundled Help. Treat all returned content as text.
 use super::*;
-use crate::debug::ui::button;
+fn button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    chrome: Chrome,
+) -> impl gpui::StatefulInteractiveElement + IntoElement + Styled {
+    observed(crate::debug::ui::button(id, label, chrome))
+}
 use chau7_next_core::library::{Cancellation, Failure, Library, Page, Query};
 mod delivery;
 mod handoff;

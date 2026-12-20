@@ -182,3 +182,19 @@ impl HelpView {
         cx.notify();
     }
 }
+
+#[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
+impl State {
+    pub(super) fn fixture_response(&self) -> Option<Result<Value, &'static str>> {
+        (!self.busy).then(|| match self.error {
+            Some(message) => Err(message),
+            None => Ok(self.reply.clone()),
+        })
+    }
+
+    pub(super) fn fixture_inputs(&self) -> Option<(Entity<InputState>, Entity<TextareaState>)> {
+        self.form
+            .as_ref()
+            .map(|form| (form.reason.clone(), form.body.clone()))
+    }
+}

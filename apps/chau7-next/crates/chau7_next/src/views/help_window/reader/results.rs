@@ -27,13 +27,13 @@ impl HelpView {
             };
             return Some(
                 panel
-                    .child(div().id("library-error").child(message))
+                    .child(observed(div().id("library-error").child(message)))
                     .into_any_element(),
             );
         }
         let page = room.page.as_ref()?;
         panel = panel
-            .child(
+            .child(observed(
                 div()
                     .id("library-page-header")
                     .font_weight(FontWeight::BOLD)
@@ -41,7 +41,7 @@ impl HelpView {
                         "Library · {}   {}",
                         page.query.operation, page.query.text
                     )),
-            )
+            ))
             .child(div().text_xs().text_color(chrome.text_muted).child(format!(
                 "{} · {} ms · {} B · {}",
                 page.revision.chars().take(12).collect::<String>(),

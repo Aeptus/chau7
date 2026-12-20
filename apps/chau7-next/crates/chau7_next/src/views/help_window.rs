@@ -296,7 +296,7 @@ impl Render for HelpView {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .child(
+                    .child(observed(
                         div()
                             .w(px(220.0))
                             .flex_shrink_0()
@@ -320,8 +320,8 @@ impl Render for HelpView {
                                         .child(crate::l10n::tr("No topics match.")),
                                 )
                             }),
-                    )
-                    .child(
+                    ))
+                    .child(observed(
                         div()
                             .id("help-content")
                             .flex_1()
@@ -350,7 +350,20 @@ impl Render for HelpView {
                                         .child(div().flex().flex_wrap().gap_2().children(related)),
                                 )
                             }),
-                    ),
+                    )),
             )
     }
+}
+
+/// Keep the same element and layout node in the acceptance build.
+fn observed(
+    element: gpui::Stateful<gpui::Div>,
+) -> impl gpui::StatefulInteractiveElement + IntoElement + Styled {
+    #[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
+    {
+        use gpui_kit::test::TestSupportExt;
+        element.test_support()
+    }
+    #[cfg(not(all(feature = "native-parity-fixture", target_os = "macos")))]
+    element
 }
