@@ -11,6 +11,7 @@ pub(super) struct ReadingRoom {
     page: Option<Page>,
     error: Option<Failure>,
     history: Vec<Query>,
+    forward: Vec<Query>,
     bookmarks: Vec<Query>,
     filter: Option<(String, String)>,
 }
@@ -29,6 +30,7 @@ impl ReadingRoom {
             page: None,
             error: None,
             history: Vec::new(),
+            forward: Vec::new(),
             bookmarks: Vec::new(),
             filter: None,
         })
@@ -58,6 +60,10 @@ impl ReadingRoom {
 
 impl HelpView {
     fn load_page(&mut self, query: Query, cx: &mut Context<Self>) {
+        self.load_page_with_history(query, true, cx);
+    }
+
+    fn load_page_with_history(&mut self, query: Query, record: bool, cx: &mut Context<Self>) {
         let Some(room) = self.room.as_mut() else {
             return;
         };
@@ -82,7 +88,8 @@ impl HelpView {
                     Ok(page) => {
                         let mut saved = page.query.clone();
                         saved.revision = Some(page.revision.clone());
-                        if room.history.last() != Some(&saved) {
+                        if record && room.history.last() != Some(&saved) {
+                            room.forward.clear();
                             if room.history.len() >= 24 {
                                 room.history.remove(0);
                             }
