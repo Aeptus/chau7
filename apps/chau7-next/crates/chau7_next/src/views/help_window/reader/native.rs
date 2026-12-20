@@ -2,11 +2,10 @@
 //! Only the opt-in fixture runner can invoke this code.
 use super::*;
 use anyhow::{Context as _, Result, ensure};
-use gpui::{
-    AppContext, AsyncApp, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent,
-    MouseUpEvent, PlatformInput, ScrollDelta, ScrollWheelEvent, TouchPhase, point,
-};
+use gpui::{AppContext, AsyncApp};
+mod input;
 use gpui_kit::test::TestWindowExt;
+use input::{click, enter, settled};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -19,128 +18,6 @@ async fn frame(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<()> {
         .await
         .map_err(anyhow::Error::msg)?;
     Ok(())
-}
-
-async fn settled(window: AnyWindowHandle, cx: &mut AsyncApp) -> Result<()> {
-    for _ in 0..2 {
-        frame(window, cx).await?;
-    }
-    Ok(())
-}
-
-fn observed_bounds(window: &Window, id: &str) -> Result<gpui::Bounds<gpui::Pixels>> {
-    window
-        .try_find(SharedString::from(id.to_owned()))
-        .map(|element| element.bounds())
-        .with_context(|| format!("rendered element missing: {id}"))
-}
-
-async fn click(
-    window: AnyWindowHandle,
-    container: &str,
-    id: &str,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    // Use real measured bounds and scroll events to reveal offscreen controls.
-    // The test observes the last completed native frame, never draws manually.
-    let mut position = None;
-    for _ in 0..4 {
-        position = cx.update_window(window, |_, window, cx| -> Result<_> {
-            let viewport = observed_bounds(window, container)?;
-            let target = observed_bounds(window, id)?;
-            let visible = window
-                .try_find(SharedString::from(id.to_owned()))
-                .is_some_and(|element| element.visible());
-            let left = target.left().max(viewport.left());
-            let right = target.right().min(viewport.right());
-            let top = target.top().max(viewport.top());
-            let bottom = target.bottom().min(viewport.bottom());
-            if visible && left < right && top < bottom {
-                return Ok(Some(point(
-                    left + (right - left) * 0.5,
-                    top + (bottom - top) * 0.5,
-                )));
-            }
-            window.dispatch_event(
-                PlatformInput::ScrollWheel(ScrollWheelEvent {
-                    position: viewport.center(),
-                    delta: ScrollDelta::Pixels(point(
-                        px(0.),
-                        viewport.center().y - target.center().y,
-                    )),
-                    modifiers: Modifiers::default(),
-                    touch_phase: TouchPhase::Moved,
-                }),
-                cx,
-            );
-            Ok(None)
-        })??;
-        if position.is_some() {
-            break;
-        }
-        settled(window, cx).await?;
-    }
-    let position = position.with_context(|| format!("control is outside native viewport: {id}"))?;
-    cx.update_window(window, |_, window, cx| {
-        window.dispatch_event(
-            PlatformInput::MouseDown(MouseDownEvent {
-                button: MouseButton::Left,
-                position,
-                modifiers: Modifiers::default(),
-                click_count: 1,
-                first_mouse: false,
-            }),
-            cx,
-        );
-        window.dispatch_event(
-            PlatformInput::MouseUp(MouseUpEvent {
-                button: MouseButton::Left,
-                position,
-                modifiers: Modifiers::default(),
-                click_count: 1,
-            }),
-            cx,
-        );
-    })?;
-    settled(window, cx).await
-}
-
-async fn enter(
-    window: AnyWindowHandle,
-    view: &Entity<HelpView>,
-    text: &str,
-    cx: &mut AsyncApp,
-) -> Result<()> {
-    // Changes use InputState's normal edit API with Change events enabled.
-    // Submission is a real GPUI KeyDown dispatched into the focused input.
-    let search = cx.update(|cx| view.read(cx).search.clone());
-    cx.update_window(window, |_, window, cx| {
-        search.update(cx, |input, cx| {
-            input.replace_all(text.to_owned(), window, cx);
-            input.focus(window, cx);
-        });
-    })?;
-    settled(window, cx).await?;
-    cx.update_window(window, |_, window, cx| -> Result<()> {
-        ensure!(
-            search.read(cx).focus_handle().is_focused(window),
-            "native query input did not acquire focus"
-        );
-        ensure!(
-            search.read(cx).value().as_str() == text,
-            "native query input did not retain the requested text"
-        );
-        window.dispatch_event(
-            PlatformInput::KeyDown(KeyDownEvent {
-                keystroke: Keystroke::parse("enter")?,
-                is_held: false,
-                prefer_character_input: false,
-            }),
-            cx,
-        );
-        Ok(())
-    })??;
-    settled(window, cx).await
 }
 
 async fn page(
@@ -387,7 +264,7 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
         "help_entry": "registered ShowHelp action",
         "native_window": "AppKit",
         "query_edit": "InputState.replace_all",
-        "query_submit": "GPUI PlatformInput::KeyDown enter",
+        "query_submit": "NSApplication.sendEvent Return",
         "navigation_dispatch": "GPUI PlatformInput mouse and wheel events",
         "rendered_viewports_checked": true,
         "query": term,
@@ -403,6 +280,6 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
         "error_rendered": "invalid result number",
         "bundled_help_recovered": true,
         "direct_handler_calls": false,
-        "appkit_keyboard_events": false
+        "appkit_keyboard_events": true
     }))
 }

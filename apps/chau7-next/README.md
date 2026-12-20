@@ -174,7 +174,8 @@ CHAU7_NEXT_NATIVE_PARITY_FIXTURE=1 CHAU7_NATIVE_READING_QUERY=viewport \
   "${CARGO_TARGET_DIR:-target}/debug/chau7-next" --native-parity-fixture reading-room
 ```
 
-The test dispatches GPUI input in an AppKit Help window, checks rendered
+The test submits Return through AppKit in its own active Help window,
+dispatches GPUI pointer input against measured bounds, checks rendered
 controls and validates the isolated history, bookmark and review preview.
 It uses no system-wide keyboard or mouse injection.
 

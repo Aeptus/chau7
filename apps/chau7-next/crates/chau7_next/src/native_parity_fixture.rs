@@ -98,20 +98,20 @@ impl gpui::Render for FocusCompanionView {
     }
 }
 
-fn focus_companion_native_window(
+pub(crate) fn owned_native_window(
     handle: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> Result<Retained<NSWindow>, String> {
     cx.update_window(handle, |_, window, _| {
         let raw = HasWindowHandle::window_handle(window).map_err(|error| error.to_string())?;
         let RawWindowHandle::AppKit(raw) = raw.as_raw() else {
-            return Err("owned focus companion does not use AppKit".to_owned());
+            return Err("owned fixture does not use AppKit".to_owned());
         };
         // SAFETY: GPUI owns the window view for the lifetime of this fixture.
         let view = unsafe { Retained::retain(raw.ns_view.cast::<NSView>().as_ptr()) }
-            .ok_or_else(|| "owned focus companion view disappeared".to_owned())?;
+            .ok_or_else(|| "owned fixture view disappeared".to_owned())?;
         view.window()
-            .ok_or_else(|| "owned focus companion view has no NSWindow".to_owned())
+            .ok_or_else(|| "owned fixture view has no NSWindow".to_owned())
     })
     .map_err(|error| error.to_string())?
 }
@@ -122,7 +122,7 @@ async fn run_focus_companion(
     renderer: &str,
     cx: &mut AsyncApp,
 ) -> Result<Value, String> {
-    let native = focus_companion_native_window(handle, cx)?;
+    let native = owned_native_window(handle, cx)?;
     let application = NSApplication::sharedApplication(
         MainThreadMarker::new().ok_or("focus companion is not on the main thread")?,
     );

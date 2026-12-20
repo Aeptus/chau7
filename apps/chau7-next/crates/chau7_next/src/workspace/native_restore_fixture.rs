@@ -323,7 +323,7 @@ fn emit_activation_handshake(
     stderr.flush().map_err(error)
 }
 
-fn send_owned_key_event(
+pub(crate) fn send_owned_key_event(
     application: &NSApplication,
     native: &NSWindow,
     characters: &str,
