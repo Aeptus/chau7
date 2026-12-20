@@ -2,6 +2,7 @@
 use super::*;
 use crate::debug::ui::button;
 use chau7_next_core::library::{Cancellation, Failure, Library, Page, Query};
+mod handoff;
 mod navigation;
 mod results;
 
@@ -13,6 +14,8 @@ pub(super) struct ReadingRoom {
     history: Vec<Query>,
     bookmarks: Vec<Query>,
     filter: Option<(String, String)>,
+    review_selection: Vec<String>,
+    review_preview: Option<String>,
 }
 
 impl Drop for ReadingRoom {
@@ -31,6 +34,8 @@ impl ReadingRoom {
             history: Vec::new(),
             bookmarks: Vec::new(),
             filter: None,
+            review_selection: Vec::new(),
+            review_preview: None,
         })
     }
 
@@ -53,6 +58,8 @@ impl ReadingRoom {
         self.page = None;
         self.error = None;
         self.filter = None;
+        self.review_selection.clear();
+        self.review_preview = None;
     }
 }
 
