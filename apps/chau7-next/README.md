@@ -100,6 +100,105 @@ bundle. Set `BUILD_METADATA_DIR` to put it elsewhere.
 For development: `cargo run` from `apps/chau7-next` (logs go to the state
 folder below; set `CHAU7_NEXT_LOG_STDOUT=1` to also print them).
 
+## Help library in a Playground
+
+Bundled Help works offline. The optional reading room requires an explicitly
+configured, trusted Aethyme binary and an absolute path to a Playground with
+a public collection. Aethyme owns the catalogue. Chau7 launches its
+`knowledge mcp` service without write access. Opening Review shows a preview. The optional controls below use separate processes.
+
+To exercise the transport from `apps/chau7-next`, choose a search term whose
+first hit has a stable public record ID. Use a disposable Playground with
+synthetic records. These settings apply to the test process and its children.
+
+```sh
+CHAU7_KNOWLEDGE_C8=1 AETHYME_KNOWLEDGE_K4=1 AETHYME_KNOWLEDGE_K6=1 \
+  CHAU7_KNOWLEDGE_BIN=/absolute/path/to/aethyme \
+  CHAU7_KNOWLEDGE_ROOT=/absolute/path/to/Playground \
+  CHAU7_PLAYGROUND_QUERY=queue \
+  cargo test -j 1 -p chau7_next_core --lib public_reading_sequence -- --ignored --nocapture
+```
+
+With the same reader settings on a local test build, open Help, type a search
+and press Return. Use `open 1`, `why 1`, `list 1`, `related 1`, `impact 1`,
+`review 1` or `save 1` with the displayed number. Filters keep the original
+numbers. `saved` reopens the most recent bookmark. Use `next` and `back` for
+navigation, or paste a copied public link. Each opens the displayed revision.
+A changed revision requires a new search. Source references without a stable
+ID show a file and available lines for manual verification.
+
+Use `health` for catalogue coverage and `telemetry` for observed command
+timing. Timing & quality also displays an optional offline Playground
+comparison when the operator selects a report through Aethyme. Missing
+data stays unknown. Use `close` to return to bundled topics if the service
+is unavailable. Quit the test app and relaunch without `CHAU7_KNOWLEDGE_C8`
+to disable the reader.
+
+The reader saves up to 24 bookmarks and 24 history entries per repository
+in `reading-room-*.json` in the active channel's config directory. These
+include search text and pinned identifiers. Clear history removes saved
+history and keeps bookmarks. Select citations to preview a review, then copy
+it or choose an idle local agent and confirm insertion. The reader rechecks
+the page and recipient. A draft still needs manual submission.
+
+### Editor and experiment controls
+
+For editing, opt into `AETHYME_KNOWLEDGE_K2=1` and set
+`AETHYME_KNOWLEDGE_EDITOR_ROOT` to the canonical Playground path used by
+the reader. Keep these process-local. Open Review, select “Edit or review
+this record” and choose one of the actions allowed for this revision.
+Proposals and corrections create public advisory drafts linked to the source.
+Amend uses the full draft. Check the original, proposed wording and reason
+before confirming. Approval requires a detached Aethyme review signature
+configured outside the checkout. Use Health → Pending proposals to find
+drafts, including those returned for changes. Navigation discards unsaved
+form text. After a timeout, refresh Health before retrying.
+
+In Timing & quality, configure absolute `CHAU7_EXPERIMENT_BIN` (the installed
+`aethyme-experiment` adapter) and `CHAU7_EXPERIMENT_CONFIG` (an external
+`chau7.experiment/1` configuration). Refresh the experiment. Plan, record a
+baseline, replay, compare and verify using the pinned evidence bundle.
+Pause and resume keep the current stage. Stop reverts the ledger entry. A completed check can report an inconclusive
+or regressed result. This workflow never runs candidate code or publishes.
+
+### Native reading test on macOS
+
+Use the same reader settings as above with a disposable catalogue and
+`TMPDIR` set to the session scratch directory. The opt-in binary creates its
+own fresh home. Run in an interactive macOS session.
+
+```sh
+cargo build --locked -j1 --bin chau7-next --features native-parity-fixture
+CHAU7_NEXT_NATIVE_PARITY_FIXTURE=1 CHAU7_NATIVE_READING_QUERY=viewport \
+  CHAU7_NEXT_HOME_ROOT="$TMPDIR/chau7-native-fixture-reader-$$" \
+  "${CARGO_TARGET_DIR:-target}/debug/chau7-next" --native-parity-fixture reading-room
+```
+
+The test submits Return through AppKit in its own active Help window,
+dispatches GPUI pointer input against measured bounds, checks rendered
+controls and validates the isolated history, bookmark and review preview.
+It uses no system-wide keyboard or mouse injection. With the optional editor
+enabled, the fixture opens the complete source, enters a correction, checks
+the proposed wording and discards it. With an experiment adapter, it also
+inspects the current stage. Both checks are opt-in. The fixture never confirms
+a write or advances the ledger. Verify `correction_preview_discarded` and
+`experiment_stage` in the receipt alongside the cleanup flags.
+
+### Public reading list
+
+Run `python3 scripts/parity.py --check` and `python3 scripts/reading-list.py`
+from this directory. The latter inspects the committed revision and reports
+the reading list, source checks, per-tool registry capabilities and exclusions.
+Use `--selection` to emit a public excerpt selection for an isolated
+`aethyme knowledge curate` preview of that same commit. Check the preview and
+line ranges before publishing any excerpt. The script never publishes.
+Keep the returned selection with its IDs for subsequent refreshes.
+
+The [behavior guide](../../docs/behavior-sources.md) links the phone viewport
+decision to its protocol and tests, flags the unresolved multiple-Mac scope,
+and lists agent detection and resume capabilities. Update it alongside any
+registry changes. Historical parity evidence retains its original IDs.
+
 ## Data and coexistence
 
 | | Former Chau7 (Swift) app | Chau7 Next |

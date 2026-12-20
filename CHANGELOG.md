@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The macOS reading-room acceptance test now sends Return through AppKit to the isolated Help window and checks visible navigation, saved records, review previews and recovery from invalid input. With operator settings enabled it also checks correction preview, discard and experiment inspection.
+
+- In Help, review public proposals with a before-and-after preview, return drafts for changes and confirm signed approvals. Timing & quality can replay pinned experiment evidence and show whether a gain was verified. Both controls require explicit operator configuration. Editing is available only when the configured root exactly matches the selected repository path.
+
+- Switching between a document, its reading list and related evidence in Help now takes fewer calls to Aethyme. The reader still checks that each page belongs to the selected revision.
+
+- Help → Timing & quality shows an optional offline Playground comparison from Aethyme. Precision, recall, grounding and safety include paired counts, missing values and uncertainty when available.
+
+- In Help, select public citations to preview a review request and copy it or insert it into a confirmed, idle agent tab. Chau7 rechecks the catalogue and destination before inserting a draft. You decide when to submit it.
+- The optional Aethyme library remembers up to 24 bookmarks and 24 recent pages per repository. Use Back, Forward, or Clear history. Paste a public link to reopen its pinned revision. Timing reports separate Aethyme, resource, repository and CI waits. Bundled Help remains available offline.
+
 - iPhone keeps the last terminal view through reconnects. Settings → Terminal History enables encrypted offline reading for up to eight sessions. Saved output stays read-only until the Mac confirms the terminal.
 
 - The Mac can send only the terminal bytes an iPhone missed during a brief disconnect. Older phones still receive full snapshots. Closing a terminal or stopping the agent releases its replay buffer.

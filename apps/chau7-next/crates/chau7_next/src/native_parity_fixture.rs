@@ -77,6 +77,7 @@ fn supported_native_case(requested: &str) -> bool {
             | "accessibility"
             | "keyboard"
             | "focus-companion"
+            | "reading-room"
     )
 }
 
@@ -97,20 +98,20 @@ impl gpui::Render for FocusCompanionView {
     }
 }
 
-fn focus_companion_native_window(
+pub(crate) fn owned_native_window(
     handle: AnyWindowHandle,
     cx: &mut AsyncApp,
 ) -> Result<Retained<NSWindow>, String> {
     cx.update_window(handle, |_, window, _| {
         let raw = HasWindowHandle::window_handle(window).map_err(|error| error.to_string())?;
         let RawWindowHandle::AppKit(raw) = raw.as_raw() else {
-            return Err("owned focus companion does not use AppKit".to_owned());
+            return Err("owned fixture does not use AppKit".to_owned());
         };
         // SAFETY: GPUI owns the window view for the lifetime of this fixture.
         let view = unsafe { Retained::retain(raw.ns_view.cast::<NSView>().as_ptr()) }
-            .ok_or_else(|| "owned focus companion view disappeared".to_owned())?;
+            .ok_or_else(|| "owned fixture view disappeared".to_owned())?;
         view.window()
-            .ok_or_else(|| "owned focus companion view has no NSWindow".to_owned())
+            .ok_or_else(|| "owned fixture view has no NSWindow".to_owned())
     })
     .map_err(|error| error.to_string())?
 }
@@ -121,7 +122,7 @@ async fn run_focus_companion(
     renderer: &str,
     cx: &mut AsyncApp,
 ) -> Result<Value, String> {
-    let native = focus_companion_native_window(handle, cx)?;
+    let native = owned_native_window(handle, cx)?;
     let application = NSApplication::sharedApplication(
         MainThreadMarker::new().ok_or("focus companion is not on the main thread")?,
     );
@@ -351,9 +352,9 @@ pub(crate) fn run_if_requested() -> Option<i32> {
         } else {
             None
         };
-        if case == "keyboard" {
-            // Install the production keymap and native menu route only in this
-            // focused case; the original fixture cases keep their old setup.
+        if matches!(case.as_str(), "keyboard" | "reading-room") {
+            // Install production key bindings and app actions for the two
+            // fixtures exercising menu and keyboard entry.
             crate::actions::bind_keys(cx);
             crate::commands::bind_keys(cx);
             crate::panes::bind_keys(cx);
@@ -370,8 +371,10 @@ pub(crate) fn run_if_requested() -> Option<i32> {
             crate::register_app_actions(cx);
         }
         cx.spawn(async move |cx| {
-            let deadline_secs = if matches!(case.as_str(), "settings" | "accessibility" | "restore")
-            {
+            let deadline_secs = if matches!(
+                case.as_str(),
+                "settings" | "accessibility" | "restore" | "reading-room"
+            ) {
                 70
             } else if case == "focus-companion" {
                 45
@@ -413,6 +416,7 @@ pub(crate) fn run_if_requested() -> Option<i32> {
                         crate::workspace::verify_native_accessibility_fixture(cx).await
                     }
                     "keyboard" => crate::workspace::verify_native_keyboard_fixture(cx).await,
+                    "reading-room" => crate::views::verify_native_reading_room_fixture(cx).await,
                     _ => Err("unknown native case".into()),
                 }
                 .map_err(|error| format!("existing {case} case: {error}"))?;
@@ -533,6 +537,7 @@ mod native_case_tests {
         assert!(supported_native_case("keyboard"));
         assert!(supported_native_case("focus-companion"));
         assert!(supported_native_case("restore"));
+        assert!(supported_native_case("reading-room"));
         assert!(!supported_native_case("all"));
         assert!(!supported_native_case("unknown"));
     }

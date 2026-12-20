@@ -15,6 +15,10 @@ use gpui::{
 use gpui_kit::component::TitleBar;
 use gpui_kit::component::input::{Input, InputState};
 
+mod reader;
+#[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
+pub(crate) use reader::verify_native_fixture;
+
 use super::ViewsState;
 use crate::theme::Chrome;
 
@@ -76,6 +80,7 @@ pub(crate) struct HelpView {
     selected: &'static str,
     search: Entity<InputState>,
     scroll: ScrollHandle,
+    room: Option<reader::ReadingRoom>,
 }
 
 impl HelpView {
@@ -83,7 +88,28 @@ impl HelpView {
         let search =
             cx.new(|cx| InputState::new(window, cx).placeholder(crate::l10n::tr("Search help")));
         cx.observe(&search, |_, _, cx| cx.notify()).detach();
+        let room = reader::ReadingRoom::configured();
+        if room.is_some() {
+            cx.subscribe(
+                &search,
+                |this, _, event: &gpui_kit::component::input::InputEvent, cx| {
+                    if matches!(
+                        event,
+                        gpui_kit::component::input::InputEvent::PressEnter { .. }
+                    ) {
+                        this.library_action("search", cx);
+                    } else if matches!(event, gpui_kit::component::input::InputEvent::Change)
+                        && let Some(room) = this.room.as_mut()
+                    {
+                        room.stop();
+                        cx.notify();
+                    }
+                },
+            )
+            .detach();
+        }
         Self {
+            room,
             selected,
             search,
             scroll: ScrollHandle::new(),
@@ -91,6 +117,9 @@ impl HelpView {
     }
 
     fn select(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(room) = self.room.as_mut() {
+            room.reset();
+        }
         self.selected = initial_topic(Some(id)).id;
         self.scroll.set_offset(gpui::point(px(0.0), px(0.0)));
         cx.notify();
@@ -211,9 +240,12 @@ impl Render for HelpView {
         let topics = filter_topics(&query);
         let current: &'static HelpTopic = help::topic(self.selected).unwrap_or(&help::TOPICS[0]);
 
+        let library = self.library_results(chrome, cx);
+        let active = library.is_some();
+        let toolbar = self.room.as_ref().map(|_| self.toolbar(chrome, cx));
         let list = topics.iter().map(|t| {
             let id = t.id;
-            let on = t.id == current.id;
+            let on = !active && t.id == current.id;
             div()
                 .id(SharedString::from(format!("help-topic-{id}")))
                 .px_2p5()
@@ -264,7 +296,7 @@ impl Render for HelpView {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .child(
+                    .child(observed(
                         div()
                             .w(px(220.0))
                             .flex_shrink_0()
@@ -274,7 +306,10 @@ impl Render for HelpView {
                             .p_2()
                             .border_r_1()
                             .border_color(chrome.border)
-                            .child(Input::new(&self.search))
+                            .id("help-navigation")
+                            .when(self.room.is_some(), |d| d.overflow_y_scroll())
+                            .child(Input::new(&self.search).id("help-search"))
+                            .children(toolbar)
                             .child(div().flex().flex_col().gap_0p5().children(list))
                             .when(topics.is_empty(), |d| {
                                 d.child(
@@ -285,8 +320,8 @@ impl Render for HelpView {
                                         .child(crate::l10n::tr("No topics match.")),
                                 )
                             }),
-                    )
-                    .child(
+                    ))
+                    .child(observed(
                         div()
                             .id("help-content")
                             .flex_1()
@@ -297,8 +332,9 @@ impl Render for HelpView {
                             .flex()
                             .flex_col()
                             .gap_3()
-                            .children(blocks)
-                            .when(!current.related.is_empty(), |d| {
+                            .children(library)
+                            .when(!active, |d| d.children(blocks))
+                            .when(!active && !current.related.is_empty(), |d| {
                                 d.child(
                                     div()
                                         .pt_3()
@@ -314,7 +350,20 @@ impl Render for HelpView {
                                         .child(div().flex().flex_wrap().gap_2().children(related)),
                                 )
                             }),
-                    ),
+                    )),
             )
     }
+}
+
+/// Keep the same element and layout node in the acceptance build.
+fn observed(
+    element: gpui::Stateful<gpui::Div>,
+) -> impl gpui::StatefulInteractiveElement + IntoElement + Styled {
+    #[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
+    {
+        use gpui_kit::test::TestSupportExt;
+        element.test_support()
+    }
+    #[cfg(not(all(feature = "native-parity-fixture", target_os = "macos")))]
+    element
 }

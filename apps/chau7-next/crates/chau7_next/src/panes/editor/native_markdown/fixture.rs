@@ -1682,15 +1682,13 @@ pub(in crate::panes::editor) async fn verify(
     settle(handle, cx).await?;
     // Saving is asynchronous and is bounded by the same owned runner timeout.
     for _ in 0..20 {
-        let finished = cx
-            .update(|cx| {
-                editor
-                    .read(cx)
-                    .write_task
-                    .as_ref()
-                    .is_some_and(|task| task.peek() == Some(&true))
-            })
-            .map_err(error)?;
+        let finished = cx.update(|cx| {
+            editor
+                .read(cx)
+                .write_task
+                .as_ref()
+                .is_some_and(|task| task.peek() == Some(&true))
+        });
         if finished && std::fs::read_to_string(&path).map_err(error)? == format!("{initial}日本x")
         {
             break;
@@ -1713,8 +1711,7 @@ pub(in crate::panes::editor) async fn verify(
                 Some(super::super::CONTEXT),
             ),
         ])
-    })
-    .map_err(error)?;
+    });
     for (chars, flags, code) in [
         ("\u{f70e}", NSEventModifierFlags::Function, 103),
         (
@@ -1727,15 +1724,13 @@ pub(in crate::panes::editor) async fn verify(
         let shortcut = event(&native, chars, flags, code)?;
         application.sendEvent(&shortcut);
         for _ in 0..20 {
-            let finished = cx
-                .update(|cx| {
-                    editor
-                        .read(cx)
-                        .write_task
-                        .as_ref()
-                        .is_some_and(|task| task.peek() == Some(&true))
-                })
-                .map_err(error)?;
+            let finished = cx.update(|cx| {
+                editor
+                    .read(cx)
+                    .write_task
+                    .as_ref()
+                    .is_some_and(|task| task.peek() == Some(&true))
+            });
             if finished && std::fs::read_to_string(&path).ok().as_deref() == Some(source.as_str()) {
                 break;
             }
@@ -1759,9 +1754,7 @@ pub(in crate::panes::editor) async fn verify(
         "same-document line jump did not reach the visible native caret",
     )?;
 
-    let tab_string = cx
-        .update(|cx| editor.read(cx).config.tab_string())
-        .map_err(error)?;
+    let tab_string = cx.update(|cx| editor.read(cx).config.tab_string());
     let indented = source
         .split('\n')
         .map(|line| format!("{tab_string}{line}"))
