@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 impl Library {
     pub fn editor_enabled(&self) -> bool {
         std::env::var_os("AETHYME_KNOWLEDGE_EDITOR_ROOT")
-            .is_some_and(|p| PathBuf::from(p) == self.root)
+            .is_some_and(|p| p == self.root.as_os_str())
             && ["K2", "K4", "K6"]
                 .iter()
                 .all(|key| std::env::var(format!("AETHYME_KNOWLEDGE_{key}")).as_deref() == Ok("1"))
@@ -16,7 +16,9 @@ impl Library {
     pub fn experiment_enabled(&self) -> bool {
         ["CHAU7_EXPERIMENT_BIN", "CHAU7_EXPERIMENT_CONFIG"]
             .iter()
-            .all(|key| std::env::var_os(key).is_some_and(|v| PathBuf::from(v).is_absolute()))
+            .all(|key| {
+                std::env::var_os(key).is_some_and(|v| std::path::Path::new(&v).is_absolute())
+            })
     }
 
     /// The caller must display a preview before passing its confirmation frame.
