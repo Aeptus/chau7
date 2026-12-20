@@ -32,6 +32,39 @@ for path in [app / "settings_window/colors.rs", app / "settings_window/summary.r
             "use AppearanceSettings for opacity bounds and percentages",
         )
     )
+# Help reads public projections over the CLI. Keep storage and authority in Aethyme.
+for path in [
+    core / "library.rs",
+    *sorted((core / "library").rglob("*.rs")),
+    *sorted((app / "views/help_window").rglob("*.rs")),
+    app / "views/help_window.rs",
+]:
+    if path.name != "tests.rs":
+        rules.append(
+            (
+                path,
+                r"--allow-write|rusqlite\b|\.aethyme/(?:graph|logs|cache|broker\.db)",
+                "library readers must use the read-only Aethyme service",
+            )
+        )
+# A review draft must use guarded, single-recipient input without submitting.
+for path in sorted((app / "views/help_window/reader").rglob("*.rs")):
+    rules.append(
+        (
+            path,
+            r"\b(?:paste_text|command_center_insert|insert_snippet_text|text_steps|key_steps|send_enter|deliver_steps)\s*\(",
+            "reading-room drafts require guarded input without submission",
+        )
+    )
+# A warm reader must negotiate the read-only MCP protocol. Reintroducing
+# the single-command transport would start two processes for every page.
+rules.append(
+    (
+        core / "library/process.rs",
+        r'"knowledge"\s*,\s*"request"',
+        "reuse the Help MCP process across knowledge reads",
+    )
+)
 for path, pattern, message in rules:
     relative = path.relative_to(crates)
     text = re.sub(r"(?m)^[ \t]*//.*$", "", path.read_text())
