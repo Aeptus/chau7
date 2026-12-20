@@ -65,6 +65,76 @@ impl HelpView {
                 ),
             );
         }
+        if !room.review_selection.is_empty() {
+            let mut actions = div().flex().flex_wrap().gap_1().child(format!(
+                "{} citations selected",
+                room.review_selection.len()
+            ));
+            for (action, label) in [
+                (handoff::ReviewAction::Summarize, "Summarize"),
+                (handoff::ReviewAction::VerifyClaims, "Verify claims"),
+                (handoff::ReviewAction::FindGaps, "Find gaps"),
+                (handoff::ReviewAction::DraftQuestions, "Draft questions"),
+            ] {
+                actions = actions.child(
+                    button(format!("review-action-{label}"), label, chrome).on_click(cx.listener(
+                        move |this, _, _, cx| {
+                            if let Some(room) = this.room.as_mut() {
+                                if let Some(page) = room.page.as_ref() {
+                                    match handoff::prepare_preview(
+                                        action,
+                                        &page.query,
+                                        &page.revision,
+                                        &page.items,
+                                        &room.review_selection,
+                                    ) {
+                                        Ok(packet) => room.review_preview = Some(packet.text),
+                                        Err(error) => room.review_preview = Some(error.into()),
+                                    }
+                                }
+                            }
+                            cx.notify();
+                        },
+                    )),
+                );
+            }
+            actions = actions.child(
+                button("review-clear", "Clear", chrome).on_click(cx.listener(|this, _, _, cx| {
+                    if let Some(room) = this.room.as_mut() {
+                        room.review_selection.clear();
+                        room.review_preview = None;
+                    }
+                    cx.notify();
+                })),
+            );
+            panel = panel.child(actions);
+        }
+        if let Some(preview) = &room.review_preview {
+            panel = panel
+                .child(
+                    div()
+                        .max_h(px(180.))
+                        .overflow_y_scroll()
+                        .rounded_md()
+                        .border_1()
+                        .border_color(chrome.border)
+                        .p_2()
+                        .child(preview.clone()),
+                )
+                .child(
+                    button("review-copy-preview", "Copy review preview", chrome).on_click(
+                        cx.listener(move |this, _, _, cx| {
+                            if let Some(preview) =
+                                this.room.as_ref().and_then(|r| r.review_preview.as_ref())
+                            {
+                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                    preview.clone(),
+                                ));
+                            }
+                        }),
+                    ),
+                );
+        }
         for (i, c) in page.items.iter().enumerate() {
             let facets = c.facets();
             if room
@@ -120,6 +190,30 @@ impl HelpView {
                 continue;
             };
             card = card.child(target.text.clone());
+            let selected = room.review_selection.contains(&c.id);
+            let citation_id = c.id.clone();
+            buttons = buttons.child(
+                button(
+                    format!("review-select-{i}"),
+                    if selected {
+                        "Selected for review"
+                    } else {
+                        "Select for review"
+                    },
+                    chrome,
+                )
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(room) = this.room.as_mut() {
+                        if room.review_selection.contains(&citation_id) {
+                            room.review_selection.retain(|id| id != &citation_id);
+                        } else if room.review_selection.len() < handoff::MAX_CITATIONS {
+                            room.review_selection.push(citation_id.clone());
+                        }
+                        room.review_preview = None;
+                    }
+                    cx.notify();
+                })),
+            );
             for (op, label) in [
                 ("read", "Open"),
                 ("context", "Reading list"),
