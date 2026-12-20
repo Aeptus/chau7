@@ -35,9 +35,11 @@ impl HelpView {
                     || text == "back"
                     || text == "health"
                     || text == "telemetry"
-                    || text == "saved" =>
+                    || text == "saved"
+                    || text == "close" =>
             {
                 let command = match text.as_str() {
+                    "close" => "cancel",
                     "back" => "back",
                     "next" => "next",
                     "health" => "health",
@@ -48,49 +50,20 @@ impl HelpView {
                 return;
             }
             "search" if text.is_empty() => None,
-            "search" if text.starts_with("aethyme://") => {
-                let Some((revision, id)) = text
-                    .strip_prefix("aethyme://public/")
-                    .and_then(|s| s.split_once('/'))
-                    .filter(|(rev, id)| {
-                        !rev.is_empty()
-                            && !id.is_empty()
-                            && rev.len() <= 256
-                            && id.len() <= 256
-                            && rev
-                                .bytes()
-                                .chain(id.bytes())
-                                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
-                    })
-                else {
-                    room.reset();
-                    room.error = Some(Failure::Invalid);
+            "search" => match Query::for_input(&text, room.page.as_ref(), room.filter.as_ref()) {
+                Ok(query) if query.operation == "read" && text.starts_with("save ") => {
+                    room.save(query);
                     cx.notify();
                     return;
-                };
-                Some(Query {
-                    operation: "read",
-                    text: id.into(),
-                    revision: Some(revision.into()),
-                    cursor: 0,
-                })
-            }
-            "search" => {
-                let (op, term) = text.split_once(' ').unwrap_or(("", &text));
-                let (operation, request) = match op {
-                    "review" => ("review", term),
-                    "read" => ("read", term),
-                    "impact" => ("impact", term),
-                    "list" => ("context", term),
-                    _ => ("search", text.as_str()),
-                };
-                Some(Query {
-                    operation,
-                    text: request.to_string(),
-                    revision: None,
-                    cursor: 0,
-                })
-            }
+                }
+                Ok(query) => Some(query),
+                Err(error) => {
+                    room.reset();
+                    room.error = Some(error);
+                    cx.notify();
+                    return;
+                }
+            },
             _ => Some(Query {
                 operation: action,
                 text,

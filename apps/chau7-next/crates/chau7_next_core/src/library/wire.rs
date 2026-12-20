@@ -19,6 +19,8 @@ pub(super) fn negotiate(caps: &Value, q: &Query) -> Result<String, Failure> {
     let result = &caps["result"];
     let methods = &result["input_schema"]["properties"]["operation"]["enum"];
     if result["server"] != "aethyme-knowledge"
+        || result["write_authorized"] != false
+        || result["collections"] != json!(["public"])
         || !methods
             .as_array()
             .is_some_and(|ops| ops.iter().any(|op| op == q.operation))
@@ -35,12 +37,12 @@ pub(super) fn negotiate(caps: &Value, q: &Query) -> Result<String, Failure> {
     Ok(rev.into())
 }
 
-pub(super) fn decode(v: Value, query: Query, revision: String) -> Result<Page, Failure> {
+pub(super) fn decode(mut v: Value, query: Query, revision: String) -> Result<Page, Failure> {
     validate(&v)?;
     if v["revision"] != revision {
         return Err(Failure::Stale);
     }
-    let result = &v["result"];
+    let result = &mut v["result"];
     if !result.is_object() {
         return Err(Failure::Incompatible);
     }
@@ -48,8 +50,13 @@ pub(super) fn decode(v: Value, query: Query, revision: String) -> Result<Page, F
     let items: Vec<Citation> = if panel {
         Vec::new()
     } else {
-        serde_json::from_value(result["citations"].clone()).map_err(|_| Failure::Incompatible)?
+        let citations = result
+            .get_mut("citations")
+            .ok_or(Failure::Incompatible)?
+            .take();
+        serde_json::from_value(citations).map_err(|_| Failure::Incompatible)?
     };
+    let diagnostics = summary(query.operation, result);
     if items.len() > 6 || items.len() + query.cursor > 32 {
         return Err(Failure::TooLarge);
     }
@@ -64,7 +71,6 @@ pub(super) fn decode(v: Value, query: Query, revision: String) -> Result<Page, F
         }
         _ => return Err(Failure::Incompatible),
     };
-    let diagnostics = summary(query.operation, result);
     Ok(Page {
         query,
         revision,
@@ -97,6 +103,20 @@ fn summary(op: &str, result: &Value) -> Vec<String> {
                 ));
             }
             rows.push(format!("Difference · {} ms", number(&result["delta_ms"])));
+            if result["log_status"] != "observed" {
+                rows.push("Timing history unavailable or empty.".into());
+            }
+            for key in ["baseline", "candidate"] {
+                let s = &result[key];
+                rows.push(format!(
+                    "{key} · engine {} samples, mean {} ms · wall coverage {} · unattributed {} ms",
+                    number(&s["engine_samples"]),
+                    number(&s["engine_mean_ms"]),
+                    number(&s["wall_time_coverage"]),
+                    number(&s["unknown_ms"])
+                ));
+            }
+            rows.push("Observed timings only. Retrieval precision and recall require labelled evaluation.".into());
             rows.extend(super::metrics::attribution(result));
             rows
         }
@@ -106,7 +126,22 @@ fn summary(op: &str, result: &Value) -> Vec<String> {
         .into_iter()
         .map(|k| format!("{k} · {}", number(&result[k])))
         .collect(),
-        "review" => vec!["Human review required. No claim has been changed.".into()],
-        _ => Vec::new(),
+        _ => {
+            let mut rows = Vec::new();
+            if op == "review" {
+                rows.push("Review preview only. No request submitted and no claim changed.".into());
+            }
+            let trust = &result["trust_policy"];
+            if trust["safe_to_use_as_answer"] != true || trust["degraded"] == true {
+                rows.push(
+                    "Navigation only. Verify freshness and applicability against the source."
+                        .into(),
+                );
+                if let Some(reason) = trust["reason"].as_str().filter(|v| !v.is_empty()) {
+                    rows.push(reason.chars().take(320).collect());
+                }
+            }
+            rows
+        }
     }
 }
