@@ -31,7 +31,9 @@ impl Session {
         // at startup. A pinned call still checks its revision at the server
         // and in decode. New searches must discover the current revision.
         let revision = match &self.negotiated {
-            Some((op, pin)) if *op == query.operation && query.revision.as_ref() == Some(pin) => {
+            Some((methods, pin))
+                if methods.contains(&query.operation) && query.revision.as_ref() == Some(pin) =>
+            {
                 pin.clone()
             }
             _ => {
@@ -41,7 +43,17 @@ impl Session {
                     deadline,
                 )?;
                 let revision = wire::negotiate(&caps, &query)?;
-                self.negotiated = Some((query.operation, revision.clone()));
+                // Keep only known method names from this read-only child. Never cache
+                // results, authority, user input or arbitrary server-provided strings.
+                let offered = caps["result"]["input_schema"]["properties"]["operation"]["enum"]
+                    .as_array()
+                    .ok_or(Failure::Incompatible)?;
+                let methods = READ_METHODS
+                    .iter()
+                    .copied()
+                    .filter(|method| offered.iter().any(|op| op.as_str() == Some(*method)))
+                    .collect();
+                self.negotiated = Some((methods, revision.clone()));
                 revision
             }
         };

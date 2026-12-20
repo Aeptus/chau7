@@ -20,7 +20,7 @@ while IFS= read -r line; do
          *'"operation":"capabilities"'*)
            echo "probe" >> probes
            pin=pin; if [ -e moved ]; then pin=new; fi
-           text='{\"schema_version\":1,\"ok\":true,\"status\":\"ok\",\"revision\":\"'"$pin"'\",\"result\":{\"server\":\"aethyme-knowledge\",\"write_authorized\":false,\"collections\":[\"public\"],\"input_schema\":{\"properties\":{\"operation\":{\"enum\":[\"search\"]}}}}}' ;;
+           text='{\"schema_version\":1,\"ok\":true,\"status\":\"ok\",\"revision\":\"'"$pin"'\",\"result\":{\"server\":\"aethyme-knowledge\",\"write_authorized\":false,\"collections\":[\"public\"],\"input_schema\":{\"properties\":{\"operation\":{\"enum\":[\"search\",\"context\"]}}}}}' ;;
          *'"request":"delay"'*) touch waiting; exec sleep 15 ;;
          *'"request":"oversize"'*) printf '%140000d\n' 0; exit 0 ;;
          *'"revision":"pin"'*) if [ -e moved ]; then
@@ -268,4 +268,46 @@ fn closing_the_last_reader_reaps_the_child_after_each_reopen() {
             count
         );
     }
+}
+
+#[test]
+fn pinned_navigation_reuses_only_negotiated_methods() {
+    let (fixture, client) = setup();
+    let token = Cancellation::default();
+    let count = || {
+        std::fs::read_to_string(fixture.0.join("probes"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    client.fetch(search("one"), &token).unwrap();
+    client
+        .fetch(
+            Query {
+                operation: "context",
+                ..search("two")
+            },
+            &token,
+        )
+        .unwrap();
+    assert_eq!(count(), 1);
+    client
+        .fetch(
+            Query {
+                revision: None,
+                ..search("fresh")
+            },
+            &token,
+        )
+        .unwrap();
+    assert_eq!(count(), 2);
+    let unknown = Query {
+        operation: "impact",
+        ..search("unsupported")
+    };
+    assert_eq!(
+        client.fetch(unknown, &token).unwrap_err(),
+        Failure::Incompatible
+    );
+    assert_eq!(count(), 3);
 }
