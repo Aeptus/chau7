@@ -77,6 +77,7 @@ fn supported_native_case(requested: &str) -> bool {
             | "accessibility"
             | "keyboard"
             | "focus-companion"
+            | "reading-room"
     )
 }
 
@@ -351,9 +352,9 @@ pub(crate) fn run_if_requested() -> Option<i32> {
         } else {
             None
         };
-        if case == "keyboard" {
-            // Install the production keymap and native menu route only in this
-            // focused case; the original fixture cases keep their old setup.
+        if matches!(case.as_str(), "keyboard" | "reading-room") {
+            // Install production key bindings and app actions for the two
+            // fixtures exercising menu and keyboard entry.
             crate::actions::bind_keys(cx);
             crate::commands::bind_keys(cx);
             crate::panes::bind_keys(cx);
@@ -370,8 +371,10 @@ pub(crate) fn run_if_requested() -> Option<i32> {
             crate::register_app_actions(cx);
         }
         cx.spawn(async move |cx| {
-            let deadline_secs = if matches!(case.as_str(), "settings" | "accessibility" | "restore")
-            {
+            let deadline_secs = if matches!(
+                case.as_str(),
+                "settings" | "accessibility" | "restore" | "reading-room"
+            ) {
                 70
             } else if case == "focus-companion" {
                 45
@@ -413,6 +416,7 @@ pub(crate) fn run_if_requested() -> Option<i32> {
                         crate::workspace::verify_native_accessibility_fixture(cx).await
                     }
                     "keyboard" => crate::workspace::verify_native_keyboard_fixture(cx).await,
+                    "reading-room" => crate::views::verify_native_reading_room_fixture(cx).await,
                     _ => Err("unknown native case".into()),
                 }
                 .map_err(|error| format!("existing {case} case: {error}"))?;
@@ -533,6 +537,7 @@ mod native_case_tests {
         assert!(supported_native_case("keyboard"));
         assert!(supported_native_case("focus-companion"));
         assert!(supported_native_case("restore"));
+        assert!(supported_native_case("reading-room"));
         assert!(!supported_native_case("all"));
         assert!(!supported_native_case("unknown"));
     }

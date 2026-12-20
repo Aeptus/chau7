@@ -1,4 +1,4 @@
-//! Read-only C8 consumer. No catalogue, policy engine, shell or local index.
+//! C8 reader with isolated operator requests. No catalogue, policy engine, shell or local index.
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -8,6 +8,7 @@ use std::sync::{
 };
 #[cfg(all(test, unix))]
 mod cli_tests;
+pub mod controls;
 mod metrics;
 mod navigation;
 mod process;

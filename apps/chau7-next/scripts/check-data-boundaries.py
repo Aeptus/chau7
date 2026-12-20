@@ -44,9 +44,19 @@ for path in [
             (
                 path,
                 r"--allow-write|rusqlite\b|\.aethyme/(?:graph|logs|cache|broker\.db)",
-                "library readers must use the read-only Aethyme service",
+                "keep raw mutation authority and catalogue storage out of Help",
             )
         )
+controls = core / "library/controls.rs"
+rules.append(
+    (
+        controls,
+        r'Command::new\(\s*"|\.arg\(frame|std::fs::|\.env\(',
+        "operator processes require fixed host configuration",
+    )
+)
+if 'cmd.args(["knowledge", "editorial"])' not in controls.read_text():
+    sys.exit("editorial controls must use the scoped proposal transport")
 # A review draft must use guarded, single-recipient input without submitting.
 for path in sorted((app / "views/help_window/reader").rglob("*.rs")):
     rules.append(

@@ -311,3 +311,61 @@ fn pinned_navigation_reuses_only_negotiated_methods() {
     );
     assert_eq!(count(), 3);
 }
+
+#[test]
+fn operator_rejects_unknown_actions_before_launch() {
+    let (fixture, client) = setup();
+    for frame in [
+        json!({"operation":"transition"}),
+        json!({"action":"publish"}),
+        json!({"operation":"editorial","schema_version":1}),
+    ] {
+        assert_eq!(client.operate(&frame), Err(Failure::Denied));
+    }
+    assert!(!fixture.0.join("launches").exists());
+}
+
+#[test]
+#[ignore = "uses an operator-owned disposable catalogue and pinned experiment adapter"]
+fn explicit_operator_round_trip() {
+    let client = Library::configured().unwrap();
+    let page = client
+        .fetch(
+            Query::for_input("viewport", None, None).unwrap(),
+            &Cancellation::default(),
+        )
+        .unwrap();
+    let id = page.items.first().unwrap().id.clone();
+    let call = |frame: Value| client.operate(&frame).unwrap();
+    let edit = |action: &str| json!({"operation":"editorial","schema_version":1,"revision":page.revision,"request":id,"edit":{"action":action}});
+    let info = call(edit("inspect"));
+    assert!(info["result"]["body"].is_string(), "{info}");
+    let mut draft = edit("correct");
+    draft["edit"]["body"] = json!("Test wording");
+    draft["edit"]["rationale"] = json!("Client integration test");
+    let preview = call(draft);
+    assert_eq!(preview["result"]["preview"], true);
+    let frame = preview["result"]["confirmation"].clone();
+    let saved = call(frame.clone());
+    assert_eq!(saved["result"]["preview"], false);
+    assert_eq!(call(frame)["status"], "stale");
+    let opened = client
+        .fetch(
+            Query {
+                operation: "review",
+                revision: Some(saved["revision"].as_str().unwrap().into()),
+                text: saved["result"]["id"].as_str().unwrap().into(),
+                cursor: 0,
+            },
+            &Cancellation::default(),
+        )
+        .unwrap();
+    assert_eq!(opened.items[0].excerpt, "Test wording");
+    let mut step = call(json!({"action":"inspect"}));
+    for action in ["plan", "baseline", "start", "compare", "verify"] {
+        step = call(json!({"action":action,"revision":step["revision"]}));
+        assert_eq!(step["ok"], true, "{action}");
+    }
+    assert_eq!(step["status"], "verified");
+    assert_ne!(step["verified_gain"], true);
+}

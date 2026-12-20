@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- In Help, review public proposals with a before-and-after preview, return drafts for changes and confirm signed approvals. Timing & quality can replay pinned experiment evidence and show whether a gain was verified. Both controls require explicit operator configuration.
+
 - Switching between a document, its reading list and related evidence in Help now takes fewer calls to Aethyme. The reader still checks that each page belongs to the selected revision.
 
 - Help → Timing & quality shows an optional offline Playground comparison from Aethyme. Precision, recall, grounding and safety include paired counts, missing values and uncertainty when available.

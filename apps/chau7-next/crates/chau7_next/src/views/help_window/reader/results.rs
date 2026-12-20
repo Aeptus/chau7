@@ -25,14 +25,23 @@ impl HelpView {
                     "Library unavailable. Choose a bundled topic or check the Aethyme installation."
                 }
             };
-            return Some(panel.child(message).into_any_element());
+            return Some(
+                panel
+                    .child(div().id("library-error").child(message))
+                    .into_any_element(),
+            );
         }
         let page = room.page.as_ref()?;
         panel = panel
-            .child(div().font_weight(FontWeight::BOLD).child(format!(
-                "Library · {}   {}",
-                page.query.operation, page.query.text
-            )))
+            .child(
+                div()
+                    .id("library-page-header")
+                    .font_weight(FontWeight::BOLD)
+                    .child(format!(
+                        "Library · {}   {}",
+                        page.query.operation, page.query.text
+                    )),
+            )
             .child(div().text_xs().text_color(chrome.text_muted).child(format!(
                 "{} · {} ms · {} B · {}",
                 page.revision.chars().take(12).collect::<String>(),
@@ -44,6 +53,7 @@ impl HelpView {
                     "Public evidence"
                 }
             )));
+        panel = panel.child(self.operator_panel(room, page, chrome, cx));
         for row in &page.diagnostics {
             panel = panel.child(row.clone());
         }
