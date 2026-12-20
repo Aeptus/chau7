@@ -23,6 +23,9 @@ pub(super) fn load(path: &Path) -> SavedState {
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
         return SavedState::default();
     };
+    if value.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
+        return SavedState::default();
+    }
     SavedState {
         bookmarks: queries(value.get("bookmarks")),
         history: queries(value.get("history")),
@@ -127,7 +130,7 @@ mod tests {
         assert_eq!(state.history, vec![query]);
         std::fs::write(
             &file,
-            br#"{"bookmarks":[{"operation":"shell","text":"bad"},{"operation":"read","text":"ok","revision":"r","cursor":0}]}"#,
+            br#"{"version":1,"bookmarks":[{"operation":"shell","text":"bad"},{"operation":"read","text":"ok","revision":"r","cursor":0}]}"#,
         )
         .unwrap();
         let state = load(&file);
