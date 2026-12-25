@@ -16,13 +16,13 @@
     "test:integration": "vitest run"
   },
   "devDependencies": {
-    "@cloudflare/vitest-plugin": "1.9.1",
-    "@cloudflare/workers-types": "5.20261124.1",
-    "prettier": "3.10.1",
-    "typescript": "7.0.2",
-    "vite": "8.3.8",
-    "vitest": "5.1.1",
-    "wrangler": "4.167.0"
+    "@cloudflare/vitest-plugin": "1.13.2",
+    "@cloudflare/workers-types": "5.20261217.1",
+    "prettier": "3.10.3",
+    "typescript": "7.1.2",
+    "vite": "8.4.5",
+    "vitest": "5.1.2",
+    "wrangler": "4.176.2"
   },
   "overrides": {
     "sharp": "0.35.5",
