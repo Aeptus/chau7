@@ -784,3 +784,29 @@ func TestProxyHandler_LargeRequestBody(t *testing.T) {
 		t.Errorf("Body size mismatch: sent %d, received %d", len(reqBody), len(receivedBody))
 	}
 }
+
+func TestRequestDetails(t *testing.T) {
+	for _, tc := range []struct {
+		provider             Provider
+		body, preview, model string
+	}{
+		{ProviderAnthropic, `{"model":"a","prompt":"p","messages":[{"role":"user","content":"q"},{"role":"assistant","content":"r"}]}`, "q", "a"},
+		{ProviderAnthropic, `{"model":"a","prompt":"hidden","messages":[{"role":"user","content":[{"text":"part"}]}]}`, "", "a"},
+		{ProviderOpenAI, `{"model":"o","input":[{"content":"private"}]}`, "", "o"},
+		{ProviderOpenAI, `{"model":"o","prompt":"p","max_output_tokens":"bad"}`, "p", ""},
+		{ProviderAnthropic, `{"model":"a","prompt":"p","max_output_tokens":"bad"}`, "p", "a"},
+		{ProviderGemini, `{"model":"unused","prompt":"p"}`, "p", ""},
+		{ProviderOpenAI, `{"model":"o","messages":"bad"}`, "", ""},
+		{ProviderOpenAI, `{"model":"o","prompt":"bad"`, "", ""},
+	} {
+		if p, m := requestDetails(tc.provider, []byte(tc.body), false); p != tc.preview || m != tc.model {
+			t.Errorf("%s: got preview=%q model=%q", tc.body, p, m)
+		}
+	}
+	for verbose, size := range map[bool]int{false: 200, true: 500} {
+		preview, _ := requestDetails(ProviderAnthropic, []byte(`{"prompt":"`+strings.Repeat("x", 700)+`"}`), verbose)
+		if len(preview) != size {
+			t.Fatalf("verbose=%t length=%d", verbose, len(preview))
+		}
+	}
+}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"net/http"
 	"strings"
 )
@@ -198,19 +199,8 @@ func isSubscriptionAuth(r *http.Request) bool {
 
 // IsStreamingRequest checks if the request expects a streaming response
 func IsStreamingRequest(provider Provider, body []byte) bool {
-	switch provider {
-	case ProviderAnthropic:
-		// Anthropic uses "stream": true in the request body
-		return strings.Contains(string(body), `"stream":true`) ||
-			strings.Contains(string(body), `"stream": true`)
-	case ProviderOpenAI:
-		// OpenAI also uses "stream": true
-		return strings.Contains(string(body), `"stream":true`) ||
-			strings.Contains(string(body), `"stream": true`)
-	case ProviderGemini:
-		// Gemini uses streamGenerateContent endpoint
-		return false // Streaming is detected from the path, not body
-	default:
+	if provider != ProviderAnthropic && provider != ProviderOpenAI {
 		return false
 	}
+	return bytes.Contains(body, []byte(`"stream":true`)) || bytes.Contains(body, []byte(`"stream": true`))
 }

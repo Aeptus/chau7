@@ -90,12 +90,12 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Inject per-project content into the request body before forwarding.
 	// This must happen before prompt preview extraction so that the preview
 	// reflects the injected content and before the upstream request is built.
+	provider := DetectProvider(r)
 	if p.injector != nil && headers.Project != "" {
-		bodyBytes = p.injector.InjectContent(DetectProvider(r), bodyBytes, headers.Project, headers)
+		bodyBytes = p.injector.InjectContent(provider, bodyBytes, headers.Project, headers)
 	}
 
-	// Extract prompt preview for task naming (first 500 chars)
-	promptPreview := extractPromptPreview(bodyBytes, p.config.LogPrompts)
+	promptPreview, model := requestDetails(provider, bodyBytes, p.config.LogPrompts)
 
 	// Process through task manager to get task ID
 	taskID, pending, taskErr := p.taskManager.ProcessAPICall(headers, promptPreview)
@@ -112,16 +112,8 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		actualTaskID = "" // Will be updated when candidate is confirmed/dismissed
 	}
 
-	// Detect provider from request
-	provider := DetectProvider(r)
 	upstreamURL := GetUpstreamURL(provider, r)
-
-	// Extract request metadata
-	reqMeta := ExtractRequestMetadata(provider, bodyBytes)
-
-	// For Gemini, model is in the path
-	model := reqMeta.Model
-	if model == "" && provider == ProviderGemini {
+	if provider == ProviderGemini {
 		model = ExtractModelFromPath(r.URL.Path)
 	}
 
@@ -157,8 +149,8 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Stream response while capturing metadata. The observer only counts
 	// generated text deltas; it never stores or forwards response content.
-	isStreaming := IsStreamingRequest(provider, bodyBytes) ||
-		strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
+	isStreaming := strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") ||
+		IsStreamingRequest(provider, bodyBytes)
 	var responseBuffer bytes.Buffer
 	fbr := &firstByteReader{reader: resp.Body, start: startTime}
 	var streamingMetadata *streamingMetadataObserver
@@ -453,51 +445,53 @@ func isHopByHopHeader(header string) bool {
 	return hopByHop[header]
 }
 
-// extractPromptPreview extracts the first N characters of the prompt for task naming
-func extractPromptPreview(body []byte, verbose bool) string {
-	// Try to parse as JSON and extract the prompt/messages
-	type Message struct {
-		Role    string `json:"role"`
-		Content string `json:"content"`
+// Project the two fields used during forwarding in one pass. In particular,
+// Responses inputs can contain the entire conversation and tool outputs.
+func requestDetails(provider Provider, body []byte, verbose bool) (preview, model string) {
+	type promptFields struct {
+		Prompt   string `json:"prompt"`
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
 	}
-	type Request struct {
-		Prompt   string    `json:"prompt"`
-		Messages []Message `json:"messages"`
+	var req struct {
+		promptFields
+		Model           string `json:"model"`
+		MaxTokens       int    `json:"max_tokens"`
+		MaxOutputTokens int    `json:"max_output_tokens"`
 	}
-
-	var req Request
 	if err := json.Unmarshal(body, &req); err != nil {
-		return ""
+		// A multipart message suppresses the preview, but its model still
+		// matters for billing. Conversely a bad token limit needn't hide a prompt.
+		mismatch, ok := err.(*json.UnmarshalTypeError)
+		if !ok {
+			return "", ""
+		}
+		model = ExtractRequestMetadata(provider, body).Model
+		if strings.HasPrefix(mismatch.Field, "messages") || mismatch.Field == "prompt" {
+			return "", model
+		}
+		var fields promptFields
+		if json.Unmarshal(body, &fields) != nil {
+			return "", model
+		}
+		req.promptFields = fields
+	} else if provider == ProviderAnthropic || provider == ProviderOpenAI {
+		model = req.Model
 	}
-
-	var prompt string
-
-	// Try prompt field (older API)
-	if req.Prompt != "" {
-		prompt = req.Prompt
-	}
-
-	// Try messages array (chat API)
-	if len(req.Messages) > 0 {
-		// Get the last user message
-		for i := len(req.Messages) - 1; i >= 0; i-- {
-			if req.Messages[i].Role == "user" {
-				prompt = req.Messages[i].Content
-				break
-			}
+	preview = req.Prompt
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" {
+			preview = req.Messages[i].Content
+			break
 		}
 	}
-
-	// Limit length
-	maxLen := 500
-	if !verbose {
-		maxLen = 200
+	limit := 200
+	if verbose {
+		limit = 500
 	}
-	if len(prompt) > maxLen {
-		prompt = prompt[:maxLen]
-	}
-
-	return prompt
+	return preview[:min(len(preview), limit)], model
 }
 
 // isWebSocketUpgrade returns true when the request is an HTTP/1.1 WebSocket handshake.

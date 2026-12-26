@@ -54,13 +54,19 @@ func ExtractResponseMetadata(provider Provider, body []byte) ResponseMetadata {
 	}
 }
 
+// json.Unmarshal validates syntax before decoding. Request accounting only
+// needs the number of array entries, including primitives and multipart items.
+type countedItem struct{}
+
+func (*countedItem) UnmarshalJSON([]byte) error { return nil }
+
 // Anthropic request/response parsing
 // Reference: https://docs.anthropic.com/en/api/messages
 
 type anthropicRequest struct {
-	Model     string `json:"model"`
-	Messages  []any  `json:"messages"`
-	MaxTokens int    `json:"max_tokens"`
+	Model     string        `json:"model"`
+	Messages  []countedItem `json:"messages"`
+	MaxTokens int           `json:"max_tokens"`
 }
 
 type anthropicResponse struct {
@@ -110,7 +116,7 @@ func extractAnthropicResponse(body []byte) ResponseMetadata {
 
 type openAIRequest struct {
 	Model           string          `json:"model"`
-	Messages        []any           `json:"messages"`
+	Messages        []countedItem   `json:"messages"`
 	Input           json.RawMessage `json:"input"`
 	MaxTokens       int             `json:"max_tokens"`
 	MaxOutputTokens int             `json:"max_output_tokens"`
@@ -154,7 +160,7 @@ func extractOpenAIRequest(body []byte) RequestMetadata {
 	}
 	messageCount := len(req.Messages)
 	if messageCount == 0 && len(req.Input) > 0 && string(req.Input) != "null" {
-		var inputs []any
+		var inputs []countedItem
 		if json.Unmarshal(req.Input, &inputs) == nil {
 			messageCount = len(inputs)
 		} else {
@@ -259,7 +265,7 @@ func mergeResponseMetadata(target *ResponseMetadata, update ResponseMetadata) {
 // Reference: https://ai.google.dev/api/generate-content
 
 type geminiRequest struct {
-	Contents         []any                   `json:"contents"`
+	Contents         []countedItem           `json:"contents"`
 	GenerationConfig *geminiGenerationConfig `json:"generationConfig"`
 }
 
