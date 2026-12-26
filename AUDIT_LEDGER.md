@@ -417,3 +417,25 @@ All 201 quality tests passed three times. Three frozen shared Rust runs passed 1
 
 - The macOS run for #598 passed 493 core tests. At `apps/chau7-ios/Chau7RemoteApp/Chau7RemoteApp.xcodeproj/project.pbxproj:694,739` the build phase declared one `arm64_x86_64` directory but the linker received two search paths ending in `arm64` and `x86_64`. Keep the list expansion quoted in both configurations and retain architecture isolation.
 - The new project check rejected the existing unquoted list. The generic iOS simulator build on macOS is the integration check for the resulting linker arguments.
+
+### Performance budget verification · base 6b59558
+
+The [measurement guide](scripts/benchmarks/README.md) distinguishes local
+edits, cold dependency builds, complete workflows and peak process memory.
+The budget checker rejects incomplete samples and reports missed thresholds
+without rounding. The local edit and peak RSS comparisons fall short of the requested targets.
+
+| Source and risk | Change and regression check | Observed result |
+| --- | --- | --- |
+| `.github/desktop-check.sh:10` · compiler caching can slow one-file edits | Preserve local Cargo incremental mode. Use sccache for exact restored caches and seeding on main. Test Docker arguments and failed cache restores. | Three checks with incremental off versus on took median 1.796 → 0.680 s (2.64×). Separate empty targets with dependencies cached took 29.31 → 7.32 s (4.00×). |
+| `crates/chau7_terminal/src/terminal.rs:1742` · folded rows allocated a second grid | Reuse the captured grid and compare exposed fields across 6,000 snapshots. | At 1440×360, peak RSS fell 48,212 → 37,644 KiB (21.9%). The two engine grids plus the output already need 34,972 KiB, above the 33,748 KiB target. |
+| `services/chau7-proxy/proxy.go:83,164` · buffer growth repeatedly copied known payloads | Bound initial reservations, keep streaming behavior and verify upstream reuse. | With 512 KiB each way, allocated bytes fell 65.2%. Eight clients × ten requests reduced median process peak 34,356 → 30,344 KiB (11.7%). A pool increased RSS and was discarded. |
+| `crates/chau7_terminal/Cargo.toml:18` · regex filtering linked into the embedded library | Preserve default SDK regex support. Check embedded Linux release size and compare all 80 exports. | The embedded shared object fell from 3,149,344 to 1,420,888 bytes in the isolated comparison. With the pending lockfile upgrades the combined binary used 1,420,944 bytes. Static archive savings were below 1%. App size remains unmeasured. |
+| `scripts/ci-local:24`, `scripts/quality/registry.mjs:719` · serial independent checks and unnecessary native builds | Overlap service and native checks, propagate both failures, select tests via frozen metadata and fall back to the full workspace. | Eight planning fixtures selected four simulator builds instead of six. The 2× whole-workflow target needs matched hosted runs. |
+| `apps/chau7-ios/Scripts/build-rust-terminal-ios.sh` · repeated simulator compilation | Validate architecture, toolchain, SDK, deployment target and input identities before reuse. Build on a miss. | The simulator linker fix passed the full macOS job in #599. The cache and universal builds require separate integration checks. |
+
+The initial combined checkout with the pending Rust and Actions upgrades
+passed three rounds of 215 Node, nine Python and 197 Rust tests each, with
+two Rust tests ignored. Clippy, Ruff, ShellCheck and actionlint passed.
+Three local and three network-isolated loopback Bazel rounds restored all
+five actions and reran two after editing. Distributed performance is unknown.
