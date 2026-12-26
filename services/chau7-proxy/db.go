@@ -469,138 +469,76 @@ func initSchema(db *sql.DB) error {
 	return err
 }
 
-// runMigrations handles schema upgrades for existing databases
-func runMigrations(db *sql.DB) error {
-	// Check if task_id column exists in api_calls
-	rows, err := db.Query("PRAGMA table_info(api_calls)")
+// migrationColumns closes the schema cursor before any ALTER TABLE statement.
+func migrationColumns(db *sql.DB, table string) (map[string]bool, error) {
+	rows, err := db.Query("SELECT name FROM pragma_table_info(?)", table)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer func() { _ = rows.Close() }()
 
-	hasRequestID := false
-	hasTaskID := false
-	hasTabID := false
-	hasProjectPath := false
-	hasCacheCreationTokens := false
-	hasCacheReadTokens := false
-	hasReasoningTokens := false
-	hasTTFT := false
-	hasPricingVersion := false
+	columns := make(map[string]bool)
 	for rows.Next() {
-		var cid int
-		var name, ctype string
-		var notnull, pk int
-		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
-			continue
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
 		}
-		switch name {
-		case "request_id":
-			hasRequestID = true
-		case "task_id":
-			hasTaskID = true
-		case "tab_id":
-			hasTabID = true
-		case "project_path":
-			hasProjectPath = true
-		case "cache_creation_input_tokens":
-			hasCacheCreationTokens = true
-		case "cache_read_input_tokens":
-			hasCacheReadTokens = true
-		case "reasoning_output_tokens":
-			hasReasoningTokens = true
-		case "ttft_ms":
-			hasTTFT = true
-		case "pricing_version":
-			hasPricingVersion = true
-		}
+		columns[strings.ToLower(name)] = true
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
+	return columns, rows.Err()
+}
 
-	correlationMigrations := []struct {
-		missing bool
-		sql     string
-	}{
-		{!hasRequestID, "ALTER TABLE api_calls ADD COLUMN request_id TEXT"},
-		{!hasTaskID, "ALTER TABLE api_calls ADD COLUMN task_id TEXT"},
-		{!hasTabID, "ALTER TABLE api_calls ADD COLUMN tab_id TEXT"},
-		{!hasProjectPath, "ALTER TABLE api_calls ADD COLUMN project_path TEXT"},
+// Check every column independently so interrupted upgrades can resume.
+func runMigrations(db *sql.DB) error {
+	type columnMigration struct {
+		name string
+		sql  string
 	}
-	for _, migration := range correlationMigrations {
-		if migration.missing {
-			if _, err := db.Exec(migration.sql); err != nil {
-				return err
+	for _, table := range []struct {
+		name    string
+		columns []columnMigration
+	}{
+		{"api_calls", []columnMigration{
+			{"request_id", "ALTER TABLE api_calls ADD COLUMN request_id TEXT"},
+			{"task_id", "ALTER TABLE api_calls ADD COLUMN task_id TEXT"},
+			{"tab_id", "ALTER TABLE api_calls ADD COLUMN tab_id TEXT"},
+			{"project_path", "ALTER TABLE api_calls ADD COLUMN project_path TEXT"},
+			{"cache_creation_input_tokens", "ALTER TABLE api_calls ADD COLUMN cache_creation_input_tokens INTEGER"},
+			{"cache_read_input_tokens", "ALTER TABLE api_calls ADD COLUMN cache_read_input_tokens INTEGER"},
+			{"reasoning_output_tokens", "ALTER TABLE api_calls ADD COLUMN reasoning_output_tokens INTEGER"},
+			{"ttft_ms", "ALTER TABLE api_calls ADD COLUMN ttft_ms INTEGER DEFAULT 0"},
+			{"pricing_version", "ALTER TABLE api_calls ADD COLUMN pricing_version TEXT"},
+			{"baseline_input_tokens", "ALTER TABLE api_calls ADD COLUMN baseline_input_tokens INTEGER"},
+			{"baseline_output_tokens", "ALTER TABLE api_calls ADD COLUMN baseline_output_tokens INTEGER"},
+			{"baseline_total_tokens", "ALTER TABLE api_calls ADD COLUMN baseline_total_tokens INTEGER"},
+			{"baseline_method", "ALTER TABLE api_calls ADD COLUMN baseline_method TEXT"},
+			{"baseline_version", "ALTER TABLE api_calls ADD COLUMN baseline_version TEXT"},
+			{"tokens_saved", "ALTER TABLE api_calls ADD COLUMN tokens_saved INTEGER"},
+		}},
+		{"task_assessments", []columnMigration{
+			{"baseline_total_tokens", "ALTER TABLE task_assessments ADD COLUMN baseline_total_tokens INTEGER"},
+			{"tokens_saved", "ALTER TABLE task_assessments ADD COLUMN tokens_saved INTEGER"},
+			{"baseline_method", "ALTER TABLE task_assessments ADD COLUMN baseline_method TEXT"},
+		}},
+	} {
+		existing, err := migrationColumns(db, table.name)
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", table.name, err)
+		}
+		for _, column := range table.columns {
+			if existing[column.name] {
+				continue
+			}
+			if _, err := db.Exec(column.sql); err != nil {
+				// Another process may have added the same column after inspection.
+				current, checkErr := migrationColumns(db, table.name)
+				if checkErr == nil && current[column.name] {
+					continue
+				}
+				return fmt.Errorf("add %s.%s: %w", table.name, column.name, errors.Join(err, checkErr))
 			}
 		}
 	}
-
-	// Each counter migrates on its own flag. Gating all three behind the
-	// presence of cache_creation_input_tokens stranded databases that had it
-	// but not the other two, and no later upgrade would ever add them.
-	cacheTokenMigrations := []struct {
-		missing bool
-		sql     string
-	}{
-		{!hasCacheCreationTokens, "ALTER TABLE api_calls ADD COLUMN cache_creation_input_tokens INTEGER"},
-		{!hasCacheReadTokens, "ALTER TABLE api_calls ADD COLUMN cache_read_input_tokens INTEGER"},
-		{!hasReasoningTokens, "ALTER TABLE api_calls ADD COLUMN reasoning_output_tokens INTEGER"},
-	}
-	for _, migration := range cacheTokenMigrations {
-		if migration.missing {
-			if _, err := db.Exec(migration.sql); err != nil {
-				return err
-			}
-		}
-	}
-
-	if !hasTTFT {
-		_, _ = db.Exec("ALTER TABLE api_calls ADD COLUMN ttft_ms INTEGER DEFAULT 0")
-	}
-
-	if !hasPricingVersion {
-		_, _ = db.Exec("ALTER TABLE api_calls ADD COLUMN pricing_version TEXT")
-	}
-
-	// v1.2 migrations: Add baseline fields to api_calls
-	baselineMigrations := []string{
-		"ALTER TABLE api_calls ADD COLUMN baseline_input_tokens INTEGER",
-		"ALTER TABLE api_calls ADD COLUMN baseline_output_tokens INTEGER",
-		"ALTER TABLE api_calls ADD COLUMN baseline_total_tokens INTEGER",
-		"ALTER TABLE api_calls ADD COLUMN baseline_method TEXT",
-		"ALTER TABLE api_calls ADD COLUMN baseline_version TEXT",
-		"ALTER TABLE api_calls ADD COLUMN tokens_saved INTEGER",
-	}
-	for _, m := range baselineMigrations {
-		_, _ = db.Exec(m) // Ignore errors for columns that may already exist
-	}
-
-	// v1.2: Add baseline fields to task_assessments
-	assessmentMigrations := []string{
-		"ALTER TABLE task_assessments ADD COLUMN baseline_total_tokens INTEGER",
-		"ALTER TABLE task_assessments ADD COLUMN tokens_saved INTEGER",
-		"ALTER TABLE task_assessments ADD COLUMN baseline_method TEXT",
-	}
-	for _, m := range assessmentMigrations {
-		_, _ = db.Exec(m) // Ignore errors for columns that may already exist
-	}
-
-	// Create model_output_stats table if it doesn't exist (for older databases)
-	_, _ = db.Exec(`
-		CREATE TABLE IF NOT EXISTS model_output_stats (
-			model TEXT PRIMARY KEY,
-			total_calls INTEGER DEFAULT 0,
-			total_output INTEGER DEFAULT 0,
-			avg_output REAL DEFAULT 0,
-			last_updated TEXT DEFAULT (datetime('now'))
-		)
-	`)
-
 	return nil
 }
 

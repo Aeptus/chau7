@@ -273,3 +273,12 @@ The 34 original merges #497–530 are present in first-parent history. The first
 | active | changed session alone | retain existing task |
 | completed | repeat assessment | keep original outcome |
 - B–D · The new manual-start regression failed with a spurious candidate. The detection gate rejected the previous absence check in 76 ms. Focused task, grace, assessment and lifecycle race tests and 26 fixtures passed. Existing state literals, completion timestamps, header names and grace ordering are unchanged.
+
+### Wave 3 · #7
+
+- A · services/chau7-proxy/proxy.go:101 discards processing errors. task.go:556 changes a live name before UpdateTask succeeds. Report tracking failures while preserving upstream forwarding. Publish a new name only after a successful update.
+- A · task.go:240–316 logs insert, abandonment and reassignment failures as if they were secondary delivery failures. This can report a task that was never saved. Commit the replacement, prior state change and pending calls together. Publish and notify only after commit. Leave failed candidates retryable with a timer delay.
+- A · task.go:321–353 can delete a candidate after unsuccessful reassignment. Preserve the existing dismissal response and retain pending work on errors. Keep IPC and analytics as secondary notifications.
+- A · db.go:772–777 skips scan failures and discards malformed event data errors. Return a sanitized read failure rather than a partial or corrupt page.
+- A · db.go:269,486–487,555–586 also discards timestamp, schema scan and migration errors. Handle both supported timestamp formats. Inspect existing columns, close schema readers before DDL and propagate failures. task_endpoints.go:239,283,353,359 ignores optional lookup and response encoding errors. Report those without retrying committed writes.
+- B–D · Tests reproduced a visible failed rename, a false successful replacement, a lost dismissal, corrupt reads and an ignored migration failure. The static checks rejected the original patterns in 51–177 ms. All proxy race tests, vet and 26 fixtures passed. Transaction review confirmed commit before IPC and reassignment rollback, with one-second automatic retry delay on persistence failure. Database columns and HTTP envelopes remain unchanged. Dismissal storage failures now use the existing 500 db_error envelope instead of reporting success.

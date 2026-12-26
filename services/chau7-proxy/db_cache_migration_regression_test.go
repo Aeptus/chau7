@@ -72,3 +72,40 @@ func TestNewDatabaseMigratesEachCacheCounterIndependently(t *testing.T) {
 		t.Fatalf("cache columns = %#v", columns)
 	}
 }
+
+func TestMigrationsReportFailedColumnAdds(t *testing.T) {
+	db := testDB(t)
+	if _, err := db.db.Exec("DROP TABLE task_assessments; CREATE VIEW task_assessments AS SELECT 1 AS id"); err != nil {
+		t.Fatal(err)
+	}
+	if err := runMigrations(db.db); err == nil {
+		t.Fatal("migration reported success after ALTER TABLE on a view")
+	}
+}
+
+func TestMigrationsRepairPartialSchema(t *testing.T) {
+	db := testDB(t)
+	if _, err := db.db.Exec(`
+		ALTER TABLE api_calls DROP COLUMN ttft_ms;
+		ALTER TABLE api_calls DROP COLUMN pricing_version;
+		ALTER TABLE api_calls DROP COLUMN baseline_method;
+		ALTER TABLE task_assessments DROP COLUMN tokens_saved;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := runMigrations(db.db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.db.Exec("INSERT INTO api_calls(provider, endpoint, pricing_version, baseline_method) VALUES ('a','/', '1', 'test')"); err != nil {
+		t.Fatal(err)
+	}
+	var ttft int
+	if err := db.db.QueryRow("SELECT ttft_ms FROM api_calls").Scan(&ttft); err != nil || ttft != 0 {
+		t.Fatalf("ttft_ms default = %d, err = %v", ttft, err)
+	}
+	if _, err := db.db.Exec("UPDATE task_assessments SET tokens_saved = 0"); err != nil {
+		t.Fatal(err)
+	}
+}
