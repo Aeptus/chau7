@@ -32,11 +32,7 @@ func TestIntegration_FullTaskLifecycle(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "integration_test.db")
 
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDBAt(t, dbPath)
 
 	// Create mock upstream Anthropic server
 	mockAnthropic := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -299,11 +295,7 @@ func TestIntegration_ManualTaskTrigger(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "manual_trigger_test.db")
 
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDBAt(t, dbPath)
 
 	mockAnthropic := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -384,11 +376,7 @@ func TestIntegration_CandidateDismissal(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "dismiss_test.db")
 
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDBAt(t, dbPath)
 
 	mockAnthropic := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -493,11 +481,7 @@ func TestIntegration_HeaderBasedDismiss(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "header_dismiss_test.db")
 
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDBAt(t, dbPath)
 
 	callCount := 0
 	mockAnthropic := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -593,11 +577,7 @@ func TestIntegration_MultipleProviders(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "multi_provider_test.db")
 
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDBAt(t, dbPath)
 
 	// Mock Anthropic
 	mockAnthropic := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -730,11 +710,7 @@ func TestIntegration_EventsEndpoint(t *testing.T) {
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "events_test.db")
 
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDBAt(t, dbPath)
 
 	ipc := NewIPCNotifier("")
 	ipc.SetDatabase(db)
@@ -742,15 +718,18 @@ func TestIntegration_EventsEndpoint(t *testing.T) {
 	t.Cleanup(taskManager.Close)
 	taskEndpoints := NewTaskEndpoints(taskManager, db)
 
-	// Create some events by starting a task
+	// Empty socket paths disable notifications. Seed the history explicitly.
 	task, err := taskManager.StartTask("tab_events", "Test Events Task", "")
 	if err != nil {
 		t.Fatalf("Failed to start task: %v", err)
 	}
-	_ = task
-
-	// Give time for events to be recorded
-	time.Sleep(100 * time.Millisecond)
+	data, err := json.Marshal(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.InsertEvent("task_started", data); err != nil {
+		t.Fatal(err)
+	}
 
 	// Query events endpoint
 	req := httptest.NewRequest("GET", "/events?limit=10", nil)
@@ -766,8 +745,7 @@ func TestIntegration_EventsEndpoint(t *testing.T) {
 		t.Fatalf("Failed to decode response: %v", err)
 	}
 
-	t.Logf("Events response: total=%d, returned=%d", resp.TotalCount, len(resp.Events))
-	for i, e := range resp.Events {
-		t.Logf("  [%d] %s at %s", i, e.Type, e.Timestamp)
+	if resp.TotalCount != 1 || len(resp.Events) != 1 || resp.Events[0].Type != "task_started" || resp.Events[0].Data != task.ID {
+		t.Fatalf("unexpected event history: %+v", resp)
 	}
 }

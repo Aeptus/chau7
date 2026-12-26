@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -36,39 +37,51 @@ func TestIsBusyError(t *testing.T) {
 // that loses the lock once must still land, because the previous code logged
 // the error and dropped the API call.
 func TestRetryOnBusyRecoversTransientLock(t *testing.T) {
-	attempts := 0
-	err := retryOnBusy(func() error {
-		attempts++
-		if attempts < 3 {
-			return errors.New("database is locked (5) (SQLITE_BUSY)")
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		attempts := 0
+		err := retryOnBusy(func() error {
+			attempts++
+			if attempts < 3 {
+				return errors.New("database is locked (5) (SQLITE_BUSY)")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("retryOnBusy returned %v, want nil", err)
 		}
-		return nil
+		if attempts != 3 {
+			t.Errorf("made %d attempts, want 3", attempts)
+		}
+		if got, want := time.Since(start), 3*sqliteBusyRetryDelay; got != want {
+			t.Fatalf("backoff = %v, want %v", got, want)
+		}
 	})
-	if err != nil {
-		t.Fatalf("retryOnBusy returned %v, want nil", err)
-	}
-	if attempts != 3 {
-		t.Errorf("made %d attempts, want 3", attempts)
-	}
 }
 
 // TestRetryOnBusyGivesUpAndReportsTheError bounds the retry so a permanently
 // locked database surfaces rather than blocking forever.
 func TestRetryOnBusyGivesUpAndReportsTheError(t *testing.T) {
-	attempts := 0
-	busy := errors.New("database is locked (5) (SQLITE_BUSY)")
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		attempts := 0
+		busy := errors.New("database is locked (5) (SQLITE_BUSY)")
 
-	err := retryOnBusy(func() error {
-		attempts++
-		return busy
+		err := retryOnBusy(func() error {
+			attempts++
+			return busy
+		})
+
+		if !errors.Is(err, busy) {
+			t.Fatalf("retryOnBusy returned %v, want the busy error", err)
+		}
+		if want := sqliteBusyRetries + 1; attempts != want {
+			t.Errorf("made %d attempts, want %d", attempts, want)
+		}
+		if got, want := time.Since(start), sqliteBusyRetryDelay*sqliteBusyRetries*(sqliteBusyRetries+1)/2; got != want {
+			t.Fatalf("backoff = %v, want %v", got, want)
+		}
 	})
-
-	if !errors.Is(err, busy) {
-		t.Fatalf("retryOnBusy returned %v, want the busy error", err)
-	}
-	if want := sqliteBusyRetries + 1; attempts != want {
-		t.Errorf("made %d attempts, want %d", attempts, want)
-	}
 }
 
 // TestRetryOnBusyDoesNotRetryOtherErrors keeps a genuine failure fast: retrying
@@ -95,6 +108,7 @@ func TestRetryOnBusyDoesNotRetryOtherErrors(t *testing.T) {
 // the retry on an uncontended test database -- it guards the insert path, and
 // the retry semantics are pinned by the unit tests above.
 func TestConcurrentAPICallInsertsAllPersist(t *testing.T) {
+	t.Parallel()
 	db, err := NewDatabase(filepath.Join(t.TempDir(), "analytics.db"))
 	if err != nil {
 		t.Fatalf("open database: %v", err)
