@@ -144,3 +144,18 @@ test("cache accepts only current successful results and prunes old owned files",
   assert.equal(fs.existsSync(file), false);
   assert.equal(fs.existsSync(other), true);
 });
+
+test("cache tracks executable bits and paths with line breaks", (t) => {
+  const root = makeRepo();
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const target = { ...gate, inputs: ["scripts"] };
+  const pathWithNewline = path.join(root, "scripts", "two\nlines");
+  fs.writeFileSync(pathWithNewline, "version one");
+  const key = () => buildCacheKey(target, context(root));
+  const before = key();
+  fs.writeFileSync(pathWithNewline, "version two");
+  const changed = key();
+  assert.notEqual(changed, before);
+  fs.chmodSync(pathWithNewline, 0o755);
+  assert.notEqual(key(), changed);
+});
