@@ -19,6 +19,7 @@ export function readSources() {
     // The attestation writer is also used to build test fixtures.
     "scripts/quality/tests/cache.test.mjs",
     "services/chau7-relay/package.json", "services/chau7-issues/package.json",
+    "services/chau7-proxy/inject.go", "services/chau7-proxy/bounded_cache.go",
     "services/chau7-proxy/aethyme.go", "services/chau7-proxy/task_endpoints.go",
     "services/chau7-proxy/mockup.go", "services/chau7-proxy/task.go", "services/chau7-proxy/baseline.go", "services/chau7-proxy/proxy.go", "services/chau7-proxy/db.go",
     "services/chau7-relay/tsconfig.json",
@@ -80,6 +81,12 @@ export function audit(sources) {
       fail(file, "handle rejected operations");
     if (/\/(?:mockup|aethyme)\.go$/.test(file) && /io\.ReadAll\(\w+\.Body\)/.test(text))
       fail(file, "keep provider bodies out of errors");
+    if (file.endsWith("/inject.go") && /repoCache\s+map\[/.test(text))
+      fail(file, "bound per-project rule entries");
+    if (file.endsWith("/bounded_cache.go") &&
+        (!text.includes("len(c.entries) >= c.limit") || !text.includes("c.entries[key] != entry") ||
+         !text.includes("sync.OnceValues(") || !text.includes("Before(entry.expires)")))
+      fail(file, "preserve cache capacity, expiry, clear and coalescing");
     if (file.endsWith("/aethyme.go") && /map\[string\]\*cachedItem|\.cache\.mu\./.test(text))
       fail(file, "bound provider metadata and coalesce concurrent reads");
     if (file.endsWith("/mockup.go") && /c\.batch = append\(c\.batch, event\)/.test(text) &&

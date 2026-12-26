@@ -55,8 +55,7 @@ type InjectionConfig struct {
 
 // repoRuleEntry caches a per-repo injection rule (or nil for "no file").
 type repoRuleEntry struct {
-	rule     *InjectionRule
-	loadedAt time.Time
+	rule *InjectionRule
 }
 
 type injectionSessionState struct {
@@ -80,7 +79,7 @@ type injectionSessionSnapshot struct {
 type Injector struct {
 	mu               sync.RWMutex
 	rules            []InjectionRule
-	repoCache        map[string]repoRuleEntry
+	repoCache        *boundedCache[repoRuleEntry]
 	sessionStates    map[string]injectionSessionState
 	configPath       string
 	repoOverridesDir string
@@ -88,6 +87,8 @@ type Injector struct {
 	cacheTTL         time.Duration
 	sessionStateTTL  time.Duration
 }
+
+const injectionCacheTTL = 30 * time.Second
 
 // NewInjector creates an Injector that loads rules from configPath.
 // If configPath is empty it defaults to ~/.chau7/prompt-rules.json.
@@ -103,9 +104,9 @@ func NewInjector(configPath string, overrides ...string) *Injector {
 	inj := &Injector{
 		configPath:       configPath,
 		repoOverridesDir: repoOverridesDir,
-		repoCache:        make(map[string]repoRuleEntry),
+		repoCache:        newBoundedCache[repoRuleEntry](metadataCacheLimit, injectionCacheTTL),
 		sessionStates:    make(map[string]injectionSessionState),
-		cacheTTL:         30 * time.Second,
+		cacheTTL:         injectionCacheTTL,
 		sessionStateTTL:  24 * time.Hour,
 	}
 	inj.loadRules()
@@ -364,13 +365,17 @@ func repoOverrideKey(project string) string {
 // loadRepoRule checks for a per-repo injection file at {project}/.chau7/injection.json.
 // Results (including misses) are cached with the same TTL as global rules.
 func (inj *Injector) loadRepoRule(project string) *InjectionRule {
-	inj.mu.RLock()
-	if entry, ok := inj.repoCache[project]; ok && time.Since(entry.loadedAt) < inj.cacheTTL {
-		inj.mu.RUnlock()
-		return entry.rule
+	entry, err := inj.repoCache.get(project, func() (*repoRuleEntry, error) {
+		return inj.readRepoRule(project)
+	})
+	if err != nil {
+		log.Printf("[WARN] inject: repository rule unavailable (%T)", err)
+		return nil
 	}
-	inj.mu.RUnlock()
+	return entry.rule
+}
 
+func (inj *Injector) readRepoRule(project string) (*repoRuleEntry, error) {
 	path := filepath.Join(project, ".chau7", "injection.json")
 	// Next's optional owned overlay has priority; a disabled document suppresses
 	// the shared local file while allowing named/global rules to apply.
@@ -382,41 +387,29 @@ func (inj *Injector) loadRepoRule(project string) *InjectionRule {
 				InjectionRule
 				Disabled bool `json:"disabled"`
 			}
-			var rule *InjectionRule
 			if err := json.Unmarshal(data, &document); err != nil {
-				log.Printf("[WARN] inject: invalid own repo override: %v", err)
-			} else if !document.Disabled {
-				normalized := normalizeInjectionRule(document.InjectionRule)
-				rule = &normalized
+				return nil, err
 			}
-			inj.mu.Lock()
-			inj.repoCache[project] = repoRuleEntry{rule: rule, loadedAt: time.Now()}
-			inj.mu.Unlock()
-			return rule
+			if document.Disabled {
+				return &repoRuleEntry{}, nil
+			}
+			normalized := normalizeInjectionRule(document.InjectionRule)
+			return &repoRuleEntry{rule: &normalized}, nil
 		}
 		if !os.IsNotExist(err) {
-			log.Printf("[WARN] inject: failed to read own repo override: %v", err)
-			inj.mu.Lock()
-			inj.repoCache[project] = repoRuleEntry{loadedAt: time.Now()}
-			inj.mu.Unlock()
-			return nil
+			return nil, err
 		}
 	}
 	data, err := os.ReadFile(path) // #nosec G304 -- intentional per-project .chau7/injection.json read; the local application supplies project paths
-	if err != nil {
-		inj.mu.Lock()
-		inj.repoCache[project] = repoRuleEntry{rule: nil, loadedAt: time.Now()}
-		inj.mu.Unlock()
-		return nil
+	if os.IsNotExist(err) {
+		return &repoRuleEntry{}, nil
 	}
-
+	if err != nil {
+		return nil, err
+	}
 	var rule InjectionRule
 	if err := json.Unmarshal(data, &rule); err != nil {
-		log.Printf("[WARN] inject: failed to parse %s: %v", path, err)
-		inj.mu.Lock()
-		inj.repoCache[project] = repoRuleEntry{rule: nil, loadedAt: time.Now()}
-		inj.mu.Unlock()
-		return nil
+		return nil, err
 	}
 
 	if rule.Position == "" {
@@ -425,10 +418,7 @@ func (inj *Injector) loadRepoRule(project string) *InjectionRule {
 	rule = normalizeInjectionRule(rule)
 
 	log.Printf("[INFO] inject: loaded repo-local rule from %s", path)
-	inj.mu.Lock()
-	inj.repoCache[project] = repoRuleEntry{rule: &rule, loadedAt: time.Now()}
-	inj.mu.Unlock()
-	return &rule
+	return &repoRuleEntry{rule: &rule}, nil
 }
 
 // InjectContent mutates a request body according to the best matching rule
