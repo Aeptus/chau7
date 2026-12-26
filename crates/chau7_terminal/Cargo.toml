@@ -23,8 +23,16 @@ base64 = "0.23"
 unicode-normalization = "0.1"
 unicode-width = "0.2"
 
+[features]
+default = ["generate-header"]
+generate-header = ["dep:cbindgen"]
+
 [build-dependencies]
-cbindgen = "0.29"
+cbindgen = { version = "0.29", optional = true, default-features = false }
+
+[[test]]
+name = "header"
+required-features = ["generate-header"]
 
 [dev-dependencies]
 tempfile = "3"
