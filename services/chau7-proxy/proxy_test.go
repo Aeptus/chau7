@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -38,8 +37,7 @@ func TestProxyHandlerPropagatesClientCancellationUpstream(t *testing.T) {
 	upstreamStarted := make(chan struct{})
 	upstreamCancelled := make(chan struct{})
 
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, _ := setupTestProxy(t)
 	proxy.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
 		close(upstreamStarted)
 		<-r.Context().Done()
@@ -131,7 +129,7 @@ func TestBuildWebSocketUpgradeRequestPreservesSubscriptionAuth(t *testing.T) {
 
 func TestProxyHandler_StoresAnthropicProjectHeaderExactly(t *testing.T) {
 	const projectPath = "/tmp/Claude Project/été"
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderAnthropic, func(w http.ResponseWriter, r *http.Request) {
 		if got := r.Header.Get(HeaderProject); got != "" {
 			t.Errorf("internal project header leaked upstream: %q", got)
 		}
@@ -141,14 +139,7 @@ func TestProxyHandler_StoresAnthropicProjectHeaderExactly(t *testing.T) {
 			"usage": map[string]int{"input_tokens": 1, "output_tokens": 1},
 		})
 	})
-	defer upstream.Close()
-
-	original := ProviderConfigs[ProviderAnthropic]
-	ProviderConfigs[ProviderAnthropic] = ProviderConfig{BaseURL: upstream.URL}
-	defer func() { ProviderConfigs[ProviderAnthropic] = original }()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, db := setupTestProxy(t)
 
 	req := httptest.NewRequest("POST", "/v1/messages", bytes.NewBufferString(`{"model":"claude-sonnet-4"}`))
 	req.Header.Set("anthropic-version", "2023-06-01")
@@ -164,7 +155,7 @@ func TestProxyHandler_StoresAnthropicProjectHeaderExactly(t *testing.T) {
 
 func TestProxyHandler_StoresCodexPathProjectExactly(t *testing.T) {
 	const projectPath = "/tmp/Codex Project/été"
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderOpenAI, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/responses" {
 			t.Errorf("internal correlation prefix was not stripped: %q", r.URL.Path)
 		}
@@ -177,14 +168,7 @@ func TestProxyHandler_StoresCodexPathProjectExactly(t *testing.T) {
 			"usage": map[string]int{"input_tokens": 1, "output_tokens": 1},
 		})
 	})
-	defer upstream.Close()
-
-	original := ProviderConfigs[ProviderOpenAI]
-	ProviderConfigs[ProviderOpenAI] = ProviderConfig{BaseURL: upstream.URL}
-	defer func() { ProviderConfigs[ProviderOpenAI] = original }()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, db := setupTestProxy(t)
 
 	projectToken := base64.RawURLEncoding.EncodeToString([]byte(projectPath))
 	path := projectCorrelationPathPrefix + projectToken + "/v1/responses"
@@ -214,42 +198,45 @@ func assertStoredProjectPath(t *testing.T, db *Database, provider Provider, expe
 	}
 }
 
-// mockUpstream creates a mock upstream server for testing
-func mockUpstream(t *testing.T, handler http.HandlerFunc) *httptest.Server {
-	return httptest.NewServer(handler)
+func mockUpstream(t *testing.T, provider Provider, handler http.HandlerFunc) {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+	original := ProviderConfigs[provider]
+	local := original
+	local.BaseURL = server.URL
+	ProviderConfigs[provider] = local
+	t.Cleanup(func() { ProviderConfigs[provider] = original })
 }
 
-func setupTestProxy(t *testing.T) (*ProxyHandler, *Database, string) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
+func setupTestProxy(t *testing.T) (*ProxyHandler, *Database) {
+	t.Helper()
+	db := testDB(t)
+	ipc := NewIPCNotifier("")
+	tasks := NewTaskManager(db, ipc, 5*time.Second, 30*time.Second)
+	proxy := NewProxyHandler(&Config{Port: 18080, LogLevel: "info"}, db, ipc, tasks, nil, nil, nil)
+	t.Cleanup(func() {
+		tasks.Close()
+		proxy.client.CloseIdleConnections()
+		if err := proxy.ipc.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return proxy, db
+}
 
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create test database: %v", err)
+func latestCall(t *testing.T, db *Database) APICallRecord {
+	t.Helper()
+	calls, err := db.GetRecentCalls(1)
+	if err != nil || len(calls) != 1 {
+		t.Fatalf("expected one recorded call, got %d: %v", len(calls), err)
 	}
-
-	config := &Config{
-		Port:          18080,
-		DBPath:        dbPath,
-		IPCSocketPath: "", // Disable IPC for tests
-		LogLevel:      "info",
-	}
-
-	ipc := NewIPCNotifier("") // No-op notifier
-	taskManager := NewTaskManager(db, ipc, 5*time.Second, 30*time.Second)
-	t.Cleanup(taskManager.Close)
-	mockup, err := NewMockupClient("", "") // No mockup for tests
-	if err != nil {
-		t.Fatalf("Failed to create mockup client: %v", err)
-	}
-	proxy := NewProxyHandler(config, db, ipc, taskManager, nil, mockup, nil)
-
-	return proxy, db, tmpDir
+	return calls[0]
 }
 
 func TestProxyHandler_BasicPassthrough(t *testing.T) {
 	// Create mock upstream
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderAnthropic, func(w http.ResponseWriter, r *http.Request) {
 		// Verify request came through
 		if r.Method != "POST" {
 			t.Errorf("Expected POST, got %s", r.Method)
@@ -272,19 +259,7 @@ func TestProxyHandler_BasicPassthrough(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(response)
 	})
-	defer upstream.Close()
-
-	// Override provider config for test
-	originalConfig := ProviderConfigs[ProviderAnthropic]
-	ProviderConfigs[ProviderAnthropic] = ProviderConfig{
-		BaseURL: upstream.URL,
-	}
-	defer func() {
-		ProviderConfigs[ProviderAnthropic] = originalConfig
-	}()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, db := setupTestProxy(t)
 
 	// Create test request
 	reqBody := `{"model":"claude-3-5-sonnet","messages":[{"role":"user","content":"Hi"}],"max_tokens":100}`
@@ -303,14 +278,7 @@ func TestProxyHandler_BasicPassthrough(t *testing.T) {
 		t.Errorf("Expected 200, got %d: %s", w.Code, w.Body.String())
 	}
 
-	// Verify record was logged
-	time.Sleep(10 * time.Millisecond) // Allow async logging
-	records, _ := db.GetRecentCalls(1)
-	if len(records) == 0 {
-		t.Fatal("Expected record to be logged")
-	}
-
-	r := records[0]
+	r := latestCall(t, db)
 	if r.SessionID != "test-session" {
 		t.Errorf("Session mismatch: %s", r.SessionID)
 	}
@@ -325,23 +293,12 @@ func TestProxyHandler_BasicPassthrough(t *testing.T) {
 func TestProxyHandler_HeaderPassthrough(t *testing.T) {
 	var capturedHeaders http.Header
 
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderOpenAI, func(w http.ResponseWriter, r *http.Request) {
 		capturedHeaders = r.Header.Clone()
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"model":"gpt-4o","usage":{"prompt_tokens":10,"completion_tokens":20}}`))
 	})
-	defer upstream.Close()
-
-	originalConfig := ProviderConfigs[ProviderOpenAI]
-	ProviderConfigs[ProviderOpenAI] = ProviderConfig{
-		BaseURL: upstream.URL,
-	}
-	defer func() {
-		ProviderConfigs[ProviderOpenAI] = originalConfig
-	}()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, _ := setupTestProxy(t)
 
 	req := httptest.NewRequest("POST", "/v1/chat/completions", bytes.NewBufferString(`{"model":"gpt-4o"}`))
 	req.Header.Set("Authorization", "Bearer sk-test-key-secret")
@@ -366,19 +323,12 @@ func TestProxyHandler_HeaderPassthrough(t *testing.T) {
 func TestProxyHandler_HopByHopHeadersFiltered(t *testing.T) {
 	var capturedHeaders http.Header
 
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderOpenAI, func(w http.ResponseWriter, r *http.Request) {
 		capturedHeaders = r.Header.Clone()
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{}`))
 	})
-	defer upstream.Close()
-
-	originalConfig := ProviderConfigs[ProviderOpenAI]
-	ProviderConfigs[ProviderOpenAI] = ProviderConfig{BaseURL: upstream.URL}
-	defer func() { ProviderConfigs[ProviderOpenAI] = originalConfig }()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, _ := setupTestProxy(t)
 
 	req := httptest.NewRequest("POST", "/v1/chat/completions", bytes.NewBufferString(`{}`))
 	req.Header.Set("Connection", "keep-alive")
@@ -404,18 +354,11 @@ func TestProxyHandler_HopByHopHeadersFiltered(t *testing.T) {
 
 func TestProxyHandler_UpstreamError(t *testing.T) {
 	// Create upstream that returns error
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderAnthropic, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = w.Write([]byte(`{"error":"internal server error"}`))
 	})
-	defer upstream.Close()
-
-	originalConfig := ProviderConfigs[ProviderAnthropic]
-	ProviderConfigs[ProviderAnthropic] = ProviderConfig{BaseURL: upstream.URL}
-	defer func() { ProviderConfigs[ProviderAnthropic] = originalConfig }()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, _ := setupTestProxy(t)
 
 	req := httptest.NewRequest("POST", "/v1/messages", bytes.NewBufferString(`{"model":"claude"}`))
 	req.Header.Set("anthropic-version", "2023-06-01")
@@ -430,18 +373,11 @@ func TestProxyHandler_UpstreamError(t *testing.T) {
 }
 
 func TestProxyHandler_NoSessionHeader(t *testing.T) {
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderOpenAI, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"model":"gpt-4o","usage":{"prompt_tokens":5,"completion_tokens":10}}`))
 	})
-	defer upstream.Close()
-
-	originalConfig := ProviderConfigs[ProviderOpenAI]
-	ProviderConfigs[ProviderOpenAI] = ProviderConfig{BaseURL: upstream.URL}
-	defer func() { ProviderConfigs[ProviderOpenAI] = originalConfig }()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, db := setupTestProxy(t)
 
 	req := httptest.NewRequest("POST", "/v1/chat/completions", bytes.NewBufferString(`{}`))
 	// No X-Chau7-Session header
@@ -455,14 +391,14 @@ func TestProxyHandler_NoSessionHeader(t *testing.T) {
 	}
 
 	// Session should be "unknown"
-	records, _ := db.GetRecentCalls(1)
-	if len(records) > 0 && records[0].SessionID != "unknown" {
-		t.Errorf("Expected session 'unknown', got %s", records[0].SessionID)
+	record := latestCall(t, db)
+	if record.SessionID != "unknown" {
+		t.Errorf("Expected session 'unknown', got %s", record.SessionID)
 	}
 }
 
 func TestProxyHandler_GeminiPathExtraction(t *testing.T) {
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderGemini, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		response := `{
 			"candidates": [{"finishReason": "STOP"}],
@@ -471,14 +407,7 @@ func TestProxyHandler_GeminiPathExtraction(t *testing.T) {
 		}`
 		_, _ = w.Write([]byte(response))
 	})
-	defer upstream.Close()
-
-	originalConfig := ProviderConfigs[ProviderGemini]
-	ProviderConfigs[ProviderGemini] = ProviderConfig{BaseURL: upstream.URL}
-	defer func() { ProviderConfigs[ProviderGemini] = originalConfig }()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, db := setupTestProxy(t)
 
 	req := httptest.NewRequest("POST", "/v1beta/models/gemini-1.5-pro:generateContent",
 		bytes.NewBufferString(`{"contents":[{"parts":[{"text":"Hi"}]}]}`))
@@ -490,22 +419,19 @@ func TestProxyHandler_GeminiPathExtraction(t *testing.T) {
 		t.Errorf("Expected 200, got %d", w.Code)
 	}
 
-	records, _ := db.GetRecentCalls(1)
-	if len(records) == 0 {
-		t.Fatal("Expected record")
-	}
+	record := latestCall(t, db)
 
 	// Model should be extracted from path or response
-	if records[0].Model != "gemini-1.5-pro" {
-		t.Errorf("Expected model gemini-1.5-pro, got %s", records[0].Model)
+	if record.Model != "gemini-1.5-pro" {
+		t.Errorf("Expected model gemini-1.5-pro, got %s", record.Model)
 	}
-	if records[0].Provider != ProviderGemini {
-		t.Errorf("Expected provider gemini, got %s", records[0].Provider)
+	if record.Provider != ProviderGemini {
+		t.Errorf("Expected provider gemini, got %s", record.Provider)
 	}
 }
 
 func TestProxyHandler_StreamingResponse(t *testing.T) {
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderAnthropic, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 
@@ -519,14 +445,7 @@ func TestProxyHandler_StreamingResponse(t *testing.T) {
 			_, _ = w.Write([]byte(chunk + "\n\n"))
 		}
 	})
-	defer upstream.Close()
-
-	originalConfig := ProviderConfigs[ProviderAnthropic]
-	ProviderConfigs[ProviderAnthropic] = ProviderConfig{BaseURL: upstream.URL}
-	defer func() { ProviderConfigs[ProviderAnthropic] = originalConfig }()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, _ := setupTestProxy(t)
 
 	reqBody := `{"model":"claude-3-sonnet","messages":[],"stream":true}`
 	req := httptest.NewRequest("POST", "/v1/messages", bytes.NewBufferString(reqBody))
@@ -555,7 +474,7 @@ func TestProxyHandlerFlushesStreamingChunkBeforeUpstreamCompletes(t *testing.T) 
 	}
 	defer release()
 
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderAnthropic, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, "data: first\n\n")
@@ -565,14 +484,7 @@ func TestProxyHandlerFlushesStreamingChunkBeforeUpstreamCompletes(t *testing.T) 
 		_, _ = io.WriteString(w, "data: second\n\n")
 		w.(http.Flusher).Flush()
 	})
-	defer upstream.Close()
-
-	originalConfig := ProviderConfigs[ProviderAnthropic]
-	ProviderConfigs[ProviderAnthropic] = ProviderConfig{BaseURL: upstream.URL}
-	defer func() { ProviderConfigs[ProviderAnthropic] = originalConfig }()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, _ := setupTestProxy(t)
 	downstream := httptest.NewServer(proxy)
 	defer downstream.Close()
 
@@ -645,21 +557,14 @@ func TestProxyHandlerFlushesStreamingChunkBeforeUpstreamCompletes(t *testing.T) 
 }
 
 func TestProxyHandler_ResponseHeadersCopied(t *testing.T) {
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderOpenAI, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Request-Id", "req-12345")
 		w.Header().Set("X-RateLimit-Remaining", "100")
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{}`))
 	})
-	defer upstream.Close()
-
-	originalConfig := ProviderConfigs[ProviderOpenAI]
-	ProviderConfigs[ProviderOpenAI] = ProviderConfig{BaseURL: upstream.URL}
-	defer func() { ProviderConfigs[ProviderOpenAI] = originalConfig }()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, _ := setupTestProxy(t)
 
 	req := httptest.NewRequest("POST", "/v1/chat/completions", bytes.NewBufferString(`{}`))
 
@@ -755,19 +660,12 @@ func TestProxyHandler_LargeRequestBody(t *testing.T) {
 	})
 
 	var receivedBody []byte
-	upstream := mockUpstream(t, func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderAnthropic, func(w http.ResponseWriter, r *http.Request) {
 		receivedBody, _ = io.ReadAll(r.Body)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"model":"claude-3-opus","usage":{"input_tokens":5000,"output_tokens":1000}}`))
 	})
-	defer upstream.Close()
-
-	originalConfig := ProviderConfigs[ProviderAnthropic]
-	ProviderConfigs[ProviderAnthropic] = ProviderConfig{BaseURL: upstream.URL}
-	defer func() { ProviderConfigs[ProviderAnthropic] = originalConfig }()
-
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	proxy, _ := setupTestProxy(t)
 
 	req := httptest.NewRequest("POST", "/v1/messages", bytes.NewBuffer(reqBody))
 	req.Header.Set("anthropic-version", "2023-06-01")

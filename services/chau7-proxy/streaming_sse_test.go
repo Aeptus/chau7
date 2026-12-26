@@ -79,7 +79,7 @@ func TestLargeCompletionEventStillAccountsUsage(t *testing.T) {
 }
 
 func TestStreamingProxyPreservesFragmentedBytesAndUsage(t *testing.T) {
-	proxy, db, _ := setupTestProxy(t)
+	proxy, db := setupTestProxy(t)
 	payload := []byte("event: message_start\ndata: {\"message\":{\"model\":\"claude-perflab\",\"usage\":{\"input_tokens\":12}}}\n\n" +
 		"data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"世界🙂\"}}\n\n" +
 		"data: {\"usage\":{\"output_tokens\":34,\"cache_read_input_tokens\":0}}")
@@ -97,12 +97,9 @@ func TestStreamingProxyPreservesFragmentedBytesAndUsage(t *testing.T) {
 	if out.Code != 200 || !bytes.Equal(out.Body.Bytes(), payload) || !out.Flushed {
 		t.Fatal("stream changed, failed, or was not flushed")
 	}
-	calls, err := db.GetRecentCalls(1)
-	if err != nil || len(calls) != 1 {
-		t.Fatalf("usage record missing: %v", err)
-	}
-	if IntValue(calls[0].InputTokens) != 12 || IntValue(calls[0].OutputTokens) != 34 || calls[0].CacheReadInputTokens == nil || *calls[0].CacheReadInputTokens != 0 {
-		t.Fatalf("incorrect stream accounting: %+v", calls[0])
+	call := latestCall(t, db)
+	if IntValue(call.InputTokens) != 12 || IntValue(call.OutputTokens) != 34 || call.CacheReadInputTokens == nil || *call.CacheReadInputTokens != 0 {
+		t.Fatalf("incorrect stream accounting: %+v", call)
 	}
 }
 

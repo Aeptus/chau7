@@ -41,18 +41,11 @@ func TestCachePresenceAcrossStreamingAndNonStreamingProviders(t *testing.T) {
 }
 
 func TestRepeatRequestCacheEvidencePersistsThroughAnalyticsAndIPC(t *testing.T) {
-	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	mockUpstream(t, ProviderAnthropic, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"model":"claude-sonnet-4","usage":{"input_tokens":10,"output_tokens":5,"cache_creation_input_tokens":30,"cache_read_input_tokens":40}}`))
-	}))
-	defer upstream.Close()
-	original := ProviderConfigs[ProviderAnthropic]
-	updated := original
-	updated.BaseURL = upstream.URL
-	ProviderConfigs[ProviderAnthropic] = updated
-	defer func() { ProviderConfigs[ProviderAnthropic] = original }()
-	proxy, db, _ := setupTestProxy(t)
-	defer func() { _ = db.Close() }()
+	})
+	proxy, db := setupTestProxy(t)
 	// Unix-domain paths have a short system limit; use a short temp root.
 	root, err := os.MkdirTemp("/tmp", "c7-ipc-")
 	if err != nil {
