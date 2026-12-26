@@ -103,14 +103,7 @@ func TestNewDatabase_InvalidPath(t *testing.T) {
 }
 
 func TestDatabase_InsertAndRetrieve(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDB(t)
 
 	// Insert a test record
 	now := time.Now().UTC()
@@ -127,7 +120,7 @@ func TestDatabase_InsertAndRetrieve(t *testing.T) {
 		Timestamp:    now,
 	}
 
-	err = db.InsertAPICall(record)
+	err := db.InsertAPICall(record)
 	if err != nil {
 		t.Fatalf("Failed to insert record: %v", err)
 	}
@@ -161,14 +154,7 @@ func TestDatabase_InsertAndRetrieve(t *testing.T) {
 }
 
 func TestDatabase_MultipleRecords(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDB(t)
 
 	// Insert multiple records
 	now := time.Now().UTC()
@@ -264,14 +250,7 @@ func TestDailyStatsUsesTimestampIndexAndUTC(t *testing.T) {
 }
 
 func TestDatabase_EmptyStats(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDB(t)
 
 	// Get stats from empty database
 	stats, err := db.GetDailyStats()
@@ -291,14 +270,7 @@ func TestDatabase_EmptyStats(t *testing.T) {
 }
 
 func TestDatabase_ErrorRecord(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDB(t)
 
 	// Insert error record
 	record := &APICallRecord{
@@ -312,7 +284,7 @@ func TestDatabase_ErrorRecord(t *testing.T) {
 		ErrorMessage: "upstream connection failed",
 	}
 
-	err = db.InsertAPICall(record)
+	err := db.InsertAPICall(record)
 	if err != nil {
 		t.Fatalf("Failed to insert error record: %v", err)
 	}
@@ -379,14 +351,7 @@ func TestDatabase_CloseAndReopen(t *testing.T) {
 }
 
 func TestDatabase_ConcurrentWrites(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	db := testDB(t)
 
 	const writeCount = 10
 	var wg sync.WaitGroup

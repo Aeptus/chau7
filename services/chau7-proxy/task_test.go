@@ -1,7 +1,7 @@
 package main
 
 import (
-	"os"
+	"path/filepath"
 	"strconv"
 	"testing"
 	"time"
@@ -9,19 +9,16 @@ import (
 
 // testDB creates a temporary database for testing
 func testDB(t *testing.T) *Database {
-	tmpFile, err := os.CreateTemp("", "chau7_test_*.db")
+	t.Helper()
+	db, err := NewDatabase(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
-		t.Fatalf("Failed to create temp file: %v", err)
+		t.Fatal(err)
 	}
-	_ = tmpFile.Close()
-	t.Cleanup(func() { _ = os.Remove(tmpFile.Name()) })
-
-	db, err := NewDatabase(tmpFile.Name())
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	t.Cleanup(func() { _ = db.Close() })
-
+	t.Cleanup(func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	})
 	return db
 }
 
