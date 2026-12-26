@@ -109,9 +109,10 @@ mod tests {
 
     #[test]
     fn persists_bounded_query_state() {
-        let scratch =
-            std::env::var_os("AETHYME_SESSION_SCRATCH_DIR").expect("broker test scratch directory");
-        let dir = PathBuf::from(scratch).join(format!("reader-test-{}", uuid::Uuid::new_v4()));
+        let scratch = std::env::var_os("AETHYME_SESSION_SCRATCH_DIR")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        let dir = scratch.join(format!("reader-test-{}", uuid::Uuid::new_v4()));
         let file = dir.join("reading-room.json");
         let query = Query {
             operation: "read",
