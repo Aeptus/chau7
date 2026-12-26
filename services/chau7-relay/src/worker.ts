@@ -19,7 +19,7 @@
  * open access is limited to ENVIRONMENT=development; legacy global secrets
  * never authorize requests.
  */
-import { shareDeviceId } from './validation.js';
+import { discardBody, shareDeviceId } from './validation.js';
 import { SessionDO } from './session';
 import { APNSTokenBrokerDO } from './apns-token-broker';
 import { extractBearerToken, resolveAuthMode, verifyCredentialToken } from './auth.js';
@@ -232,11 +232,13 @@ async function handleViewerConnect(request: Request, env: Env, rawCode: string):
   const limiter = env.SESSION.get(env.SESSION.idFromName(`view-ip:${ip}`));
   const check = await limiter.fetch(new Request('https://internal/viewattempt'));
   if (check.status !== 204) {
+    await discardBody(check);
     return new Response('Too many attempts', { status: 429, headers: { 'Retry-After': '60' } });
   }
   const registry = env.SESSION.get(env.SESSION.idFromName(shareRegistryName(code)));
   const lookup = await registry.fetch(new Request('https://internal/share/lookup'));
   if (lookup.status !== 200) {
+    await discardBody(lookup);
     return new Response('Unknown share code', { status: 404 });
   }
   const deviceId = shareDeviceId(await lookup.json());

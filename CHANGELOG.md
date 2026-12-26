@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The relay releases oversized request bodies and unused internal responses promptly.
+
 - Relay admission and restored sockets now interpret spacing around bearer tokens consistently.
 
 - Slow requests retain their original task assignment across confirmation, dismissal and tab reuse.
