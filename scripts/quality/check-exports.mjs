@@ -5,7 +5,7 @@ const entry = /^services\/chau7-(?:issues|relay)\/src\/worker\.[jt]s$/;
 const modulePath = /^services\/chau7-(?:issues|relay)\/src\/.*\.[jt]s$/;
 const relative = /\b(?:import|export)\s*(?:type\s+)?(?:\w+\s*,\s*)?(\{[^}]*\}|\*[^'";]*|\w+)\s*from\s*['"](\.[^'"]+)['"]|\bimport\s*(\(\s*)?['"](\.[^'"]+)['"]/g;
 
-function resolve(sources, file, specifier) {
+export function resolveRelative(sources, file, specifier) {
   const target = path.posix.join(path.posix.dirname(file), specifier);
   return ["", ".ts", ".js", "/index.ts", "/index.js"]
     .map(suffix => target + suffix).find(key => sources.has(key));
@@ -23,7 +23,7 @@ export function unusedExports(sources) {
     const children = new Set();
     edges.set(file, children);
     for (const [, bindings, specifier, dynamic, bare] of text.replace(/^\s*\/\/.*$/gm, "").matchAll(relative)) {
-      const key = resolve(sources, file, specifier ?? bare);
+      const key = resolveRelative(sources, file, specifier ?? bare);
       if (!key) continue;
       children.add(key);
       if (dynamic || bindings?.startsWith("*")) opaque.add(key);
