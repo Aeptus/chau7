@@ -21,6 +21,9 @@ func TestStreamingMetadataAcrossReadBoundaries(t *testing.T) {
 				"data: malformed\ndata: {\"delta\":{\"text\":\"世界🙂\"}}\ndata: [DONE]\n" +
 				"data: {\"usage\":{\"output_tokens\":7,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}",
 			ResponseMetadata{Model: "claude", InputTokens: 10, OutputTokens: 7, CacheCreationReported: true, CacheReadReported: true}},
+		{"folded and escaped keys", ProviderAnthropic,
+			`data: {"MoDeL":"abc","\u0075sage":{"output_tokens":7}}` + "\n" + `data: {"USAGE":{"input_tokens":11}}`,
+			ResponseMetadata{Model: "abc", InputTokens: 11, OutputTokens: 7}},
 		{"responses", ProviderOpenAI,
 			"data: {\"type\":\"response.output_text.delta\",\"delta\":\"世界🙂\"}\n\n" +
 				"data: {\"type\":\"response.completed\",\"response\":{\"model\":\"gpt\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":7,\"input_tokens_details\":{\"cached_tokens\":3},\"output_tokens_details\":{\"reasoning_tokens\":2}}}}",
@@ -130,5 +133,24 @@ func TestOversizedDeltaStillAccountsAndResumesProgress(t *testing.T) {
 	_, _ = observer.Write([]byte(`"},"usage":{"output_tokens":71}}` + "\n" + prefix + `next"}}` + "\n"))
 	if got := observer.finish(); got.OutputTokens != 71 || rate.textRunes != 4 {
 		t.Fatalf("usage=%d runes=%d", got.OutputTokens, rate.textRunes)
+	}
+}
+
+func TestStreamProgressAndAccountingAreIndependent(t *testing.T) {
+	ipc := NewIPCNotifier("")
+	defer ipc.Close()
+	rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: ipc}
+	observer := streamingMetadataObserver{provider: ProviderAnthropic, rate: rate}
+	for _, event := range []string{
+		`{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"},"usage":{"output_tokens":5}}`,
+		`{"type":"content_block_delta","delta":{"text":42},"usage":{"output_tokens":7}}`,
+		`{"type":"content_block_delta","delta":{"type":"text_delta","text":"😊"},"usage":"invalid"}`,
+		`{"type":"gateway","message":{"model":"a","usage":{"input_tokens":19,"cache_read_input_tokens":9}},"usage":{"input_tokens":20,"cache_read_input_tokens":0}}`,
+	} {
+		_, _ = observer.Write([]byte("data: " + event + "\n"))
+	}
+	want := ResponseMetadata{Model: "a", InputTokens: 20, OutputTokens: 7, CacheReadReported: true}
+	if got := observer.finish(); got != want || rate.textRunes != 6 {
+		t.Fatalf("usage=%+v runes=%d", got, rate.textRunes)
 	}
 }

@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// Exercise the production handler, metadata and live-rate path without retaining
+// Exercise the production handler and accounting with IPC disabled without retaining
 // a second downstream body in the benchmark client. Payload construction and DB
 // setup are outside the timed interval; each response is accounted in SQLite.
 func BenchmarkProxyStreaming(b *testing.B) {
@@ -63,3 +63,25 @@ func (w *discardStreamResponse) Header() http.Header         { return w.header }
 func (w *discardStreamResponse) WriteHeader(status int)      { w.status = status }
 func (w *discardStreamResponse) Write(p []byte) (int, error) { w.bytes += len(p); return len(p), nil }
 func (*discardStreamResponse) Flush()                        {}
+
+// Keep progress calculation in the workload without timing socket delivery.
+func BenchmarkStreamProgress(b *testing.B) {
+	ipc := NewIPCNotifier("")
+	defer ipc.Close()
+	for _, size := range []int{8, 1024} {
+		line := `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"` + strings.Repeat("x", size) + "\"}}\n\n"
+		payload := []byte(strings.Repeat(line, 1024) + "data: {\"usage\":{\"output_tokens\":42}}\n")
+		b.Run(strconv.Itoa(size)+"-bytes", func(b *testing.B) {
+			b.ReportAllocs()
+			b.SetBytes(int64(len(payload)))
+			for b.Loop() {
+				rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: ipc}
+				observer := streamingMetadataObserver{provider: ProviderAnthropic, rate: rate}
+				_, _ = observer.Write(payload)
+				if observer.finish().OutputTokens != 42 || rate.textRunes != size*1024 {
+					b.Fatal("incomplete progress or accounting")
+				}
+			}
+		})
+	}
+}
