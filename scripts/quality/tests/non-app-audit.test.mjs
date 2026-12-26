@@ -91,3 +91,9 @@ test("Worker JSON is narrowed before use", () => {
   assert.match(review("const x = (await res.json()) as Input;").join(), /narrow/);
   assert.deepEqual(review("const x: unknown = await res.json();"), []);
 });
+
+test("normalized notification booleans retain explicit false", () => {
+  const review = text => audit({ "services/chau7-relay/src/apns.js": text });
+  assert.match(review("notify.open_approvals || true").join(), /ingress/);
+  assert.deepEqual(review("notify.open_approvals"), []);
+});
