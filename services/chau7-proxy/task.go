@@ -148,14 +148,10 @@ func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview
 	// Check for triggers in priority order
 	trigger := tm.detectTrigger(headers, now)
 
-	// Handle manual trigger - bypasses candidate state
+	// Manual starts bypass candidate creation but still record activity.
 	if headers.NewTask {
-		task := tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, promptPreview)
-		return task.ID, nil
-	}
-
-	// If there's a trigger, create or update candidate
-	if trigger != "" {
+		tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, promptPreview)
+	} else if trigger != "" {
 		tm.createCandidateLocked(tabID, headers, trigger, promptPreview)
 	}
 
@@ -182,13 +178,10 @@ func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview
 func (tm *TaskManager) detectTrigger(headers *CorrelationHeaders, now time.Time) TaskTrigger {
 	tabID := headers.TabID
 
-	// Check for new session (only if there's no current task)
-	if lastSession, exists := tm.lastSession[tabID]; exists {
-		if headers.SessionID != lastSession && tm.tasks[tabID] == nil {
-			return TriggerNewSession
-		}
-	} else if tm.tasks[tabID] == nil {
-		// First call on this tab
+	// A completed task is kept for assessment retries, not an active session.
+	task := tm.tasks[tabID]
+	lastSession, seen := tm.lastSession[tabID]
+	if (task == nil || task.State != TaskStateActive) && (!seen || headers.SessionID != lastSession) {
 		return TriggerNewSession
 	}
 
