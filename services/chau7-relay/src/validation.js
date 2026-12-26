@@ -356,3 +356,11 @@ export function validatePushNotify(payload) {
   }
   return { ok: true, value };
 }
+
+/** @param {unknown} value @returns {string | null} */
+export function shareDeviceId(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !('device_id' in value)) {
+    return null;
+  }
+  return typeof value.device_id === 'string' && value.device_id.length ? value.device_id : null;
+}

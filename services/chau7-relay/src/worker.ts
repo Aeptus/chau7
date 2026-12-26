@@ -19,6 +19,7 @@
  * open access is limited to ENVIRONMENT=development; legacy global secrets
  * never authorize requests.
  */
+import { shareDeviceId } from './validation.js';
 import { SessionDO } from './session';
 import { APNSTokenBrokerDO } from './apns-token-broker';
 import { resolveAuthMode, verifyCredentialToken } from './auth.js';
@@ -246,6 +247,7 @@ async function handleViewerConnect(request: Request, env: Env, rawCode: string):
   if (lookup.status !== 200) {
     return new Response('Unknown share code', { status: 404 });
   }
-  const { device_id: deviceId } = (await lookup.json()) as { device_id: string };
+  const deviceId = shareDeviceId(await lookup.json());
+  if (!deviceId) return new Response('Unknown share code', { status: 404 });
   return forwardToSession(env, deviceId, new Request(`https://internal/viewer/${code}`, request));
 }
