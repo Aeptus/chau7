@@ -10,7 +10,7 @@ Check an audit only after discovery, a demonstrated fast gate, remediation in 3�
 
 ## Wave 2 · Trust and architectural boundaries
 - [x] #11 Configuration hygiene and secret isolation (Green)
-- [ ] #5 Type safety and boundary validation (Green)
+- [x] #5 Type safety and boundary validation (Green)
 - [ ] #12 Redundant defensive checks (Green)
 - [ ] #14 Architectural layer boundaries (Red)
 
@@ -120,3 +120,9 @@ B–D · Synthetic split chunk failed at 32 KiB + 1 in a 157 ms test run. Both d
 A · services/chau7-issues/src/worker.js:285,406,457 and services/chau7-relay/src/session.ts:563,949,1023 print untrusted exception details. High disclosure risk. Log the operation alone. scripts/quality/worker-build.mjs:15 lacks a client-prefix scan. Reject private public-prefixed assignments without echoing values. Existing gitleaks gate at registry.mjs:399 and iOS plist scan retained. Proxy config.go:93 and relay auth.js:29 already validate externally supplied configuration. Remote agent.go:405 reads credentials path at initialization. Preserve per-launch native shell environment and build conditions. No process.env or import.meta.env in Worker sources.
 
 B–D · Static check caught six log sites in 100 ms. Synthetic private bundle key failed. Both builds, formatting, typecheck, 130 affected tests and 48 integration tests passed. Review confirmed unchanged response codes and catch control flow. Scope excludes wholesale redesign of native environment access.
+
+## #5 · Type boundaries
+
+A · services/chau7-relay/src/session.ts:587 assumes a JSON object and can dereference null. worker.ts:249 trusts the registry response before routing. High risk of unhandled exceptions or invalid forwarding. Parse both through a shared nonempty device string guard. Preserve existing invalid input and missing lookup responses. Existing auth, APNs, viewer-frame and bounded body JSON decoders inspect values at ingress. Preserve native ABI and framework data. iOS already gates forced casts and untyped decoding.
+
+B–D · Gate caught both casts in 73 ms. Null, array, missing, empty, numeric and valid IDs covered. 132 tests, three viewer integrations, formatting and typecheck passed. No valid wire value, storage key or HTTP path changed.

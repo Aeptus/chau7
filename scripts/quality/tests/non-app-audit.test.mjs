@@ -85,3 +85,9 @@ test("pricing requires ordered resolution and startup configuration", () => {
   assert.match(audit({ "proxy/pricing.go": "for name := range PricingTable {" }).join(), /deterministic/);
   assert.match(audit({ "proxy/main.go": "func main() {}" }).join(), /custom rates/);
 });
+
+test("Worker JSON is narrowed before use", () => {
+  const review = text => audit({ "services/chau7-relay/src/api.ts": text });
+  assert.match(review("const x = (await res.json()) as Input;").join(), /narrow/);
+  assert.deepEqual(review("const x: unknown = await res.json();"), []);
+});
