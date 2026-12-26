@@ -432,21 +432,20 @@
 /* Begin PBXShellScriptBuildPhase section */
 		4A94D79731F2A00100A1B001 /* Build Rust Terminal */ = {
 			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			inputFileListPaths = (
+				"$(PROJECT_DIR)/../Scripts/rust-terminal.xcfilelist",
 			);
 			inputPaths = (
 				"$(PROJECT_DIR)/../Scripts/build-rust-terminal-ios.sh",
-				"$(PROJECT_DIR)/../../../crates/chau7_terminal",
 			);
 			name = "Build Rust Terminal";
 			outputFileListPaths = (
 			);
 			outputPaths = (
-				"$(DERIVED_FILE_DIR)/rust-terminal-build.stamp",
+				"$(CHAU7_RUST_LIB_DIR)/libchau7_terminal.a",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/bash;
@@ -689,9 +688,10 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				CHAU7_RUST_LIB_DIR = "$(TARGET_TEMP_DIR)/rust/$(CONFIGURATION)/$(PLATFORM_NAME)/$(SDK_NAME)/$(IPHONEOS_DEPLOYMENT_TARGET)/$(ARCHS:identifier)";
 				LIBRARY_SEARCH_PATHS = (
 					"$(inherited)",
-					"$(PROJECT_DIR)/../BuildArtifacts/rust/lib/$(PLATFORM_NAME)",
+					"$(CHAU7_RUST_LIB_DIR)",
 				);
 				MARKETING_VERSION = 1.0;
 				OTHER_LDFLAGS = (
@@ -733,9 +733,10 @@
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
+				CHAU7_RUST_LIB_DIR = "$(TARGET_TEMP_DIR)/rust/$(CONFIGURATION)/$(PLATFORM_NAME)/$(SDK_NAME)/$(IPHONEOS_DEPLOYMENT_TARGET)/$(ARCHS:identifier)";
 				LIBRARY_SEARCH_PATHS = (
 					"$(inherited)",
-					"$(PROJECT_DIR)/../BuildArtifacts/rust/lib/$(PLATFORM_NAME)",
+					"$(CHAU7_RUST_LIB_DIR)",
 				);
 				MARKETING_VERSION = 1.0;
 				OTHER_LDFLAGS = (

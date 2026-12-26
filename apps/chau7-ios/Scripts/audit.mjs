@@ -124,6 +124,9 @@ export function audit({ sources, images, resources, project, settings = [], core
       if (!declared.delete("$(PROJECT_DIR)/../../../crates/" + file)) failures.push("Missing Rust build input " + file);
     }
     for (const file of declared) failures.push("Unexpected Rust build input " + file);
+    const phase = project.match(/\/\* Build Rust Terminal \*\/ = \{[^}]*\}/)?.[0] ?? "";
+    if (/alwaysOutOfDate = 1/.test(phase) || !phase.includes("/Scripts/rust-terminal.xcfilelist") ||
+        !phase.includes("$(CHAU7_RUST_LIB_DIR)/libchau7_terminal.a")) failures.push("Declare incremental Rust inputs and output");
   }
   const production = {};
   const assetReferences = new Set();
