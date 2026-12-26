@@ -138,7 +138,14 @@ export function audit({ sources, images, resources, project, settings = [], core
   const mentions = new Map();
   const candidates = [];
   for (const [file, text] of Object.entries(sources)) {
-    if (file.startsWith("Chau7RemoteAppTests/")) continue;
+    if (file.startsWith("Chau7RemoteAppTests/")) {
+      // A new suite inserted after @MainActor can accidentally inherit it.
+      const suite = /^(?:final )?class RemoteTransportTests\s*:/m;
+      if (suite.test(text) && !/^@MainActor\s+(?:final )?class RemoteTransportTests\s*:/m.test(text)) {
+        failures.push(file + " keep RemoteTransportTests on the main actor");
+      }
+      continue;
+    }
     const code = text.replace(/"(?:\\.|[^"\\\n])*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
       match => match.startsWith('"') ? match : match.replace(/[^\n]/g, " "));
     const words = swiftReferences(text);
@@ -159,6 +166,22 @@ export function audit({ sources, images, resources, project, settings = [], core
       if (flags.length >= 3) failures.push(file + " model submission as an enum");
       if (/Task\s*\{\s*await \w+\.submit\(/.test(code)) failures.push(file + " lock before starting submission");
       if (/\b(?:tabs|entries|pendingApprovals)\.sorted\b/.test(code)) failures.push(file + " sort outside rendering");
+    }
+    if (file.endsWith("/RemoteTerminalComposer.swift") && /\.(?:sendInput|sendKeyInput|sendEncrypted)\s*\(/.test(code)) {
+      failures.push(file + " keep native editing local");
+    }
+    if (/\/Terminal(?:View|InputPanel)\.swift$/.test(file)) {
+      if (/\bPasteButton\s*\(/.test(code)) failures.push(file + " use native paste in the editor");
+      if (/\bRemoteTerminalComposer\([\s\S]*?\n\s*\)\s*\.disabled\([^)]*isPending/.test(code)) {
+        failures.push(file + " keep the draft editable during delivery");
+      }
+    }
+    if (file.endsWith("/TerminalInputPanel.swift") && code.includes(".onLongPressGesture")) {
+      const hold = code.match(/\.onLongPressGesture\b[\s\S]*?onPressingChanged:[\s\S]*?hold\.begin\(intent\)/)?.[0];
+      if (!hold?.includes("hold.finish(for: intent)") || !hold.includes("onFire(held)") ||
+          !/func submitInput\([^{]+\{\s*guard intent == inputIntent\b/.test(code)) {
+        failures.push(file + " pin terminal input to the original hold target");
+      }
     }
     if (file.endsWith("/RemoteClient.swift")) {
       const pairing = code.match(/var pairingInfo:[\s\S]*?\n    \}/)?.[0] ?? "";

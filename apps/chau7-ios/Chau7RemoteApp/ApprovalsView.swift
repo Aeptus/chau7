@@ -432,7 +432,7 @@ private struct DecisionHeader: View {
                 .accessibilityLabel("Dismiss prompt")
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, 16)
         .padding(.vertical, 16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(background)
@@ -576,22 +576,24 @@ private struct HoldToConfirmButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        ZStack {
+        VStack(spacing: 1) {
+            Text(title).font(.callout.weight(.semibold))
+            Text(subtitle).font(.caption2)
+        }
+        .multilineTextAlignment(.center)
+        .foregroundStyle(.white)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, minHeight: 44, maxHeight: .infinity)
+        .background {
             GeometryReader { geo in
                 Rectangle()
                     .fill(.white.opacity(0.28))
                     .frame(width: geo.size.width * progress)
             }
-            VStack(spacing: 1) {
-                Text(title).font(.headline)
-                Text(subtitle).font(.caption2).opacity(0.9)
-            }
-            .foregroundStyle(.white)
         }
-        .frame(maxWidth: .infinity)
-        .frame(height: 54)
-        .background(tint, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-        .contentShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .background(tint)
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .contentShape(Rectangle())
         .onLongPressGesture(minimumDuration: 0.9, pressing: { pressing in
             if reduceMotion {
                 progress = pressing ? 0.5 : 0
@@ -683,8 +685,7 @@ private struct GoToTabButton: View {
                 .font(.subheadline.weight(.semibold))
                 .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.large)
+        .buttonStyle(RemoteActionStyle(prominent: false))
         .accessibilityHint("Opens the terminal tab for this request so you can read the full context.")
     }
 }
@@ -708,7 +709,7 @@ struct FullScreenApprovalCard: View {
             )
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 12) {
                     CardIdentityRow(
                         toolName: request.toolName,
                         location: CardIdentityRow.location(project: request.projectName, branch: request.branchName, tab: request.tabTitle),
@@ -734,7 +735,7 @@ struct FullScreenApprovalCard: View {
                         GoToTabButton(action: onGoToTab)
                     }
                 }
-                .padding(20)
+                .padding(16)
             }
 
             actionBar
@@ -753,32 +754,25 @@ struct FullScreenApprovalCard: View {
                         )
                         if request.responseState.canCheckAgain {
                             Button("Check again", action: onCheckAgain)
-                                .buttonStyle(.bordered)
-                                .controlSize(.large)
+                                .buttonStyle(RemoteActionStyle(prominent: false))
                         }
                     }
                 } else {
-                    HStack(spacing: 11) {
-                        Button(role: .destructive) { onRespond(false) } label: {
-                            Text("Deny").font(.headline).frame(maxWidth: .infinity, minHeight: 54)
-                        }
-                        .buttonStyle(.bordered)
-                        .tint(.red)
-                        .frame(maxWidth: 130)
+                    HStack(spacing: 8) {
+                        Button("Deny", role: .destructive) { onRespond(false) }
+                            .buttonStyle(RemoteActionStyle(tint: .red, prominent: false, matchRow: true))
 
                         if request.severity.requiresHoldToAllow {
                             HoldToConfirmButton(title: "Hold to allow", subtitle: "irreversible", tint: .green, action: { onRespond(true) })
                         } else {
-                            Button { onRespond(true) } label: {
-                                Text("Allow").font(.headline).frame(maxWidth: .infinity, minHeight: 54)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.green)
+                            Button("Allow") { onRespond(true) }
+                                .buttonStyle(RemoteActionStyle(tint: .green, matchRow: true))
                         }
                     }
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.horizontal, 20)
+            .padding(.horizontal, 16)
             .padding(.top, 12)
             .padding(.bottom, 8)
         }
@@ -828,7 +822,7 @@ struct FullScreenPromptCard: View {
             )
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 12) {
                     CardIdentityRow(
                         toolName: prompt.toolName,
                         location: CardIdentityRow.location(project: prompt.projectName, branch: prompt.branchName, tab: prompt.tabTitle),
@@ -862,11 +856,12 @@ struct FullScreenPromptCard: View {
                                 TextField(prompt.cardCopy.replyPlaceholder, text: $customText, axis: .vertical)
                                     .font(.system(.callout, design: .monospaced))
                                     .lineLimit(1 ... 4)
-                                    .padding(.horizontal, 12).padding(.vertical, 10)
+                                    .padding(.horizontal, 12).padding(.vertical, 6)
+                                    .frame(minHeight: 44)
                                     .background(Color(.tertiarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                                 Button("Send", action: onSendCustom)
                                     .font(.callout.weight(.semibold))
-                                    .buttonStyle(.borderedProminent)
+                                    .buttonStyle(RemoteActionStyle())
                                     .disabled(customText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                             }
                         }
@@ -875,7 +870,7 @@ struct FullScreenPromptCard: View {
 
                     GoToTabButton(action: onGoToTab)
                 }
-                .padding(20)
+                .padding(16)
             }
             if responseState != nil || replyPending {
                 Divider()
@@ -891,7 +886,7 @@ struct FullScreenPromptCard: View {
                         DecisionStatusRow(title: message, warning: true)
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
                 .padding(.vertical, 6)
                 .background(Color(.systemBackground))
             }
@@ -955,8 +950,8 @@ private struct MultiSelectPromptOptions: View {
                         }
                     }
                     .padding(.horizontal, 14)
-                    .padding(.vertical, 14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                     .background(Color(.secondarySystemGroupedBackground))
                     .overlay {
                         RoundedRectangle(cornerRadius: 13, style: .continuous)
@@ -972,7 +967,7 @@ private struct MultiSelectPromptOptions: View {
                     .font(.callout.weight(.semibold))
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(RemoteActionStyle())
             .padding(.top, 4)
         }
     }
@@ -1004,8 +999,8 @@ private struct PromptOptionButton: View {
                     .foregroundStyle(option.isDestructive ? .orange : .secondary)
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(backgroundColor)
             .overlay {
                 RoundedRectangle(cornerRadius: 13, style: .continuous)

@@ -66,8 +66,7 @@ struct OnboardingView: View {
                             Text("Next")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
+                        .buttonStyle(RemoteActionStyle())
                     } else {
                         Button {
                             onFinish(true)
@@ -75,8 +74,7 @@ struct OnboardingView: View {
                             Label("Pair with your Mac", systemImage: "qrcode.viewfinder")
                                 .frame(maxWidth: .infinity)
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.large)
+                        .buttonStyle(RemoteActionStyle())
 
                         Button("I'll pair later") { onFinish(false) }
                             .font(.subheadline)
