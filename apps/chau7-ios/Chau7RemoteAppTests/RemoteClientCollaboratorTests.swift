@@ -1126,6 +1126,39 @@ final class RemoteStreamingPerformanceWindowTests: XCTestCase {
 }
 
 @MainActor
+final class RemoteInputHoldTests: XCTestCase {
+    func testHoldCanOnlySubmitOnceToTheSameTerminalWithTheOriginalDraft() {
+        let pane = UUID()
+        func intent(mac: String = "one", tab: UInt32 = 1, paneID: UUID?, text: String = "pwd") -> RemoteInputIntent {
+            let pairing = RemotePairingPayload(
+                relayURL: "wss://relay.example", deviceID: mac, macPub: "key", pairingCode: "1234", expiresAt: "later"
+            )
+            return RemoteInputIntent(pairing: pairing, tabID: tab, paneID: paneID, text: text)
+        }
+
+        let original = intent(paneID: pane)
+        var hold = RemoteInputHold()
+        for changed in [
+            intent(mac: "two", paneID: pane),
+            intent(tab: 2, paneID: pane),
+            intent(paneID: UUID()),
+            intent(paneID: nil),
+            intent(paneID: pane, text: "whoami"),
+        ] {
+            hold.begin(original)
+            XCTAssertNil(hold.finish(for: changed))
+            XCTAssertNil(hold.finish(for: original), "switching back must not resurrect the press")
+        }
+        hold.begin(intent(paneID: pane, text: "cd café"))
+        XCTAssertNil(hold.finish(for: intent(paneID: pane, text: "cd cafe\u{301}")))
+        for valid in [original, intent(paneID: nil)] {
+            hold.begin(valid)
+            XCTAssertEqual(hold.finish(for: valid), valid)
+            XCTAssertNil(hold.finish(for: valid))
+        }
+    }
+}
+
 final class RemoteTransportTests: XCTestCase {
     func testComposerSubmissionRetainsDraftOnFailureAndNeverRetriesItAutomatically() {
         var submission = RemoteInputSubmissionState()

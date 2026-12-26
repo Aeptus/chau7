@@ -22,6 +22,15 @@ struct TerminalInputPanel: View {
     private var inputText: String { submission.draft }
     private var canSendDraft: Bool { submission.canSubmit && client.canSendInput }
 
+    private var inputIntent: RemoteInputIntent {
+        RemoteInputIntent(
+            pairing: client.pairingInfo,
+            tabID: client.activeTabID,
+            paneID: client.tabs.first(where: { $0.tabID == client.activeTabID })?.inputPaneID,
+            text: inputText
+        )
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             if showsPinnedControlKeys { controlKeyRow }
@@ -46,20 +55,17 @@ struct TerminalInputPanel: View {
             Button("Request Approval", role: .destructive) {
                 guard let pendingProtectedSend else { return }
                 defer { self.pendingProtectedSend = nil }
-                guard client.pairingInfo == pendingProtectedSend.pairing,
-                      client.activeTabID == pendingProtectedSend.tabID,
-                      let target = client.tabs.first(where: { $0.tabID == pendingProtectedSend.tabID }),
-                      target.inputPaneID == pendingProtectedSend.paneID,
-                      inputText == pendingProtectedSend.text, canSendDraft else {
+                let intent = pendingProtectedSend.intent
+                guard intent == inputIntent, canSendDraft else {
                     client.lastError = "The terminal or draft changed. Review it before sending."
                     return
                 }
                 client.recordProtectedActionSubmission(
-                    text: pendingProtectedSend.text,
+                    text: intent.text,
                     flaggedAction: pendingProtectedSend.flaggedAction
                 )
                 _ = startInputSubmission(
-                    pendingProtectedSend.text,
+                    intent,
                     appendNewline: pendingProtectedSend.appendNewline,
                     trigger: "protected_approval"
                 )
@@ -150,7 +156,7 @@ struct TerminalInputPanel: View {
                 holdToSend: holdToSend,
                 onSubmit: {
                     guard tabID == client.activeTabID else { return }
-                    submitInput(trigger: "return_key")
+                    submitInput(inputIntent, trigger: "return_key")
                 }
             )
             .frame(minHeight: 44)
@@ -196,14 +202,15 @@ struct TerminalInputPanel: View {
 
     @ViewBuilder
     private var typeTextButton: some View {
-        let isEnabled = canSendDraft && RemoteComposerInputPolicy.canTypeWithoutReturn(inputText)
+        let intent = inputIntent
+        let isEnabled = canSendDraft && RemoteComposerInputPolicy.canTypeWithoutReturn(intent.text)
         if holdToSend {
-            HoldToSendButton(isEnabled: isEnabled, title: "Type Text") {
-                submitInput(trigger: "type_text_button", appendReturn: false)
+            HoldToSendButton(isEnabled: isEnabled, intent: intent, title: "Type Text") { held in
+                submitInput(held, trigger: "type_text_button", appendReturn: false)
             }
         } else {
             Button {
-                submitInput(trigger: "type_text_button", appendReturn: false)
+                submitInput(intent, trigger: "type_text_button", appendReturn: false)
             } label: {
                 Text("Type Text")
                     .keyCap()
@@ -216,12 +223,13 @@ struct TerminalInputPanel: View {
 
     @ViewBuilder
     private var sendButton: some View {
+        let intent = inputIntent
         if holdToSend {
-            HoldToSendButton(isEnabled: canSendDraft) {
-                submitInput()
+            HoldToSendButton(isEnabled: canSendDraft, intent: intent) { held in
+                submitInput(held)
             }
         } else {
-            Button(action: { submitInput() }) {
+            Button(action: { submitInput(intent) }) {
                 Image(systemName: "arrow.up.circle.fill")
                     .font(.title2)
                     .frame(width: 44, height: 44)
@@ -248,9 +256,10 @@ struct TerminalInputPanel: View {
         }
     }
 
-    private func submitInput(trigger: String = "send_button", appendReturn: Bool = true) {
-        let text = inputText
-        guard canSendDraft, appendReturn || RemoteComposerInputPolicy.canTypeWithoutReturn(text) else { return }
+    private func submitInput(_ intent: RemoteInputIntent, trigger: String = "send_button", appendReturn: Bool = true) {
+        guard intent == inputIntent, canSendDraft else { return }
+        let text = intent.text
+        guard appendReturn || RemoteComposerInputPolicy.canTypeWithoutReturn(text) else { return }
 
         DiagnosticsLog.shared.info(.input, "Submit requested", [
             "trigger": trigger,
@@ -263,12 +272,9 @@ struct TerminalInputPanel: View {
             client.recordProtectedActionPrompt(text: text, flaggedAction: flaggedAction)
             DiagnosticsLog.shared.warn(.input, "Submit held for protected action", ["action": flaggedAction])
             pendingProtectedSend = ProtectedRemoteSend(
-                text: text,
+                intent: intent,
                 flaggedAction: flaggedAction,
                 message: "\(flaggedAction) requires a second approval before it is forwarded to your Mac.",
-                pairing: client.pairingInfo,
-                paneID: client.tabs.first(where: { $0.tabID == client.activeTabID })?.inputPaneID,
-                tabID: client.activeTabID,
                 appendNewline: appendReturn
             )
             return
@@ -290,7 +296,7 @@ struct TerminalInputPanel: View {
         }
 
         guard startInputSubmission(
-            text,
+            intent,
             appendNewline: appendReturn && !suppressTerminator,
             trigger: trigger
         ) else {
@@ -304,14 +310,14 @@ struct TerminalInputPanel: View {
 
     @MainActor
     private func startInputSubmission(
-        _ text: String,
+        _ intent: RemoteInputIntent,
         appendNewline: Bool,
         trigger: String
     ) -> Bool {
         let sendID = UUID()
-        let targetTabID = client.activeTabID
-        guard drafts[targetTabID].draft == text, drafts[targetTabID].begin(id: sendID) != nil else { return false }
-        let submittedPairing = client.pairingInfo
+        let targetTabID = intent.tabID
+        guard intent == inputIntent, let text = drafts[targetTabID].begin(id: sendID) else { return false }
+        let submittedPairing = intent.pairing
 
         let completion: @MainActor (RemoteSendOutcome) -> Void = { outcome in
             // `pairingInfo` changes before SwiftUI delivers its `onChange`
@@ -379,9 +385,11 @@ private extension View {
 /// users understand they must keep holding, and fires once the threshold is met.
 struct HoldToSendButton: View {
     let isEnabled: Bool
+    let intent: RemoteInputIntent
     var title: String?
-    let onFire: () -> Void
+    let onFire: (RemoteInputIntent) -> Void
 
+    @State private var hold = RemoteInputHold()
     @State private var progress: CGFloat = 0
     private let duration = 0.4
 
@@ -408,21 +416,23 @@ struct HoldToSendButton: View {
         .contentShape(Rectangle())
         .opacity(isEnabled ? 1 : 0.5)
         .onLongPressGesture(minimumDuration: duration) {
-            guard isEnabled else { return }
-            onFire()
+            guard isEnabled, let held = hold.finish(for: intent) else { return }
+            onFire(held)
         } onPressingChanged: { pressing in
             guard isEnabled else {
                 progress = 0
                 return
             }
             if pressing {
+                hold.begin(intent)
                 withAnimation(.linear(duration: duration)) { progress = 1 }
             } else {
                 withAnimation(.easeOut(duration: 0.15)) { progress = 0 }
             }
         }
-        .onChange(of: isEnabled) { _, newValue in
-            if !newValue { progress = 0 }
+        .onChange(of: isEnabled ? intent : nil) {
+            hold = RemoteInputHold()
+            progress = 0
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title ?? "Hold to send")
@@ -431,7 +441,7 @@ struct HoldToSendButton: View {
             : "Touch and hold to type without pressing Return. With VoiceOver, double-tap to type.")
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(isEnabled ? "" : "Unavailable")
-        .accessibilityAction { if isEnabled { onFire() } }
+        .accessibilityAction { if isEnabled { onFire(intent) } }
     }
 }
 
@@ -492,20 +502,9 @@ struct TermKey: View {
     }
 }
 
-private struct ProtectedRemoteSend: Identifiable {
-    let id = UUID()
-    let text: String
+private struct ProtectedRemoteSend {
+    let intent: RemoteInputIntent
     let flaggedAction: String
     let message: String
-    let pairing: RemotePairingPayload?
-    let paneID: UUID?
-    /// The remote tab this action was composed against.
-    ///
-    /// `activeTabID` can change while the confirmation is on screen — the Mac
-    /// can close the tab, or a Live Activity / push deep link can switch tabs.
-    /// Resolving the target at *send* time would then forward a confirmed
-    /// `killall …` to a shell the user never looked at, so the tab is pinned
-    /// when the prompt is raised and re-validated before sending.
-    let tabID: UInt32
     let appendNewline: Bool
 }

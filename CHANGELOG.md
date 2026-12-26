@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- On iPhone, start the next draft while the previous command sends. Terminal and approval controls take up less space. Touch and hold the input field to paste.
+- On iPhone, start the next draft while the previous command sends. Terminal and approval controls take up less space. Touch and hold the input field to paste. Changing the draft or destination cancels a held send.
 
 - iPhone keeps the last terminal view through reconnects. Settings → Terminal History enables encrypted offline reading for up to eight sessions. Saved output stays read-only until the Mac confirms the terminal.
 

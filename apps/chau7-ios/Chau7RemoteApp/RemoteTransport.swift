@@ -40,6 +40,33 @@ struct PendingStateFetchFence: Equatable {
     }
 }
 
+/// A held button or confirmation must never follow a tab or pane switch.
+struct RemoteInputIntent: Equatable {
+    let pairing: RemotePairingPayload?
+    let tabID: UInt32
+    let paneID: UUID?
+    let text: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        // Canonically equivalent strings can name different paths on the remote host.
+        lhs.tabID == rhs.tabID && lhs.paneID == rhs.paneID && lhs.pairing == rhs.pairing
+            && lhs.text.utf8.elementsEqual(rhs.text.utf8)
+    }
+}
+
+struct RemoteInputHold {
+    private var pressed: RemoteInputIntent?
+
+    mutating func begin(_ intent: RemoteInputIntent) {
+        pressed = intent
+    }
+
+    mutating func finish(for current: RemoteInputIntent) -> RemoteInputIntent? {
+        defer { pressed = nil }
+        return pressed == current ? pressed : nil
+    }
+}
+
 /// Drafts stay with the terminal they were written for, including when a
 /// send completes after the user has switched tabs.
 struct RemoteTerminalDrafts {
