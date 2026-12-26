@@ -140,3 +140,34 @@ test("offline terminal previews stay protected and read-only", () => {
     assert.match(auditTransit({ ...valid, [file]: valid[file].replace(token, "") }).join(), /protect offline history/);
   }
 });
+
+test("test callers cannot keep an isolated view or a disconnected UI cycle alive", () => {
+  const sources = {
+    "Chau7RemoteApp/Home.swift": "@main\nstruct Home: App { var body: some Scene { WindowGroup { First() } } }",
+    "Chau7RemoteApp/First.swift": "struct First: View { var body: some View { Second() } }",
+    "Chau7RemoteApp/Second.swift": "struct Second: View { var body: some View { First() } }",
+    "Chau7RemoteApp/Old.swift": "struct Old: View { var body: some View { EmptyView() } }",
+    "Chau7RemoteAppTests/LegacyTests.swift": "let old = Old()\nlet first = First()",
+  };
+  assert.match(check("", { sources }).join(), /unreferenced Old/);
+  delete sources["Chau7RemoteApp/Old.swift"];
+  assert.deepEqual(check("", { sources }), []);
+  delete sources["Chau7RemoteApp/Home.swift"];
+  const failures = check("", { sources });
+  assert.equal(failures.length, 2);
+  for (const file of ["First", "Second"]) {
+    assert.ok(failures.includes("Chau7RemoteApp/" + file + ".swift has no app or widget consumer"));
+  }
+});
+
+test("a same-named Swift type and test-only lookup cannot mask a missing image consumer", () => {
+  const images = ["ActivityLogo"];
+  const sources = {
+    "Chau7RemoteWidget/Activity.swift": "struct ActivityLogo {}",
+    "Chau7RemoteAppTests/ActivityTests.swift": 'let logo = Image("ActivityLogo")',
+  };
+  assert.deepEqual(check("", { images, sources }), ["unused image ActivityLogo"]);
+  for (const lookup of ['UIImage(named: "ActivityLogo")', "Image(.activityLogo)"]) {
+    assert.deepEqual(check("let logo = " + lookup, { images }), []);
+  }
+});
