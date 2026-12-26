@@ -31,8 +31,7 @@ struct PairingSheetView: View {
                     Label("Scan QR Code", systemImage: "qrcode.viewfinder")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(RemoteActionStyle())
 
                 if let feedback {
                     switch feedback {

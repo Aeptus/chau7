@@ -4,6 +4,45 @@ import XCTest
 
 @MainActor
 final class RemoteTerminalComposerTests: XCTestCase {
+    func testTypingAndDeletingStayLocalUntilReturn() {
+        let view = RemoteTerminalComposerTextView()
+        var submissions = 0
+        view.onSubmit = { submissions += 1 }
+        view.insertText("a")
+        view.insertText("b")
+        view.deleteBackward()
+        XCTAssertEqual(view.text, "a")
+        XCTAssertEqual(submissions, 0)
+        view.insertText("\n")
+        XCTAssertEqual(submissions, 1)
+    }
+
+    func testImmediateNextKeyStartsANewDraftOnlyAfterHandoff() {
+        let draft = DraftBox()
+        let composer = RemoteTerminalComposer(
+            text: Binding(get: { draft.value }, set: { draft.value = $0 }),
+            isFocused: .constant(false),
+            holdToSend: false,
+            onSubmit: { if draft.accept { draft.value = "" } }
+        )
+        let coordinator = composer.makeCoordinator()
+        let view = RemoteTerminalComposerTextView()
+        view.text = draft.value
+        view.delegate = coordinator
+        coordinator.submit(from: view)
+        XCTAssertEqual(view.text, "pwd")
+        draft.accept = true
+        coordinator.submit(from: view)
+        view.insertText("x")
+        XCTAssertEqual(view.text, "x")
+        XCTAssertEqual(draft.value, "x")
+    }
+
+    private final class DraftBox: @unchecked Sendable {
+        var value = "pwd"
+        var accept = false
+    }
+
     func testKeyboardReturnSubmitsWithoutInsertingANewline() {
         let view = RemoteTerminalComposerTextView()
         view.text = "echo hello"

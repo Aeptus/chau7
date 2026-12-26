@@ -160,6 +160,22 @@ export function audit({ sources, images, resources, project, settings = [], core
       if (/Task\s*\{\s*await \w+\.submit\(/.test(code)) failures.push(file + " lock before starting submission");
       if (/\b(?:tabs|entries|pendingApprovals)\.sorted\b/.test(code)) failures.push(file + " sort outside rendering");
     }
+    if (file.endsWith("/RemoteTerminalComposer.swift") && /\.(?:sendInput|sendKeyInput|sendEncrypted)\s*\(/.test(code)) {
+      failures.push(file + " keep native editing local");
+    }
+    if (/\/Terminal(?:View|InputPanel)\.swift$/.test(file)) {
+      if (/\bPasteButton\s*\(/.test(code)) failures.push(file + " use native paste in the editor");
+      if (/\bRemoteTerminalComposer\([\s\S]*?\n\s*\)\s*\.disabled\([^)]*isPending/.test(code)) {
+        failures.push(file + " keep the draft editable during delivery");
+      }
+    }
+    if (file.endsWith("/TerminalInputPanel.swift") && code.includes(".onLongPressGesture")) {
+      const hold = code.match(/\.onLongPressGesture\b[\s\S]*?onPressingChanged:[\s\S]*?hold\.begin\(intent\)/)?.[0];
+      if (!hold?.includes("hold.finish(for: intent)") || !hold.includes("onFire(held)") ||
+          !/func submitInput\([^{]+\{\s*guard intent == inputIntent\b/.test(code)) {
+        failures.push(file + " pin terminal input to the original hold target");
+      }
+    }
     if (file.endsWith("/RemoteClient.swift")) {
       const pairing = code.match(/var pairingInfo:[\s\S]*?\n    \}/)?.[0] ?? "";
       if (/telemetrySendAttempts\s*:\s*\[String:\s*Int\]/.test(code) ||
