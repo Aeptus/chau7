@@ -308,3 +308,8 @@ The 34 original merges #497–530 are present in first-parent history. The first
 
 - A · services/chau7-relay/src/session.ts:564,958,982 and worker.ts:240 fully buffer internal share and provider bodies before reading just a device ID, reason or token. Use the existing 64 KiB streaming limit, return only the required fields, preserve status-only APNs fallback. Proxy db.go:218–226,748–751 still uses named projections and bounded pagination. No browser SSR or GraphQL surface found.
 - B–D · The source check identified both modules in 67 ms. The bounded reader now handles all four paths. Malformed share lookups return the existing unknown-code response. 28 gate fixtures, 102 unit tests, 52 integrations, typecheck, formatting and the 79,854-byte dry run passed. No public payload fields changed.
+
+### Wave 4 · #10 · services/chau7-proxy
+
+- A · task.go:394,558 scans every tab under the exclusive lock for each assessment and rename. Repeated updates across N tabs cost O(N²). Index current IDs by tab association, publish after a successful start, remove superseded IDs, and look up the live snapshot by tab on each access. Benchmark misses over 10,000 tabs and test replacement, completion and stale IDs. Retain the single shared task verb expression.
+- B–D · Static gate detected scans in 83 ms. The synthetic 10,000-tab miss took 107,593–109,285 ns/op before indexing and 18.40–19.33 ns/op after, with zero allocations per lookup. This measures the lookup only. Focused race tests and 28 gate fixtures passed. Review confirmed completed snapshots are resolved through the tab map and failed starts leave the index intact.

@@ -91,7 +91,8 @@ type TaskManager struct {
 	mu sync.RWMutex
 
 	// Current active task per tab
-	tasks map[string]*Task // tabID -> current task
+	tasks     map[string]*Task  // tabID -> current task
+	tabByTask map[string]string // current task ID -> tabID, including completed tasks
 
 	// Pending candidates per tab (only one candidate per tab at a time)
 	candidates map[string]*TaskCandidate // tabID -> pending candidate
@@ -121,6 +122,7 @@ type TaskManager struct {
 func NewTaskManager(db *Database, ipc *IPCNotifier, gracePeriod, idleTimeout time.Duration) *TaskManager {
 	tm := &TaskManager{
 		tasks:        make(map[string]*Task),
+		tabByTask:    make(map[string]string),
 		candidates:   make(map[string]*TaskCandidate),
 		lastActivity: make(map[string]time.Time),
 		lastProject:  make(map[string]string),
@@ -322,6 +324,10 @@ func (tm *TaskManager) publishTaskLocked(task *Task, pending []string) error {
 	if err := tm.db.saveTaskStart(task, prior, pending); err != nil {
 		return fmt.Errorf("start task: %w", err)
 	}
+	if previous := tm.tasks[task.TabID]; previous != nil {
+		delete(tm.tabByTask, previous.ID)
+	}
+	tm.tabByTask[task.ID] = task.TabID
 	tm.tasks[task.TabID] = task
 	delete(tm.candidates, task.TabID)
 	reportTaskError("NotifyTaskStarted", tm.ipc.NotifyTaskStarted(task))
@@ -384,20 +390,22 @@ func reportTaskError(operation string, err error) {
 	}
 }
 
+// Resolve the tab under the same lock as publication. Reading through tasks
+// returns the current snapshot even after assessment replaces its pointer.
+func (tm *TaskManager) taskByIDLocked(id string) *Task {
+	tab, ok := tm.tabByTask[id]
+	if !ok {
+		return nil
+	}
+	return tm.tasks[tab]
+}
+
 // AssessTask records the outcome of a task
 func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) error {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
-	// Find task by ID across all tabs
-	var task *Task
-	for _, t := range tm.tasks {
-		if t.ID == taskID {
-			task = t
-			break
-		}
-	}
-
+	task := tm.taskByIDLocked(taskID)
 	if task == nil {
 		return ErrTaskNotFound
 	}
@@ -555,18 +563,17 @@ func (tm *TaskManager) UpdateTaskName(taskID, newName string) error {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
-	for _, task := range tm.tasks {
-		if task.ID == taskID {
-			next := *task
-			next.Name = newName
-			if err := tm.db.UpdateTask(&next); err != nil {
-				return fmt.Errorf("rename task: %w", err)
-			}
-			task.Name = next.Name
-			return nil
-		}
+	task := tm.taskByIDLocked(taskID)
+	if task == nil {
+		return ErrTaskNotFound
 	}
-	return ErrTaskNotFound
+	next := *task
+	next.Name = newName
+	if err := tm.db.UpdateTask(&next); err != nil {
+		return fmt.Errorf("rename task: %w", err)
+	}
+	task.Name = next.Name
+	return nil
 }
 
 // Close cancels pending deadline work before the database is closed.
