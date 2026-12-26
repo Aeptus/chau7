@@ -603,15 +603,43 @@ func (d *Database) Ping() error {
 
 // --- Task Methods ---
 
-// InsertTask creates a new task record
-func (d *Database) InsertTask(task *Task) error {
+// saveTaskStart commits the replacement and its provisional calls together.
+func (d *Database) saveTaskStart(task, prior *Task, pending []string) error {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := tx.Rollback(); err != nil && err != sql.ErrTxDone {
+			reportTaskError("RollbackTaskStart", err)
+		}
+	}()
+	if prior != nil {
+		if err := updateTask(tx, prior); err != nil {
+			return err
+		}
+	}
+	if err := insertTask(tx, task); err != nil {
+		return err
+	}
+	if err := assignPendingCalls(tx, pending, task.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type taskWriter interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func insertTask(tx *sql.Tx, task *Task) error {
 	var completedAt *string
 	if task.CompletedAt != nil {
 		s := task.CompletedAt.UTC().Format(time.RFC3339)
 		completedAt = &s
 	}
 
-	_, err := d.db.Exec(`
+	_, err := tx.Exec(`
 		INSERT INTO tasks (
 			id, candidate_id, tab_id, session_id, project_path,
 			name, state, start_method, trigger, started_at, completed_at
@@ -634,13 +662,17 @@ func (d *Database) InsertTask(task *Task) error {
 
 // UpdateTask updates an existing task record
 func (d *Database) UpdateTask(task *Task) error {
+	return updateTask(d.db, task)
+}
+
+func updateTask(writer taskWriter, task *Task) error {
 	var completedAt *string
 	if task.CompletedAt != nil {
 		s := task.CompletedAt.UTC().Format(time.RFC3339)
 		completedAt = &s
 	}
 
-	_, err := d.db.Exec(`
+	result, err := writer.Exec(`
 		UPDATE tasks SET
 			name = ?,
 			state = ?,
@@ -652,6 +684,13 @@ func (d *Database) UpdateTask(task *Task) error {
 		completedAt,
 		task.ID,
 	)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err == nil && rows != 1 {
+		return sql.ErrNoRows
+	}
 	return err
 }
 
@@ -676,6 +715,10 @@ func (d *Database) GetTaskMetrics(taskID string) (*TaskMetrics, error) {
 
 // updateCallTasks keeps the SQL and parameter count independent of batch size.
 func (d *Database) updateCallTasks(ids []string, taskID string) error {
+	return assignPendingCalls(d.db, ids, taskID)
+}
+
+func assignPendingCalls(writer taskWriter, ids []string, taskID string) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -683,7 +726,7 @@ func (d *Database) updateCallTasks(ids []string, taskID string) error {
 	if err != nil {
 		return err
 	}
-	_, err = d.db.Exec("UPDATE api_calls SET task_id = ? WHERE id IN (SELECT value FROM json_each(?))", taskID, string(encoded))
+	_, err = writer.Exec("UPDATE api_calls SET task_id = ? WHERE id IN (SELECT value FROM json_each(?))", taskID, string(encoded))
 	return err
 }
 
