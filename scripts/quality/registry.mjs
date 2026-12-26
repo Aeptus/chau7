@@ -16,6 +16,46 @@ const PREPUSH = ["prepush"];
 const FULL = ["prepush-full", "local", "cloud-parity"];
 const ALL_LOCAL = ["staged", "prepush", "prepush-full", "local", "cloud-parity"];
 
+const rustTools = [["rustc", "-vV"], ["cargo", "--version"]];
+const rustEnv = ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTUP_TOOLCHAIN", "CARGO_BUILD_TARGET", "CC", "CFLAGS", "RUSTC_WRAPPER"];
+const nativeInputs = ["apps/chau7-ios", "mise.toml", "crates/chau7_terminal", "crates/Cargo.toml",
+  "crates/Cargo.lock", "crates/rust-toolchain.toml", "crates/chau7_md/Cargo.toml"];
+const nativeTools = [...rustTools, ["xcodebuild", "-version"], ["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"]];
+const nativeEnv = [...rustEnv, "SDKROOT", "DEVELOPER_DIR", "ARCHS", "IPHONEOS_DEPLOYMENT_TARGET",
+  "CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS", "CARGO_TARGET_X86_64_APPLE_IOS_RUSTFLAGS"];
+
+function touchesInputs(context) {
+  return context.changedFiles.some(file => this.inputs.some(input => file === input || file.startsWith(input + "/")));
+}
+
+function goChecks(dir) {
+  const target = file => file.startsWith(dir + "/") && file.endsWith(".go");
+  return {
+    inputs: [dir, ".golangci.yml", "go.work", "go.work.sum"],
+    applies: touchesInputs,
+    cacheTargets: target,
+    toolRoot: dir,
+    cacheTools: [["go", "version"], ["golangci-lint", "version"],
+      ["go", "env", "GOOS", "GOARCH", "GOAMD64", "GOARM64", "CGO_ENABLED", "GOFLAGS", "CC", "CXX", "GOWORK"]],
+    cacheEnv: ["GOOS", "GOARCH", "GOFLAGS", "GOTOOLCHAIN", "CGO_CFLAGS", "CGO_LDFLAGS"],
+    run: async context => {
+      const files = changedFileList(context, target);
+      if (files.length) {
+        const format = await context.exec("gofmt", ["-l", ...files]);
+        if (format.status !== "passed") return format;
+        if (format.output.trim()) return { status: "failed", summary: `gofmt reported unformatted files:\n${format.output.trim()}` };
+      }
+      for (const [command, ...args] of [
+        ["go", "vet", "./..."], ["golangci-lint", "run", "./..."], ["go", "test", "-race", "./..."],
+      ]) {
+        const result = await context.exec(command, args, { cwd: dir });
+        if (result.status !== "passed") return result;
+      }
+      return { status: "passed", summary: dir + " checks passed" };
+    },
+  };
+}
+
 function hasAny(files, predicate) {
   return files.some(predicate);
 }
@@ -586,7 +626,7 @@ export const gates = [
     scope: "changed",
     wave: "preflight",
     tags: ["contracts", "generated"],
-    cacheable: true,
+    cacheable: false,
     inputs: ["scripts/quality/registry.mjs"],
     applies: (context) => hasAny(context.changedFiles, (file) => /(^|\/)(openapi|swagger)(\/|\.)/.test(file)),
     rerun: "pnpm quality:prepush --include=always-openapi-drift",
@@ -601,7 +641,7 @@ export const gates = [
     scope: "changed",
     wave: "preflight",
     tags: ["generated", "contracts"],
-    cacheable: true,
+    cacheable: false,
     inputs: ["scripts/quality/registry.mjs"],
     applies: (context) => hasAny(context.changedFiles, isGeneratedArtifact),
     rerun: "pnpm quality:prepush --include=always-generated-artifact-drift",
@@ -616,7 +656,7 @@ export const gates = [
     scope: "changed",
     wave: "preflight",
     tags: ["dependencies", "security"],
-    cacheable: true,
+    cacheable: false,
     inputs: [
       "services/chau7-relay/package.json",
       "services/chau7-relay/package-lock.json",
@@ -645,6 +685,9 @@ export const gates = [
     wave: "static",
     tags: ["rust"],
     cacheable: true,
+    toolRoot: "crates",
+    cacheEnv: rustEnv,
+    cacheTools: [...rustTools, ["cargo", "clippy", "--version"], ["rustfmt", "--version"]],
     inputs: ["crates"],
     applies: (context) => hasPathPrefix(context.changedFiles, "crates/"),
     rerun: "pnpm quality:prepush --include=rust-terminal-static",
@@ -666,6 +709,9 @@ export const gates = [
     wave: "tests",
     tags: ["rust", "tests"],
     cacheable: true,
+    toolRoot: "crates",
+    cacheEnv: rustEnv,
+    cacheTools: [...rustTools],
     inputs: ["crates"],
     applies: (context) => hasPathPrefix(context.changedFiles, "crates/"),
     rerun: "pnpm quality:prepush --include=rust-terminal-tests",
@@ -678,32 +724,8 @@ export const gates = [
     wave: "tests",
     tags: ["go", "backend"],
     cacheable: true,
-    inputs: ["services/chau7-proxy"],
-    applies: (context) => hasPathPrefix(context.changedFiles, "services/chau7-proxy/"),
+    ...goChecks("services/chau7-proxy"),
     rerun: "pnpm quality:prepush --include=go-proxy-static-tests",
-    run: async (context) => {
-      for (const command of [
-        ["gofmt", ["-l"], "format"],
-        ["go", ["vet", "./..."]],
-        ["golangci-lint", ["run", "./..."]],
-        ["go", ["test", "-race", "./..."]],
-      ]) {
-        if (command[2] === "format") {
-          const files = changedFileList(context, (file) => file.startsWith("services/chau7-proxy/") && file.endsWith(".go"));
-          if (files.length) {
-            const result = await context.exec("gofmt", ["-l", ...files]);
-            if (result.status !== "passed") return result;
-            if (result.output.trim()) {
-              return { status: "failed", summary: `gofmt reported unformatted files:\n${result.output.trim()}` };
-            }
-          }
-          continue;
-        }
-        const result = await context.exec(command[0], command[1], { cwd: "services/chau7-proxy" });
-        if (result.status !== "passed") return result;
-      }
-      return { status: "passed", summary: "Go proxy checks passed" };
-    },
   },
   {
     id: "go-remote-static-tests",
@@ -712,28 +734,8 @@ export const gates = [
     wave: "tests",
     tags: ["go", "remote"],
     cacheable: true,
-    inputs: ["services/chau7-remote"],
-    applies: (context) => hasPathPrefix(context.changedFiles, "services/chau7-remote/"),
+    ...goChecks("services/chau7-remote"),
     rerun: "pnpm quality:prepush --include=go-remote-static-tests",
-    run: async (context) => {
-      const files = changedFileList(context, (file) => file.startsWith("services/chau7-remote/") && file.endsWith(".go"));
-      if (files.length) {
-        const format = await context.exec("gofmt", ["-l", ...files]);
-        if (format.status !== "passed") return format;
-        if (format.output.trim()) {
-          return { status: "failed", summary: `gofmt reported unformatted files:\n${format.output.trim()}` };
-        }
-      }
-      for (const command of [
-        ["go", ["vet", "./..."]],
-        ["golangci-lint", ["run", "./..."]],
-        ["go", ["test", "-race", "./..."]],
-      ]) {
-        const result = await context.exec(command[0], command[1], { cwd: "services/chau7-remote" });
-        if (result.status !== "passed") return result;
-      }
-      return { status: "passed", summary: "Go remote checks passed" };
-    },
   },
   {
     id: "non-app-audit",
@@ -774,9 +776,8 @@ export const gates = [
     wave: "static",
     tags: ["swift", "ios"],
     cacheable: false,
-    inputs: ["apps/chau7-ios", "scripts/quality/tests/ios-audit.test.mjs"],
-    applies: (context) => hasPathPrefix(context.changedFiles, "apps/chau7-ios/") ||
-      context.changedFiles.some(file => ["scripts/quality/tests/ios-audit.test.mjs", "scripts/quality/registry.mjs"].includes(file)),
+    inputs: [...nativeInputs, "scripts/quality/tests/ios-audit.test.mjs", "scripts/quality/registry.mjs"],
+    applies: touchesInputs,
     rerun: "node apps/chau7-ios/Scripts/audit.mjs",
     run: async (context) => context.exec("node", ["apps/chau7-ios/Scripts/audit.mjs"]),
   },
@@ -787,6 +788,8 @@ export const gates = [
     wave: "tests",
     tags: ["swift", "ios", "tests"],
     cacheable: true,
+    cacheTools: [["/usr/bin/swift", "--version"], ["swiftlint", "version"], ["swiftformat", "--version"]],
+    cacheEnv: ["CHAU7_SWIFT_JOBS", "DEVELOPER_DIR", "SDKROOT"],
     inputs: ["apps/chau7-ios/Chau7Core"],
     applies: (context) => hasPathPrefix(context.changedFiles, "apps/chau7-ios/Chau7Core/"),
     rerun: "pnpm quality:prepush --include=swift-core-package",
@@ -811,10 +814,11 @@ export const gates = [
     wave: "tests",
     tags: ["swift", "ios"],
     cacheable: true,
-    inputs: ["apps/chau7-ios", "crates/chau7_terminal"],
-    applies: (context) =>
-      hasPathPrefix(context.changedFiles, "apps/chau7-ios/") ||
-      hasPathPrefix(context.changedFiles, "crates/chau7_terminal/"),
+    toolRoot: "crates",
+    cacheEnv: nativeEnv,
+    cacheTools: nativeTools,
+    inputs: [...nativeInputs],
+    applies: touchesInputs,
     rerun: "pnpm quality:prepush --include=ios-app-build",
     run: async (context) =>
       execWithoutHookGitEnv(context, "xcodebuild", [
@@ -833,12 +837,11 @@ export const gates = [
     wave: "tests",
     tags: ["swift", "ios", "tests"],
     cacheable: true,
-    cacheEnv: ["CHAU7_IOS_TEST_DESTINATION"],
-    inputs: ["apps/chau7-ios", "crates/chau7_terminal", "scripts/quality/ios-simulator.mjs"],
-    applies: (context) =>
-      hasPathPrefix(context.changedFiles, "apps/chau7-ios/") ||
-      hasPathPrefix(context.changedFiles, "crates/chau7_terminal/") ||
-      context.changedFiles.some((file) => ["scripts/quality/ios-simulator.mjs", "scripts/quality/registry.mjs", ".github/workflows/ci.yml"].includes(file)),
+    toolRoot: "crates",
+    cacheEnv: [...nativeEnv, "CHAU7_IOS_TEST_DESTINATION"],
+    cacheTools: nativeTools,
+    inputs: [...nativeInputs, "scripts/quality/ios-simulator.mjs", "scripts/quality/registry.mjs", ".github/workflows/ci.yml"],
+    applies: touchesInputs,
     rerun: "pnpm quality:prepush-full --include=ios-app-tests",
     run: async (context) =>
       execWithoutHookGitEnv(context, "xcodebuild", [
@@ -856,7 +859,9 @@ export const gates = [
     wave: "tests",
     tags: ["frontend", "relay"],
     cacheable: true,
-    inputs: [WORKER_BUILD_POLICY, "services/chau7-relay/src", "services/chau7-relay/test", "services/chau7-relay/package.json", "services/chau7-relay/package-lock.json", "services/chau7-relay/tsconfig.json", "services/chau7-relay/wrangler.toml", "services/chau7-relay/vitest.config.ts", "services/chau7-remote/docs/fixtures/pending_state.json"],
+    cacheTools: [["npm", "--version"]],
+    cacheEnv: ["NODE_OPTIONS", "NODE_ENV", "npm_config_omit"],
+    inputs: [WORKER_BUILD_POLICY, ".npmrc", "services/chau7-relay/.npmrc", "services/chau7-relay/src", "services/chau7-relay/test", "services/chau7-relay/package.json", "services/chau7-relay/package-lock.json", "services/chau7-relay/tsconfig.json", "services/chau7-relay/wrangler.toml", "services/chau7-relay/vitest.config.ts", "services/chau7-remote/docs/fixtures/pending_state.json"],
     applies: (context) => classifyFrontendImpact(context.changedFiles).apps.includes("relay"),
     rerun: "pnpm quality:prepush --include=relay-typecheck-test-build",
     run: async (context) => runLockedNpmChecks(context, "services/chau7-relay", [
@@ -870,7 +875,9 @@ export const gates = [
     wave: "build",
     tags: ["frontend", "issues"],
     cacheable: true,
-    inputs: [WORKER_BUILD_POLICY, ...ISSUE_SHARED_INPUTS, "services/chau7-issues/src", "services/chau7-issues/test", "services/chau7-issues/package.json", "services/chau7-issues/package-lock.json", "services/chau7-issues/wrangler.toml"],
+    cacheTools: [["npm", "--version"]],
+    cacheEnv: ["NODE_OPTIONS", "NODE_ENV", "npm_config_omit"],
+    inputs: [WORKER_BUILD_POLICY, ".npmrc", "services/chau7-issues/.npmrc", ...ISSUE_SHARED_INPUTS, "services/chau7-issues/src", "services/chau7-issues/test", "services/chau7-issues/package.json", "services/chau7-issues/package-lock.json", "services/chau7-issues/wrangler.toml"],
     applies: (context) => classifyFrontendImpact(context.changedFiles).apps.includes("issues"),
     rerun: "pnpm quality:prepush --include=issues-worker-build",
     run: async (context) => runLockedNpmChecks(context, "services/chau7-issues", [["test"], ["run", "build"]]),
@@ -882,6 +889,7 @@ export const gates = [
     wave: "static",
     tags: ["python"],
     cacheable: true,
+    cacheTools: [["ruff", "--version"]],
     inputs: ["scripts", "scripts/ruff.toml"],
     applies: (context) => hasPathPrefix(context.changedFiles, "scripts/") && directTargetsForFiles(context.changedFiles).python.length > 0,
     rerun: "pnpm quality:prepush --include=scripts-python-ruff",

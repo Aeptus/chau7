@@ -497,7 +497,7 @@ test("iOS tests use the prepared simulator destination and include it in the cac
     } });
     assert.equal(result.status, "passed");
     assert.equal(args[args.indexOf("-destination") + 1], destination);
-    assert.deepEqual(gate("ios-app-tests").cacheEnv, ["CHAU7_IOS_TEST_DESTINATION"]);
+    assert.ok(gate("ios-app-tests").cacheEnv.includes("CHAU7_IOS_TEST_DESTINATION"));
   } finally {
     if (previous === undefined) delete process.env.CHAU7_IOS_TEST_DESTINATION;
     else process.env.CHAU7_IOS_TEST_DESTINATION = previous;

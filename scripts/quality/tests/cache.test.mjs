@@ -159,3 +159,54 @@ test("cache tracks executable bits and paths with line breaks", (t) => {
   fs.chmodSync(pathWithNewline, 0o755);
   assert.notEqual(key(), changed);
 });
+
+test("Go routing and cache keys agree on shared config, target and independent lockfiles", async t => {
+  const { gates } = await import("../registry.mjs");
+  const root = makeRepo();
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const proxy = gates.find(candidate => candidate.id === "go-proxy-static-tests");
+  const go = "services/chau7-proxy/proxy.go";
+  const lock = "services/chau7-relay/package-lock.json";
+  const write = (file, value) => {
+    fs.mkdirSync(path.dirname(path.join(root, file)), {recursive: true});
+    fs.writeFileSync(path.join(root, file), value);
+  };
+  write(go, "original");
+  const key = () => buildCacheKey(proxy, { ...context(root), changedFiles: [go, "README.md", lock] });
+  const first = key();
+  write(lock, "relay");
+  write("README.md", "mixed change");
+  assert.equal(key(), first);
+  write(".golangci.yml", "config");
+  const config = key();
+  assert.notEqual(config, first);
+  for (const id of ["go-proxy-static-tests", "go-remote-static-tests"]) {
+    assert.ok(gates.find(candidate => candidate.id === id).applies({changedFiles: [".golangci.yml"]}));
+  }
+  write(go, "edited source");
+  assert.notEqual(key(), config);
+  const old = process.env.GOOS;
+  t.after(() => { if (old === undefined) delete process.env.GOOS; else process.env.GOOS = old; });
+  process.env.GOOS = "darwin";
+  const darwin = key();
+  process.env.GOOS = "linux";
+  assert.notEqual(key(), darwin);
+});
+
+test("native gates track workspace pins and disable reuse if tool discovery fails", async t => {
+  const { gates } = await import("../registry.mjs");
+  const root = makeRepo();
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  for (const id of ["ios-app-build", "ios-app-tests", "ios-audit"]) {
+    const native = gates.find(candidate => candidate.id === id);
+    for (const changed of ["crates/Cargo.toml", "crates/Cargo.lock", "crates/rust-toolchain.toml", "crates/chau7_md/Cargo.toml"]) {
+      assert.ok(native.applies({ changedFiles: [changed] }), id + " " + changed);
+      assert.ok(native.inputs.includes(changed));
+    }
+  }
+  const unknown = {...gate, cacheTools: [["no-such-chau7-tool", "--version"]]};
+  const ctx = context(root);
+  writeCacheEntry(unknown, ctx, {status:"passed"}, buildCacheKey(unknown, ctx));
+  assert.equal(readCacheEntry(unknown, ctx).hit, false);
+  assert.equal(readCacheEntry(unknown, ctx).disabled, true);
+});

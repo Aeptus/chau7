@@ -31,6 +31,8 @@ const IGNORED_PATH_PATTERNS = [
 ];
 
 const HIGH_IMPACT_PATTERNS = [
+  /^mise\.toml$/,
+  /(^|\/)\.npmrc$/,
   /^\.husky\//,
   /^tools\/git-hooks\//,
   /^scripts\/git\//,
@@ -203,7 +205,7 @@ export function classifyFrontendImpact(files) {
       if (app.roots.some(root => file.startsWith(root)) || app.dependsOn.includes(file)) groups.add(name);
     }
     if (file === "services/chau7-remote/docs/fixtures/pending_state.json") groups.add("relay");
-    if (/^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(file)) groups.add("tooling");
+    if (/^(mise\.toml|\.npmrc|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(file)) groups.add("tooling");
     if (/(^|\/)(tsconfig|eslint\.config|prettier|vitest|playwright)\b/.test(file)) {
       groups.add("global-frontend-config");
     }
@@ -365,8 +367,7 @@ export function readTextIfExists(file) {
 export function toolVersion(command, args = ["--version"], cwd = repoRoot()) {
   try {
     return execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
-      .trim()
-      .split(/\r?\n/)[0];
+      .trim() || "missing";
   } catch {
     return "missing";
   }
