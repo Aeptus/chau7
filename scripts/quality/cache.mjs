@@ -96,30 +96,27 @@ function walkFiles(dir) {
   return output;
 }
 
-export function buildCacheKey(gate, context) {
-  const root = context.root;
-  const changedInputFiles = context.changedFiles ?? [];
-  const scopedFiles = gate.scope === "staged" || gate.scope === "changed" ? changedInputFiles : [];
-  const declaredInputs = [
-    ...RUNNER_INPUTS,
-    ...LOCKFILE_INPUTS,
-    ...(gate.inputs ?? []),
-    ...scopedFiles,
-  ];
+function gateTools(gate, root) {
+  const cwd = path.join(root, gate.toolRoot ?? ".");
+  return (gate.cacheTools ?? []).map(([command, ...args]) => toolVersion(command, args, cwd));
+}
 
-  const payload = {
+export function buildCacheKey(gate, context, tools = gateTools(gate, context.root)) {
+  const root = context.root;
+  const inputs = new Set([...RUNNER_INPUTS, ...gate.inputs]);
+  // Only gates operating on a subset (e.g. gofmt) depend on which files changed.
+  const targets = gate.cacheTargets ? context.changedFiles.filter(gate.cacheTargets).sort() : [];
+  return sha256(stableJson({
     schema: CACHE_SCHEMA_VERSION,
     gate: gate.id,
     mode: context.mode,
     full: context.full,
-    node: process.version,
-    pnpm: toolVersion("pnpm", ["--version"], root),
-    python: toolVersion("python3", ["--version"], root),
+    host: [process.platform, process.arch, process.version],
+    tools,
+    targets,
     env: Object.fromEntries((gate.cacheEnv ?? []).map((key) => [key, process.env[key] ?? ""])),
-    files: [...new Set(declaredInputs)].sort().map((input) => fileFingerprint(root, input)),
-  };
-
-  return sha256(stableJson(payload));
+    files: [...inputs].sort().map((input) => fileFingerprint(root, input)),
+  }));
 }
 
 // Both writers use ISO timestamps. Missing, malformed and future records
@@ -136,7 +133,9 @@ export function readCacheEntry(gate, context) {
   if (!gate.cacheable || cacheDisabled()) {
     return { hit: false, disabled: cacheDisabled() };
   }
-  const key = buildCacheKey(gate, context);
+  const tools = gateTools(gate, context.root);
+  if (tools.includes("missing")) return { hit: false, disabled: true };
+  const key = buildCacheKey(gate, context, tools);
   const file = cacheResultPath(key, context.root);
   if (!fs.existsSync(file)) {
     return { hit: false, key };
