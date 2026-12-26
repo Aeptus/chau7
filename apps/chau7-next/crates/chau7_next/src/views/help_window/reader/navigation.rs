@@ -6,21 +6,22 @@ impl HelpView {
         action: &'static str,
         cx: &mut Context<Self>,
     ) {
-        let text = self.search.read(cx).value().trim().to_owned();
+        let text = if action == "search" {
+            self.search.read(cx).value().trim().to_owned()
+        } else {
+            String::new()
+        };
         let Some(room) = self.room.as_mut() else {
             return;
         };
         let query = match action {
             "clear-history" => {
-                room.history.clear();
-                room.forward.clear();
-                persistence::save(&room.state_path, &room.bookmarks, &room.history);
+                room.clear_history();
                 cx.notify();
                 return;
             }
             "clear-saved" => {
-                room.bookmarks.clear();
-                persistence::save(&room.state_path, &room.bookmarks, &room.history);
+                room.clear_bookmarks();
                 cx.notify();
                 return;
             }
@@ -110,6 +111,9 @@ impl HelpView {
         let Some(room) = &self.room else {
             return bar;
         };
+        if let Some(message) = room.storage_warning {
+            bar = bar.child(message);
+        }
         for (command, label, enabled) in [
             ("search", "Library", true),
             (

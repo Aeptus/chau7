@@ -47,8 +47,18 @@ for path in [
                 "library readers must use the read-only Aethyme service",
             )
         )
+# Never discard errors when publishing bookmarks or clearing search history.
+reader = app / "views/help_window/reader"
+for path in [reader.with_suffix(".rs"), reader / "navigation.rs", reader / "persistence.rs"]:
+    rules.append(
+        (
+            path,
+            r"\blet\s+_\s*=\s*(?:chau7_next_core::atomic_file::write|persistence::save)\s*\(",
+            "report reading-room storage failures before changing saved state",
+        )
+    )
 # A review draft must use guarded, single-recipient input without submitting.
-for path in sorted((app / "views/help_window/reader").rglob("*.rs")):
+for path in sorted(reader.rglob("*.rs")):
     rules.append(
         (
             path,
