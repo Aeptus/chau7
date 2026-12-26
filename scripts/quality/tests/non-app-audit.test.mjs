@@ -168,3 +168,9 @@ test("Worker dependency budget covers peers and optional packages", () => {
   }
   assert.match(audit({ "services/chau7-relay/src/nested/component.ts": "import('lodash')" }).join(), /unexpected worker import/);
 });
+
+test("service clients report status without raw provider bodies", () => {
+  const file = "services/chau7-proxy/aethyme.go";
+  assert.match(audit({ [file]: "body, _ := io.ReadAll(resp.Body)" }).join(), /provider bodies/);
+  assert.deepEqual(audit({ [file]: "json.NewDecoder(resp.Body).Decode(&pack)" }), []);
+});
