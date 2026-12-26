@@ -158,7 +158,7 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if isStreaming {
 		streamingMetadata = &streamingMetadataObserver{provider: provider}
 		capture = streamingMetadata
-		if headers.TabID != "" && headers.TabID != "default" && p.ipc != nil {
+		if headers.TabID != "" && headers.TabID != "default" && p.ipc != nil && p.ipc.socketPath != "" {
 			streamingMetadata.rate = &streamingRateObserver{provider: provider, tabID: headers.TabID, model: model, notifier: p.ipc}
 		}
 	}

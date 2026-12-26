@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 )
@@ -362,6 +363,23 @@ func ParseStreamingChunks(provider Provider, chunks []byte) ResponseMetadata {
 	return observer.finish()
 }
 
+// Anthropic accounting fields start with M (model or message) or U (usage).
+// Treat escaped initials and either case as candidates, then let encoding/json
+// decide. False positives only cost a decode, including keys nested in text.
+func mayHaveAnthropicUsage(data []byte) bool {
+	for {
+		quote := bytes.IndexByte(data, '"')
+		if quote < 0 || quote+1 == len(data) {
+			return false
+		}
+		data = data[quote+1:]
+		switch data[0] {
+		case 'm', 'M', 'u', 'U', '\\':
+			return true
+		}
+	}
+}
+
 // Each complete SSE data line updates the same cumulative accounting projection.
 func mergeStreamingData(provider Provider, data []byte, result *ResponseMetadata) {
 	switch provider {
@@ -370,6 +388,9 @@ func mergeStreamingData(provider Provider, data []byte, result *ResponseMetadata
 		//   message_start → { message: { model, usage: { input_tokens, cache_* } } }
 		//   content_block_delta → { delta: { text } }  (no usage)
 		//   message_delta → { usage: { output_tokens } }
+		if !mayHaveAnthropicUsage(data) {
+			return
+		}
 		var envelope struct {
 			Type    string `json:"type"`
 			Model   string `json:"model"`
@@ -391,30 +412,21 @@ func mergeStreamingData(provider Provider, data []byte, result *ResponseMetadata
 		// Usage fields are cumulative in Anthropic events. Accept them
 		// wherever present so SSE-compatible gateways that omit or rewrite
 		// the event type cannot erase otherwise authoritative accounting.
-		if envelope.Message.Usage.InputTokens > 0 {
-			result.InputTokens = envelope.Message.Usage.InputTokens
-		}
-		if envelope.Message.Usage.CacheCreationInputTokens != nil {
-			result.CacheCreationReported = true
-			result.CacheCreationInputTokens = counterValue(envelope.Message.Usage.CacheCreationInputTokens)
-		}
-		if envelope.Message.Usage.CacheReadInputTokens != nil {
-			result.CacheReadReported = true
-			result.CacheReadInputTokens = counterValue(envelope.Message.Usage.CacheReadInputTokens)
-		}
-		if envelope.Usage.InputTokens > 0 {
-			result.InputTokens = envelope.Usage.InputTokens
+		for _, usage := range []anthropicUsage{envelope.Message.Usage, envelope.Usage} {
+			if usage.InputTokens > 0 {
+				result.InputTokens = usage.InputTokens
+			}
+			if usage.CacheCreationInputTokens != nil {
+				result.CacheCreationReported = true
+				result.CacheCreationInputTokens = *usage.CacheCreationInputTokens
+			}
+			if usage.CacheReadInputTokens != nil {
+				result.CacheReadReported = true
+				result.CacheReadInputTokens = *usage.CacheReadInputTokens
+			}
 		}
 		if envelope.Usage.OutputTokens > 0 {
 			result.OutputTokens = envelope.Usage.OutputTokens
-		}
-		if envelope.Usage.CacheCreationInputTokens != nil {
-			result.CacheCreationReported = true
-			result.CacheCreationInputTokens = counterValue(envelope.Usage.CacheCreationInputTokens)
-		}
-		if envelope.Usage.CacheReadInputTokens != nil {
-			result.CacheReadReported = true
-			result.CacheReadInputTokens = counterValue(envelope.Usage.CacheReadInputTokens)
 		}
 
 	case ProviderOpenAI:
