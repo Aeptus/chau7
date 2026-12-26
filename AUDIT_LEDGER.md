@@ -5,8 +5,8 @@ Aeptus/chau7 · main · f067eb1d72741d75f2a4ede94d974ea25a3e4ef5
 Check an audit only after discovery, a demonstrated fast gate, remediation in 3–5 file batches, verification and contract review. Work in order. Keep routes, payloads, database names, package exports and native ABI stable.
 
 ## Wave 1 · Subtract first
-- [ ] #4 Dead code, zombie exports and orphan artifacts (Green) — Phase A
-- [ ] #13 Bundle, dependency and supply-chain bloat (Green)
+- [x] #4 Dead code, zombie exports and orphan artifacts (Green) — native verification limits below
+- [x] #13 Bundle, dependency and supply-chain bloat (Green)
 
 ## Wave 2 · Trust and architectural boundaries
 - [ ] #11 Configuration hygiene and secret isolation (Green)
@@ -104,3 +104,13 @@ Go gate rejected all four unused declarations in 97 ms and passed in 96 ms after
 Desktop gate caught the three helpers in 424 ms, passed after cleanup in 372 ms and rejected a synthetic helper in 45 ms. Retained actual trace level selection, platform child PID enumeration, debug lookups, logging controls and restore behavior. The new method check covers three modules, with homonyms a possible false negative.
 
 Export gate detected all 25 in 58 ms and passed in 64 ms after removal. Both relay unused compiler switches enabled. Formatting, typecheck, Worker unit tests and 48 integration tests passed. Quality and Worker Node suites reported 271 passes and one missing Swift toolchain failure. Reviewed all removals for callers, wire fields, error propagation and ordering. The runner imports the same synchronous prepush classifier directly. No asynchronous mutations changed.
+
+Swift 6.1.2 subsequently passed the manifest tests. Full Apple simulator and macOS verification requires native CI.
+
+## #13 · Dependencies and bundles
+
+A · Worker manifests at services/chau7-{relay,issues}/package.json have only development dependencies. Existing scripts/audit-non-app.mjs rejects runtime packages and bare imports. No heavy JS SDK or SPA route chunks found. SwiftPM has no external package, native asset budgets already exist and Cargo target-specific SDK and binary dependencies are retained. The Go proxy UUID dependency is indirect. No confirmed trivial direct dependency to remove.
+
+At services/chau7-relay/package.json:12 and services/chau7-issues/package.json:11, Wrangler dry runs lack size enforcement. Medium risk of silent growth. Measured 78,139 and 27,716 bytes respectively. Set raw budgets of 88 and 32 KiB including extra chunks, allowing modest compiler variation. Exclude source maps and Wrangler README.
+
+B–D · Synthetic split chunk failed at 32 KiB + 1 in a 157 ms test run. Both dry runs passed with unchanged sizes. 273 Node tests, 48 integration tests and typecheck passed. Review confirmed dry-run-only commands and isolated temporary output, cleaned even on build failure.

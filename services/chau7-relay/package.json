@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "format:check": "prettier --check 'src/**/*.{ts,js,json}' 'test/**/*.{ts,js,json}' vitest.config.ts",
     "format:write": "prettier --write 'src/**/*.{ts,js,json}' 'test/**/*.{ts,js,json}' vitest.config.ts",
-    "build": "WRANGLER_SEND_METRICS=false wrangler deploy --dry-run",
+    "build": "node ../../scripts/quality/worker-build.mjs",
     "deploy": "wrangler deploy",
     "test:unit": "node --test test/*.test.js",
     "test:integration": "vitest run"
