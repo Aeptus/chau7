@@ -482,3 +482,16 @@ func TestBatchCallReassignment(t *testing.T) {
 		t.Fatal("unrelated call was changed")
 	}
 }
+
+func TestPageBoundsBeforeQuery(t *testing.T) {
+	db := testDB(t)
+	for _, limit := range []int{-1, 0, 1, 200, 201} {
+		invalid := limit < 0 || limit > 200
+		if _, _, err := db.GetEvents(limit, 0); (err != nil) != invalid {
+			t.Fatalf("events %d: %v", limit, err)
+		}
+		if _, err := db.GetRecentCalls(limit); (err != nil) != invalid {
+			t.Fatalf("calls %d: %v", limit, err)
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"log"
 	"strings"
 	"time"
@@ -198,8 +199,20 @@ func (d *Database) GetDailyStats() (*DailyStats, error) {
 	return &stats, nil
 }
 
+const maxPageLimit = 200
+
+func validatePageLimit(limit int) error {
+	if limit < 0 || limit > maxPageLimit {
+		return errors.New("page limit outside supported range")
+	}
+	return nil
+}
+
 // GetRecentCalls returns the most recent API calls
 func (d *Database) GetRecentCalls(limit int) ([]APICallRecord, error) {
+	if err := validatePageLimit(limit); err != nil {
+		return nil, err
+	}
 	rows, err := d.db.Query(`
 		SELECT
 			session_id, provider, model, endpoint,
@@ -731,6 +744,9 @@ func (d *Database) InsertEvent(eventType string, data []byte) error {
 
 // GetEvents retrieves recent events with pagination
 func (d *Database) GetEvents(limit, offset int) ([]Event, int, error) {
+	if err := validatePageLimit(limit); err != nil {
+		return nil, 0, err
+	}
 	// Get total count
 	var total int
 	err := d.db.QueryRow(`SELECT COUNT(*) FROM events`).Scan(&total)
