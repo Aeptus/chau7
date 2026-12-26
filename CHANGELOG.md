@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Desktop delivery tests now keep their fake CLI immutable and isolate reply settings per test directory.
+
 - Reduced Rust development and test compilation time by restoring Cargo’s default development optimization level. Debug builds may run slower. Release settings are unchanged.
 
 - Proxy routing avoids redundant header reads. HTTP and WebSocket forwarding now filter mixed-case correlation headers consistently.

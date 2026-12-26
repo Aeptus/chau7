@@ -60,6 +60,16 @@ def check_controls(root):
             sys.exit(f"{path}: reuse the shared switch track")
 
 
+def check_delivery_fixture(root):
+    app = root / "crates/chau7_next"
+    runner = app / "src/monitoring/aethyme_delivery.rs"
+    if re.search(r"\bwrite\s*\(\s*&?(?:\w+\.)*runner\.executable\b", runner.read_text()):
+        sys.exit(f"{runner}: do not rewrite a delivery test executable")
+    fixture = app / "tests/fixtures/fake-aethyme.sh"
+    if not fixture.is_file() or not (fixture.stat().st_mode & 0o111):
+        sys.exit(f"{fixture}: missing executable delivery fixture")
+
+
 def check_bundle_tools(root):
     release = root.parents[1] / "scripts/release"
     for path in (
@@ -111,6 +121,7 @@ def check_retired_optimizer(root):
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
     check_layers(root)
+    check_delivery_fixture(root)
     check_controls(root)
     check_retired_optimizer(root)
     check_bundle_tools(root)
