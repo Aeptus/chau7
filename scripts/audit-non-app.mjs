@@ -160,6 +160,8 @@ export function audit(sources) {
     if (file.endsWith("relay/src/session.ts")) {
       if (/^\s*await (?:stub|this\.env\.APNS_TOKEN_BROKER[^;]*)\.fetch\(/m.test(text))
         fail(file, "release unused subrequest responses");
+      const send = text.slice(text.indexOf("private async sendAPNSNotification"), text.indexOf("private async getAPNSToken"));
+      if (/this\.getAPNSToken\(/.test(send)) fail(file, "request one provider token per notification");
       const share = text.slice(text.indexOf("private async handleShareRegistry"), text.indexOf("// --- Replay defense"));
       if (/this\.state\.storage\.(put|delete)\(SHARE_DEVICE_KEY/.test(share)) fail(file, "transact share ownership changes");
       const registration = text.slice(text.indexOf("private async handlePushRegister"), text.indexOf("private async handlePushNotify"));

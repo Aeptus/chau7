@@ -694,12 +694,36 @@ export class SessionDO {
       return new Response(null, { status: 204 });
     }
 
+    const { APNS_TEAM_ID, APNS_KEY_ID, APNS_PRIVATE_KEY } = this.env;
+    if (!APNS_TEAM_ID || !APNS_KEY_ID || !APNS_PRIVATE_KEY) {
+      // Fail LOUD: this used to fake a 204 success, which silently dropped
+      // every push on deployments missing the secrets and let the agent
+      // mark the notification as delivered forever.
+      console.error(
+        'APNs push dropped: APNS_TEAM_ID / APNS_KEY_ID / APNS_PRIVATE_KEY worker secrets are not configured'
+      );
+      return new Response('push delivery failed: apns_not_configured', { status: 502 });
+    }
+
+    let authToken: string;
+    try {
+      authToken = await this.getAPNSToken(APNS_TEAM_ID, APNS_KEY_ID);
+    } catch {
+      console.warn('APNs push deferred: provider token unavailable');
+      return new Response('push delivery failed: apns_provider_token_unavailable', { status: 502 });
+    }
+    const provider = { authToken, teamID: APNS_TEAM_ID, keyID: APNS_KEY_ID };
+
     // Send concurrently, but collect dead registrations and remove them in a
     // single read-modify-write afterwards to avoid lost-update races.
     const outcomes = await Promise.all(
       registrations.map(async (registration) => {
         try {
-          const { status, reason } = await this.sendAPNSNotification(registration, payload);
+          const { status, reason } = await this.sendAPNSNotification(
+            registration,
+            payload,
+            provider
+          );
           return { registration, status, reason };
         } catch {
           // A transport failure for one recipient must not discard successful
@@ -901,34 +925,17 @@ export class SessionDO {
 
   private async sendAPNSNotification(
     registration: PushRegistration,
-    payload: PushNotifyPayload
+    payload: PushNotifyPayload,
+    provider: { authToken: string; teamID: string; keyID: string }
   ): Promise<{ status: number; reason?: string }> {
-    const { APNS_TEAM_ID, APNS_KEY_ID, APNS_PRIVATE_KEY } = this.env;
-    if (!APNS_TEAM_ID || !APNS_KEY_ID || !APNS_PRIVATE_KEY) {
-      // Fail LOUD: this used to fake a 204 success, which silently dropped
-      // every push on deployments missing the secrets and let the agent
-      // mark the notification as delivered forever.
-      console.error(
-        'APNs push dropped: APNS_TEAM_ID / APNS_KEY_ID / APNS_PRIVATE_KEY worker secrets are not configured'
-      );
-      return { status: 503, reason: 'apns_not_configured' };
-    }
-
     const host =
       registration.pushEnvironment === 'production'
         ? 'https://api.push.apple.com'
         : 'https://api.sandbox.push.apple.com';
-    let authToken: string;
-    try {
-      authToken = await this.getAPNSToken(APNS_TEAM_ID, APNS_KEY_ID);
-    } catch {
-      console.warn('APNs push deferred: provider token unavailable');
-      return { status: 503, reason: 'apns_provider_token_unavailable' };
-    }
     const body = buildApnsPayload(payload);
 
     const headers: Record<string, string> = {
-      authorization: `bearer ${authToken}`,
+      authorization: `bearer ${provider.authToken}`,
       'apns-push-type': 'alert',
       'apns-priority': '10',
       'apns-topic': registration.pushTopic,
@@ -959,7 +966,7 @@ export class SessionDO {
       }
       reason = parseApnsReason(text);
       if (reason === 'TooManyProviderTokenUpdates') {
-        await this.reportProviderTokenRateLimit(APNS_TEAM_ID, APNS_KEY_ID);
+        await this.reportProviderTokenRateLimit(provider.teamID, provider.keyID);
       }
       console.warn(
         `APNs push failed: status=${response.status} permanent=${shouldRemoveRegistration(response.status, reason)}`

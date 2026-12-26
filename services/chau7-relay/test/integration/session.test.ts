@@ -194,6 +194,14 @@ it.each([204, 503])(
         first: recipient('first'),
         other: recipient('other')
       });
+      let tokenReads = 0;
+      Object.defineProperty(instance, 'getAPNSToken', {
+        configurable: true,
+        value: async () => {
+          tokenReads++;
+          return 'fixture';
+        }
+      });
       const restore = Object.getOwnPropertyDescriptor(instance, 'sendAPNSNotification');
       Object.defineProperty(instance, 'sendAPNSNotification', {
         configurable: true,
@@ -211,7 +219,9 @@ it.each([204, 503])(
           })
         );
         expect(result.status).toBe(status === 204 ? 204 : 502);
+        expect(tokenReads).toBe(1);
       } finally {
+        Reflect.deleteProperty(instance, 'getAPNSToken');
         if (restore) Object.defineProperty(instance, 'sendAPNSNotification', restore);
         else Reflect.deleteProperty(instance, 'sendAPNSNotification');
       }
