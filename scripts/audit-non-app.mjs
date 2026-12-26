@@ -155,6 +155,8 @@ export function audit(sources) {
       const flags = JSON.parse(text).compilerOptions;
       if (!flags.strict || !flags.noUncheckedIndexedAccess) fail(file, "require checked indexing");
     }
+    if (/relay\/src\/(?:worker|session)\.ts$/.test(file) && /headers\.get\(['"]Authorization['"]\)/i.test(text))
+      fail(file, "share relay bearer extraction");
     if (file.endsWith("relay/src/session.ts")) {
       const share = text.slice(text.indexOf("private async handleShareRegistry"), text.indexOf("// --- Replay defense"));
       if (/this\.state\.storage\.(put|delete)\(SHARE_DEVICE_KEY/.test(share)) fail(file, "transact share ownership changes");
