@@ -14,8 +14,6 @@ import (
 type TaskState string
 
 const (
-	TaskStateNone      TaskState = "none"
-	TaskStateCandidate TaskState = "candidate"
 	TaskStateActive    TaskState = "active"
 	TaskStateCompleted TaskState = "completed"
 	TaskStateAbandoned TaskState = "abandoned"

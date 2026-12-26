@@ -227,31 +227,6 @@ func (c *AethymeClient) GetRepoScorecard(repoID string) (*RepoScorecard, error) 
 	return &scorecard, nil
 }
 
-// ListContextPacks lists context packs for a repository
-func (c *AethymeClient) ListContextPacks(repoID string) ([]*ContextPack, error) {
-	if c == nil || repoID == "" {
-		return nil, nil
-	}
-
-	url := buildServiceURL(c.baseURL, fmt.Sprintf("/api/v1/repos/%s/context-packs", repoID))
-	resp, err := c.doRequest("GET", url)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("aethyme: unexpected status %d", resp.StatusCode)
-	}
-
-	var packs []*ContextPack
-	if err := json.NewDecoder(resp.Body).Decode(&packs); err != nil {
-		return nil, fmt.Errorf("aethyme: failed to decode response: %w", err)
-	}
-
-	return packs, nil
-}
-
 // doRequest performs an HTTP request with authentication
 func (c *AethymeClient) doRequest(method, url string) (*http.Response, error) {
 	req, err := http.NewRequest(method, url, nil) // #nosec G704 -- URL is built from the normalized configured service base; newRestrictedHTTPClient checks DNS, dial addresses and redirects

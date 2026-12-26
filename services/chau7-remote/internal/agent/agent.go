@@ -248,13 +248,6 @@ type ApprovalResponsePayload struct {
 	ExpectsResult bool   `json:"expects_result,omitempty"`
 }
 
-type InteractivePromptNotification struct {
-	ID       string `json:"id"`
-	Prompt   string `json:"prompt"`
-	TabTitle string `json:"tab_title,omitempty"`
-	ToolName string `json:"tool_name,omitempty"`
-}
-
 type RemoteInteractivePromptOption struct {
 	ID            string `json:"id"`
 	Label         string `json:"label"`
