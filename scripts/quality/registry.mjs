@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   ISSUE_SHARED_INPUTS,
+  WORKER_BUILD_POLICY,
   classifyBackendImpact,
   classifyFrontendImpact,
   directTargetsForFiles,
@@ -855,7 +856,7 @@ export const gates = [
     wave: "tests",
     tags: ["frontend", "relay"],
     cacheable: true,
-    inputs: ["services/chau7-relay/src", "services/chau7-relay/test", "services/chau7-relay/package.json", "services/chau7-relay/package-lock.json", "services/chau7-relay/tsconfig.json", "services/chau7-relay/wrangler.toml", "services/chau7-relay/vitest.config.ts", "services/chau7-remote/docs/fixtures/pending_state.json"],
+    inputs: [WORKER_BUILD_POLICY, "services/chau7-relay/src", "services/chau7-relay/test", "services/chau7-relay/package.json", "services/chau7-relay/package-lock.json", "services/chau7-relay/tsconfig.json", "services/chau7-relay/wrangler.toml", "services/chau7-relay/vitest.config.ts", "services/chau7-remote/docs/fixtures/pending_state.json"],
     applies: (context) => classifyFrontendImpact(context.changedFiles).apps.includes("relay"),
     rerun: "pnpm quality:prepush --include=relay-typecheck-test-build",
     run: async (context) => runLockedNpmChecks(context, "services/chau7-relay", [
@@ -869,7 +870,7 @@ export const gates = [
     wave: "build",
     tags: ["frontend", "issues"],
     cacheable: true,
-    inputs: [...ISSUE_SHARED_INPUTS, "services/chau7-issues/src", "services/chau7-issues/test", "services/chau7-issues/package.json", "services/chau7-issues/package-lock.json", "services/chau7-issues/wrangler.toml"],
+    inputs: [WORKER_BUILD_POLICY, ...ISSUE_SHARED_INPUTS, "services/chau7-issues/src", "services/chau7-issues/test", "services/chau7-issues/package.json", "services/chau7-issues/package-lock.json", "services/chau7-issues/wrangler.toml"],
     applies: (context) => classifyFrontendImpact(context.changedFiles).apps.includes("issues"),
     rerun: "pnpm quality:prepush --include=issues-worker-build",
     run: async (context) => runLockedNpmChecks(context, "services/chau7-issues", [["test"], ["run", "build"]]),
