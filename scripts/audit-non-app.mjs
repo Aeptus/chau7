@@ -157,6 +157,8 @@ export function audit(sources) {
     }
     if (/relay\/src\/(?:worker|session)\.ts$/.test(file) && /headers\.get\(['"]Authorization['"]\)/i.test(text))
       fail(file, "share relay bearer extraction");
+    if (/relay\/src\/(?:worker|session)\.ts$/.test(file) && /await (?:request|response|lookup)\.(?:json|text)\(\)/.test(text))
+      fail(file, "bound relay payload reads");
     if (file.endsWith("relay/src/session.ts")) {
       if (/^\s*await (?:stub|this\.env\.APNS_TOKEN_BROKER[^;]*)\.fetch\(/m.test(text))
         fail(file, "release unused subrequest responses");
