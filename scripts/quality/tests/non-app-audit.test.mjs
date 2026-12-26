@@ -148,3 +148,9 @@ test("pending calls must be reassigned in a batch", () => {
   assert.equal(batch.match(/\.Exec\(/g)?.length, 1);
   assert.doesNotMatch(batch, /\bfor\b/);
 });
+
+test("query projection gate distinguishes aggregates from wildcard rows", () => {
+  const review = text => audit({ "services/chau7-proxy/db.go": text });
+  assert.match(review("select e.* from events e").join(), /project/);
+  assert.deepEqual(review("SELECT COUNT(*) FROM events"), []);
+});

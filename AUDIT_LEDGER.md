@@ -23,7 +23,7 @@ Check an audit only after discovery, a demonstrated fast gate, remediation in 3�
 ## Wave 4 · Latency, CPU and memory
 - [x] #2 Memory leaks and resource cleanup (Yellow)
 - [x] #3 Data fetching and sequential I/O (Yellow)
-- [ ] #6 Over-fetching and payload bloat (Green)
+- [x] #6 Over-fetching and payload bloat (Green)
 - [ ] #10 CPU hotspots and render thrashing (Yellow)
 - [ ] #15 Cache invalidation, stampedes and bounds (Yellow)
 
@@ -183,3 +183,9 @@ B–D · Gate rejected both sites in 105 ms. Proxy and fixture tests passed incl
 A · task.go:310–312,339–341 runs one update per pending call inside the manager lock. db.go:665 binds a single ID. High latency risk for large candidate batches. Use one parameterized SQLite update over json_each with the same decimal row identifiers. Preserve serial ordering of manager writes and network handshake dependencies. Do not parallelize transactions.
 
 B–D · Gate flagged pending writes in 77 ms. Full proxy tests and static single-Exec assertion passed. More than 1,000 bound values including duplicate and malformed IDs preserved unrelated rows. Review confirmed both callers use the same assignment and no change in lock order.
+
+## #6 · Projections and payloads
+
+A · services/chau7-proxy/db.go:202,733 binds arbitrary LIMIT values. A negative SQLite limit removes the bound. Current HTTP handler at task_endpoints.go:323 already caps at 200 and defaults to 50. Low current risk, high future amplification. Enforce the same maximum for direct calls and preserve zero as empty page. Keep existing projected event data and offset contract. GetRecentCalls is test-only. No SELECT star, GraphQL schema, SSR data or hydration payload found. Retain Worker bundle and iOS asset budgets.
+
+B–D · Gate rejected both methods in 100 ms. Proxy suite, static fixtures and direct limits -1, 0, 1, 200, 201 passed. Existing event response and fallback pagination unchanged.
