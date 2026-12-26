@@ -23,6 +23,9 @@ export default defineConfig({
   ],
   test: {
     include: ['test/integration/**/*.test.ts'],
+    // Share one local Workers runtime. The setup hook resets state between serial cases.
+    isolate: false,
+    setupFiles: ['./test/integration/setup.ts'],
     fileParallelism: false,
     testTimeout: 15000,
     // The Workers module loader treats percent-encoded cache URLs as literal paths.
