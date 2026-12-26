@@ -80,6 +80,11 @@ export function audit(sources) {
       fail(file, "handle rejected operations");
     if (/\/(?:mockup|aethyme)\.go$/.test(file) && /io\.ReadAll\(\w+\.Body\)/.test(text))
       fail(file, "keep provider bodies out of errors");
+    if (file.endsWith("/aethyme.go") && /map\[string\]\*cachedItem|\.cache\.mu\./.test(text))
+      fail(file, "bound provider metadata and coalesce concurrent reads");
+    if (file.endsWith("/mockup.go") && /c\.batch = append\(c\.batch, event\)/.test(text) &&
+        !/if len\(c\.batch\) >= [^\n]+\{[^}]*return [^}]*\}\s*c\.batch = append\(c\.batch, event\)/.test(text))
+      fail(file, "limit queue admission before appending");
     if (file.endsWith("/mockup.go") &&
         (!text.includes("defer ticker.Stop()") || !text.includes("CloseIdleConnections()") ||
          !text.includes("c.ctx.Err()"))) fail(file, "stop admission and release flusher resources");

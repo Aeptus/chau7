@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -403,5 +404,64 @@ func TestProviderErrorsOnlyReportStatus(t *testing.T) {
 		if err == nil || err.Error() != want {
 			t.Errorf("want %q, got %v", want, err)
 		}
+	}
+}
+
+func TestMockupAdmissionReservesBlockedFlushForRetry(t *testing.T) {
+	// Drive Flush explicitly so no background consumer can drain the retry queue.
+	started := make(chan struct{})
+	release := make(chan struct{})
+	client := &MockupClient{
+		baseURL:   "https://example.com",
+		ctx:       t.Context(),
+		batchSize: 2,
+		httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			defer func() { _ = r.Body.Close() }()
+			close(started)
+			<-release
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
+		})},
+	}
+	want := make([]*MockupEvent, 10*client.batchSize)
+	for i := range want {
+		want[i] = &MockupEvent{Data: i}
+	}
+	for _, event := range want[:client.batchSize] {
+		if err := client.SendEvent(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	go func() { done <- client.Flush() }()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("flush ended before sending: %v", err)
+	}
+	for _, event := range want[client.batchSize:] {
+		if err := client.SendEvent(event); err != nil {
+			t.Errorf("rejected within capacity: %v", err)
+		}
+	}
+	if err := client.SendEvent(&MockupEvent{}); err == nil {
+		t.Error("queue admitted an event over the retry limit")
+	}
+	close(release)
+	if err := <-done; err == nil {
+		t.Fatal("expected a failed flush")
+	}
+	if !slices.Equal(client.batch, want) {
+		t.Fatal("failed flush dropped or reordered admitted events")
+	}
+
+	client.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		defer func() { _ = r.Body.Close() }()
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	if err := client.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendEvent(&MockupEvent{}); err != nil {
+		t.Fatalf("successful retry did not release capacity: %v", err)
 	}
 }
