@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Updated the desktop process monitoring inventory to match the active close warning.
+
 - Removed unused desktop process-count, debug-session and trace helpers. The close warning still uses the observed process tree.
 
 - Removed unused proxy declarations and an unused remote notification type. Existing message formats are unchanged.
