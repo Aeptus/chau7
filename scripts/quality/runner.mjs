@@ -398,6 +398,8 @@ export async function runQuality(argv = process.argv.slice(2), stdin = readStdin
     fs.appendFileSync(process.env.GITHUB_OUTPUT, [
       `simulator=${ids.includes("ios-app-tests")}`,
       `native=${ids.some((id) => id.startsWith("rust-terminal-") || id.startsWith("ios-app-") || id === "full-local-ci")}`,
+      `proxy=${context.changedFiles.some(file => file.startsWith("services/chau7-proxy/") ||
+        [".github/workflows/ci.yml", "mise.toml", "services/chau7-remote/go.mod"].includes(file))}`,
       `full=${context.full}`,
       `gates=${ids.join(",")}`,
       "",

@@ -28,9 +28,12 @@ ci_run_in "Swift lint (Chau7Core)" "apps/chau7-ios/Chau7Core" swiftlint lint --s
 # the running Chau7 app and jetsam then SIGKILLs it (JetsamEvent 2026-07-03).
 ci_run_in "Swift test (Chau7Core)" "apps/chau7-ios/Chau7Core" "$SWIFT_BIN" test --jobs "${CHAU7_SWIFT_JOBS:-3}"
 
+if [[ "${CHAU7_CARGO_FETCHED:-}" != true ]]; then
+  ci_run_in "Rust dependencies" "crates" cargo fetch --locked
+fi
 ci_run_in "Rust format check" "crates" cargo fmt --all --check
-ci_run_in "Rust clippy" "crates" cargo clippy --workspace --all-targets --all-features -- -D warnings
-ci_run_in "Rust test" "crates" cargo test --workspace --all-features
+ci_run_in "Rust clippy" "crates" env CARGO_NET_OFFLINE=true cargo clippy --frozen --workspace --all-targets --all-features -- -D warnings
+ci_run_in "Rust test" "crates" env CARGO_NET_OFFLINE=true cargo test --frozen --workspace --all-features
 ci_run_in "Rust dependency audit (cargo deny)" "crates" cargo deny --all-features check
 
 ci_gofmt_check_dir "services/chau7-proxy" "Go format check (chau7-proxy)"

@@ -35,3 +35,25 @@ test("the larger relay budget cannot be applied to an unknown target", t => {
   assert.throws(() => checkBundle(dir, "chau7-issues"), /exceeds/);
   assert.throws(() => checkBundle(dir, "unknown"), /Missing bundle budget/);
 });
+
+test("the bundle CLI uses the package's Wrangler and propagates failure", async t => {
+  const { spawnSync } = await import("node:child_process");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "worker-cli-"));
+  t.after(() => fs.rmSync(root, {recursive: true, force: true}));
+  const cwd = path.join(root, "chau7-relay");
+  const dir = path.join(cwd, "node_modules/wrangler/bin");
+  fs.mkdirSync(dir, {recursive: true});
+  const local = path.join(dir, "wrangler.js");
+  fs.writeFileSync(path.join(root, "wrangler"), "#!/bin/sh\nexit 0\n", {mode:0o755});
+  const run = () => spawnSync(process.execPath, [path.resolve("scripts/quality/worker-build.mjs")], {
+    cwd, encoding:"utf8", env:{...process.env, PATH:root + path.delimiter + process.env.PATH},
+  });
+  fs.writeFileSync(local, `require("node:fs").writeFileSync(process.argv.at(-1) + "/worker.js", "123")`);
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /chau7-relay bundle uses 3 of/);
+  fs.writeFileSync(local, "process.exit(17)");
+  assert.notEqual(run().status, 0);
+  fs.unlinkSync(local);
+  assert.notEqual(run().status, 0);
+});

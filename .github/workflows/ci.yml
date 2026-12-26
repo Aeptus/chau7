@@ -1,6 +1,13 @@
 name: CI
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - "mise.toml"
+      - "scripts/quality/install-tools.mjs"
+      - "scripts/quality/audit-tools.lock"
+      - ".github/workflows/ci.yml"
   pull_request:
     branches: [main]
 
@@ -13,11 +20,12 @@ permissions:
 
 jobs:
   quality:
+    if: github.event_name == 'pull_request'
     name: Quality gates
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -26,7 +34,7 @@ jobs:
         run: sudo xcode-select --switch /Applications/Xcode_26.6.app/Contents/Developer
 
       - name: Set up Node.js
-        uses: actions/setup-node@v7.1.0
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26.11.1
 
@@ -46,57 +54,63 @@ jobs:
         run: node scripts/quality/ios-simulator.mjs
 
       - name: Enable pnpm
-        run: npm install --global --allow-scripts=pnpm pnpm@12.11.2
+        run: |
+          version="$(node scripts/quality/install-tools.mjs --version npm:pnpm)"
+          npm install --global --allow-scripts=pnpm "pnpm@$version"
 
       - name: Check workflow policy
         run: pnpm quality:cloud-parity --include=quality-cloud-parity-required-workflows
 
       - name: Set up Go
-        uses: actions/setup-go@v7.1.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: services/chau7-remote/go.mod
           cache-dependency-path: |
             services/chau7-remote/go.sum
             services/chau7-proxy/go.sum
 
-      - name: Install golangci-lint with the selected Go toolchain
-        run: |
-          mkdir -p "$RUNNER_TEMP/chau7-bin"
-          GOBIN="$RUNNER_TEMP/chau7-bin" go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
-          echo "$RUNNER_TEMP/chau7-bin" >> "$GITHUB_PATH"
+      - name: Verify the unsigned proxy in two clean checkouts
+        if: steps.plan.outputs.proxy == 'true'
+        run: bash services/chau7-proxy/check-reproducible.sh
 
       - name: Set up Rust
-        uses: dtolnay/rust-toolchain@stable
+        if: steps.plan.outputs.native == 'true'
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
-          components: rustfmt, clippy
+          toolchain: 1.99.0
+          components: rustfmt, clippy, llvm-tools-preview
 
-      - name: Prepare pinned Rust toolchain and iOS targets
+      - name: Prepare iOS targets
+        if: steps.plan.outputs.simulator == 'true' || contains(steps.plan.outputs.gates, 'ios-app-build')
         working-directory: crates
-        run: |
-          rustup show active-toolchain
-          rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 
-      - name: Install full-suite quality tools
-        run: brew install swiftlint gitleaks shellcheck ruff pip-audit
+      - name: Fetch locked native dependencies
+        if: steps.plan.outputs.native == 'true'
+        working-directory: crates
+        run: cargo fetch --locked
 
-      - name: Install pinned SwiftFormat
-        run: |
-          # Match mise.toml; Homebrew's latest release can introduce new rules.
-          tool_dir="$RUNNER_TEMP/chau7-swiftformat"
-          mkdir -p "$tool_dir"
-          curl --fail --location --silent --show-error --retry 3 \
-            https://github.com/nicklockwood/SwiftFormat/releases/download/0.63.1/swiftformat.zip \
-            --output "$tool_dir/swiftformat.zip"
-          echo "385ef1a263ba28685157b98c5536b9c9105e124518f28b7ef8a2bee4b167eaeb  $tool_dir/swiftformat.zip" | shasum -a 256 --check
-          unzip -q "$tool_dir/swiftformat.zip" -d "$tool_dir"
-          test "$("$tool_dir/swiftformat" --version)" = 0.63.1
-          echo "$tool_dir" >> "$GITHUB_PATH"
+      - name: Set up pinned Python
+        if: steps.plan.outputs.full == 'true'
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.15.0
 
-      - name: Install cargo-deny
-        run: cargo install cargo-deny --version 0.20.2 --locked
+      - name: Restore quality tool archives
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/chau7-tool-archives
+          key: chau7-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'scripts/quality/install-tools.mjs', 'scripts/quality/audit-tools.lock') }}
+
+      - name: Verify and install pinned tools
+        env:
+          CHAU7_FULL_SUITE: ${{ steps.plan.outputs.full }}
+        run: node scripts/quality/install-tools.mjs
 
       - name: Install jscpd
-        run: npm install --global jscpd@5.4.1
+        run: |
+          version="$(node scripts/quality/install-tools.mjs --version npm:jscpd)"
+          npm install --global "jscpd@$version"
 
       - name: Check macOS core duplication
         working-directory: apps/chau7-next/crates/chau7_next_core/src
@@ -108,18 +122,11 @@ jobs:
         working-directory: apps/chau7-next/crates/chau7_next/src
         run: jscpd --format rust --min-tokens 60 --threshold 2 .
 
-      - name: Verify full-suite audit tooling
+      - name: Prepare Python test prerequisites
+        if: steps.plan.outputs.full == 'true'
         run: |
           cargo deny --version
           pip-audit --version
-
-      - name: Set up pinned Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: 3.15.0
-
-      - name: Prepare Python test prerequisites
-        run: |
           python3 -m venv "$RUNNER_TEMP/chau7-test-python"
           "$RUNNER_TEMP/chau7-test-python/bin/pip" install -r scripts/requirements-tests.txt
           echo "CHAU7_TEST_PYTHON=$RUNNER_TEMP/chau7-test-python/bin/python3" >> "$GITHUB_ENV"
@@ -127,6 +134,7 @@ jobs:
       - name: Run affected and full-suite quality gates
         env:
           CHAU7_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          CHAU7_CARGO_FETCHED: ${{ steps.plan.outputs.native }}
           CHAU7_PR_GATES: ${{ steps.plan.outputs.gates }}
         run: pnpm quality:prepush
 
@@ -183,3 +191,28 @@ jobs:
             logs/quality*.log
           if-no-files-found: warn
           retention-days: 7
+
+  warm-tools:
+    name: Verify and cache tool archives on main
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.11.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: services/chau7-remote/go.mod
+          cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: 3.15.0
+      - run: node scripts/quality/install-tools.mjs
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/chau7-tool-archives
+          key: chau7-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.toml', 'scripts/quality/install-tools.mjs', 'scripts/quality/audit-tools.lock') }}

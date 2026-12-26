@@ -24,6 +24,18 @@ const nativeTools = [...rustTools, ["xcodebuild", "-version"], ["xcrun", "--sdk"
 const nativeEnv = [...rustEnv, "SDKROOT", "DEVELOPER_DIR", "ARCHS", "IPHONEOS_DEPLOYMENT_TARGET",
   "CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS", "CARGO_TARGET_X86_64_APPLE_IOS_RUSTFLAGS"];
 
+async function frozenCargo(context, args) {
+  if (process.env.CHAU7_CARGO_FETCHED !== "true") {
+    const fetch = await context.exec("cargo", ["fetch", "--locked"], {cwd: "crates"});
+    if (fetch.status !== "passed") return fetch;
+  }
+  return context.exec("cargo", args, {cwd: "crates", env: {CARGO_NET_OFFLINE: "true"}});
+}
+
+function xcodeOptions() {
+  return process.env.CHAU7_CARGO_FETCHED === "true" ? { env: { CARGO_NET_OFFLINE: "true" } } : {};
+}
+
 function touchesInputs(context) {
   return context.changedFiles.some(file => this.inputs.some(input => file === input || file.startsWith(input + "/")));
 }
@@ -692,14 +704,9 @@ export const gates = [
     applies: (context) => hasPathPrefix(context.changedFiles, "crates/"),
     rerun: "pnpm quality:prepush --include=rust-terminal-static",
     run: async (context) => {
-      for (const command of [
-        ["cargo", ["fmt", "--all", "--check"]],
-        ["cargo", ["clippy", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"]],
-      ]) {
-        const result = await context.exec(command[0], command[1], { cwd: "crates" });
-        if (result.status !== "passed") return result;
-      }
-      return { status: "passed", summary: "Rust fmt and Clippy passed" };
+      const format = await context.exec("cargo", ["fmt", "--all", "--check"], { cwd: "crates" });
+      if (format.status !== "passed") return format;
+      return frozenCargo(context, ["clippy", "--frozen", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"]);
     },
   },
   {
@@ -715,7 +722,7 @@ export const gates = [
     inputs: ["crates"],
     applies: (context) => hasPathPrefix(context.changedFiles, "crates/"),
     rerun: "pnpm quality:prepush --include=rust-terminal-tests",
-    run: async (context) => context.exec("cargo", ["test", "--workspace", "--all-features"], { cwd: "crates" }),
+    run: async (context) => frozenCargo(context, ["test", "--frozen", "--workspace", "--all-features"]),
   },
   {
     id: "go-proxy-static-tests",
@@ -828,7 +835,7 @@ export const gates = [
         "-configuration", "Debug",
         "build",
         "CODE_SIGNING_ALLOWED=NO",
-      ]),
+      ], xcodeOptions()),
   },
   {
     id: "ios-app-tests",
@@ -850,7 +857,7 @@ export const gates = [
         "-destination", process.env.CHAU7_IOS_TEST_DESTINATION || "platform=iOS Simulator,name=iPhone 17 Pro",
         "test",
         "CODE_SIGNING_ALLOWED=NO",
-      ]),
+      ], xcodeOptions()),
   },
   {
     id: "relay-typecheck-test-build",

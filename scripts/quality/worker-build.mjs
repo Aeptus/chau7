@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 
 const budgets = new Map([["chau7-relay", 88 * 1024], ["chau7-issues", 32 * 1024]]);
@@ -25,10 +26,11 @@ export function checkBundle(directory, worker) {
   return bytes;
 }
 
-if (import.meta.main) {
+if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "chau7-worker-"));
   try {
-    execFileSync("wrangler", ["deploy", "--dry-run", "--outdir", directory], {
+    const wrangler = path.resolve("node_modules/wrangler/bin/wrangler.js");
+    execFileSync(process.execPath, [wrangler, "deploy", "--dry-run", "--outdir", directory], {
       stdio: "inherit", env: { ...process.env, WRANGLER_SEND_METRICS: "false" },
     });
     const worker = path.basename(process.cwd());

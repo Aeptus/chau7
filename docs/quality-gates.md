@@ -19,6 +19,7 @@ registry selects policy, and the runner executes gates.
   -> scripts/quality/registry.mjs
 
 .github/workflows/ci.yml (pull requests to main)
+  -> node scripts/quality/runner.mjs --mode=prepush --plan
   -> pnpm quality:cloud-parity
   -> pnpm quality:prepush
   -> pnpm quality:staged
@@ -83,7 +84,7 @@ NotificationCenter observer tokens are retained and removed with their owners.
 Pre-commit discovers files with:
 
 ```bash
-git diff --cached --name-only --diff-filter=ACMR
+git diff --no-renames --name-only -z --cached --diff-filter=ACMT --
 ```
 
 Local artifacts are filtered centrally: `.aeptus-cache/`, `.cache/`,
@@ -114,11 +115,17 @@ Staged gates include:
 
 ## Pre-push Scope
 
-Pre-push first reads Git hook stdin update lines. Each pushed local SHA is
+In PR CI the runner compares the event base SHA with the tested checkout.
+It checks that HEAD matches GITHUB_SHA, records the plan before setup and
+verifies the selected gates again before execution. Missing commits or a
+different plan fail the job. Routing includes deletions and both sides of
+renames. Formatters operate on existing paths.
+
+Local pre-push first reads Git hook stdin update lines. Each pushed local SHA is
 diffed against its remote SHA. For new branches, the runner falls back to a
 merge base with `origin/main`.
 
-When stdin is unavailable, the diff base is resolved in this order:
+Without hook input the local runner uses the first available base below.
 
 1. current upstream branch
 2. `origin/main`
@@ -161,11 +168,50 @@ Generated contract gates fail closed when a generated artifact or OpenAPI input
 changes without a registered freshness check. Add the generator gate before
 committing that kind of drift.
 
-The pull request workflow selects Xcode 26.3 for its iPhone 17 simulator tests
-and installs the tools required by `scripts/ci-local`, including Gitleaks. It
-disables the local Chau7 review because the app scripting service is unavailable
-on the hosted runner. Workflow changes
-therefore run the same conservative full suite as local pre-push checks.
+The pull request workflow selects Xcode 26.6. The plan determines whether
+to prepare an iOS simulator, install platform targets, set up Python and
+compare two unsigned Go builds. High-impact changes run the full suite.
+The simulator app test still requires an affected native input.
+
+## Reproducing builds
+
+The native checks fetch locked dependencies first, then run Cargo with
+`--frozen` and inherited offline mode. Live advisory checks run separately.
+For the shared terminal, run the following from the repository root.
+
+```bash
+(cd crates && cargo fetch --locked && CARGO_NET_OFFLINE=true cargo test --frozen --workspace --all-features)
+bash services/chau7-proxy/check-reproducible.sh
+```
+
+The header test compares the checked-in C interface with the generated
+header on every run. When adding or renaming Rust modules, update
+`apps/chau7-ios/Scripts/rust-terminal.xcfilelist` and run the iOS audit.
+The Go comparison uses two clean checkouts of HEAD, so commit the proposed
+builder changes locally before measuring.
+
+To reproduce the offline Linux desktop checks on a Linux host with Docker,
+use the pinned workspace toolchain and a populated registry.
+
+```bash
+docker build -t chau7-ci-linux:hermetic - < .github/desktop.Dockerfile
+cd apps/chau7-next
+cargo fetch --locked
+RUNNER_OS=Linux bash ../../.github/desktop-check.sh cargo clippy --frozen --workspace --all-targets -- -D warnings
+RUNNER_OS=Linux bash ../../.github/desktop-check.sh cargo test --frozen --workspace
+```
+
+Refresh the image digest and signed Ubuntu snapshot together. The image
+definition and wrapper participate in the Rust cache key. The wrapper gives
+the container a read-only checkout, dependency sources and Rust toolchain.
+Cargo writes build artifacts to the mounted target directory.
+
+The macOS tool installer reads versions from `mise.toml`. When upgrading,
+verify each release archive digest and member in
+`scripts/quality/install-tools.mjs`, and refresh `scripts/quality/audit-tools.lock`
+on the target Python and platform. Main builds populate the shared archive
+cache after verification. Pull requests verify restored bytes again and
+check tool versions before adding executables to PATH.
 
 ## GitHub Actions Policy
 
@@ -211,10 +257,13 @@ Successful cacheable gates are stored under:
 .aeptus-cache/quality/
 ```
 
-The cache key includes the cache schema, gate id, mode, Node/pnpm/Python
-versions, lockfiles, runner/registry/cache/helper code, gate inputs, scoped
-changed file contents, relevant env vars, and untracked files inside declared
-input directories. Failed gates are never cached.
+The local cache fingerprints the runner, registry, cache helpers, host,
+Node version, mode and gate-specific dependencies. These include the
+relevant lockfiles, input contents, executable bits, non-ignored untracked
+files, tool versions and selected environment settings. A gate that checks
+only changed files must declare its target filter. Missing tools disable
+reuse. If a checked input changes during execution the gate fails without
+writing a result. Rerun after edits or generated files settle.
 
 Disable cache with:
 
