@@ -1,6 +1,6 @@
 import { base64urlToBytes, bytesToBase64url, parseToken, verifyToken, ROLES } from './token.js';
 
-export const MAX_ROTATION_OVERLAP_SECONDS = 24 * 60 * 60;
+const MAX_ROTATION_OVERLAP_SECONDS = 24 * 60 * 60;
 const DEVICE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const KEY_ID = /^[A-Za-z0-9_-]{1,32}$/;
 
@@ -99,8 +99,8 @@ export async function deriveRoleCredential(rootSecret, keyId, deviceId, role) {
 /** A pairing-window label: `p` + the unix second the window closes. */
 const PAIR_LABEL = /^p(\d{1,12})$/;
 /** The Mac shows a pairing QR for ten minutes; allow for its clock running ahead. */
-export const MAX_PAIR_WINDOW_SECONDS = 20 * 60;
-export const MAX_PHONES = 64;
+const MAX_PAIR_WINDOW_SECONDS = 20 * 60;
+const MAX_PHONES = 64;
 
 /**
  * The credential the Mac mints for one phone, or for one pairing window. It is
@@ -134,7 +134,7 @@ export function pairWindowRemaining(phoneId, nowSeconds) {
   return remaining > 0 && remaining <= MAX_PAIR_WINDOW_SECONDS ? remaining : 0;
 }
 
-export function isPairLabel(phoneId) {
+function isPairLabel(phoneId) {
   return PAIR_LABEL.test(phoneId ?? '');
 }
 
