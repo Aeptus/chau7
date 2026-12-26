@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Enabled unused-variable checks for the relay and narrowed internal notification and viewer exports.
+
 - Kept relay authentication and flow control helpers private to their modules.
 
 - Updated the desktop process monitoring inventory to match the active close warning.

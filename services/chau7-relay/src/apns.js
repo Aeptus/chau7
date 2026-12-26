@@ -86,7 +86,7 @@ export function buildApnsPayload(notify) {
 }
 
 /** iOS UNNotificationCategory identifiers, keyed by push kind. */
-export const APNS_CATEGORY_BY_KIND = Object.freeze({
+const APNS_CATEGORY_BY_KIND = Object.freeze({
   approval: 'MCP_APPROVAL',
   interactive_prompt: 'INTERACTIVE_PROMPT'
 });
