@@ -69,6 +69,10 @@ jobs:
             services/chau7-remote/go.sum
             services/chau7-proxy/go.sum
 
+      - name: Verify the unsigned proxy in two clean checkouts
+        if: steps.plan.outputs.proxy == 'true'
+        run: bash services/chau7-proxy/check-reproducible.sh
+
       - name: Set up Rust
         if: steps.plan.outputs.native == 'true'
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
@@ -80,6 +84,11 @@ jobs:
         if: steps.plan.outputs.simulator == 'true' || contains(steps.plan.outputs.gates, 'ios-app-build')
         working-directory: crates
         run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
+
+      - name: Fetch locked native dependencies
+        if: steps.plan.outputs.native == 'true'
+        working-directory: crates
+        run: cargo fetch --locked
 
       - name: Set up pinned Python
         if: steps.plan.outputs.full == 'true'
@@ -125,6 +134,7 @@ jobs:
       - name: Run affected and full-suite quality gates
         env:
           CHAU7_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          CHAU7_CARGO_FETCHED: ${{ steps.plan.outputs.native }}
           CHAU7_PR_GATES: ${{ steps.plan.outputs.gates }}
         run: pnpm quality:prepush
 
