@@ -661,9 +661,16 @@ func (d *Database) GetTaskMetrics(taskID string) (*TaskMetrics, error) {
 	return &metrics, nil
 }
 
-// UpdateCallTaskID updates the task_id for an API call
-func (d *Database) UpdateCallTaskID(callID string, taskID string) error {
-	_, err := d.db.Exec(`UPDATE api_calls SET task_id = ? WHERE id = ?`, taskID, callID)
+// updateCallTasks keeps the SQL and parameter count independent of batch size.
+func (d *Database) updateCallTasks(ids []string, taskID string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	encoded, err := json.Marshal(ids)
+	if err != nil {
+		return err
+	}
+	_, err = d.db.Exec("UPDATE api_calls SET task_id = ? WHERE id IN (SELECT value FROM json_each(?))", taskID, string(encoded))
 	return err
 }
 

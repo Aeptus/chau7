@@ -307,9 +307,7 @@ func (tm *TaskManager) activateCandidateLocked(tabID string, candidate *TaskCand
 	}
 
 	// Update any pending calls to point to this task
-	for _, callID := range candidate.PendingCallIDs {
-		reportTaskError("UpdateCallTaskID", tm.db.UpdateCallTaskID(callID, task.ID))
-	}
+	reportTaskError("updateCallTasks", tm.db.updateCallTasks(candidate.PendingCallIDs, task.ID))
 
 	// Complete any existing task
 	tm.abandonActiveLocked(tabID, now)
@@ -336,9 +334,7 @@ func (tm *TaskManager) dismissCandidateLocked(tabID, candidateID, method string)
 	// Reassign pending calls to previous task (or leave task-less)
 	reassigned := len(candidate.PendingCallIDs)
 	if prevTask := tm.tasks[tabID]; prevTask != nil && prevTask.State == TaskStateActive {
-		for _, callID := range candidate.PendingCallIDs {
-			reportTaskError("UpdateCallTaskID", tm.db.UpdateCallTaskID(callID, prevTask.ID))
-		}
+		reportTaskError("updateCallTasks", tm.db.updateCallTasks(candidate.PendingCallIDs, prevTask.ID))
 	}
 
 	// Emit dismissed event
