@@ -171,3 +171,14 @@ test("a same-named Swift type and test-only lookup cannot mask a missing image c
     assert.deepEqual(check("let logo = " + lookup, { images }), []);
   }
 });
+
+test("telemetry retries cannot outlive queue eviction or a pairing change", () => {
+  const file = "Chau7RemoteApp/RemoteClient.swift";
+  const source = inputs.sources[file];
+  for (const broken of [
+    source.replace("telemetryBuffer.removeAll()", ""),
+    source + "\nprivate var telemetrySendAttempts: [String: Int] = [:]",
+  ]) {
+    assert.match(audit({ ...inputs, sources: { ...inputs.sources, [file]: broken } }).join(), /bound telemetry/);
+  }
+});

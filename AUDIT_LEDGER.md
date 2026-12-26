@@ -24,8 +24,8 @@ Check an audit only after discovery, a demonstrated fast gate, remediation in 3�
 - [x] #2 Memory leaks and resource cleanup (Yellow)
 - [x] #3 Data fetching and sequential I/O (Yellow)
 - [x] #6 Over-fetching and payload bloat (Green)
-- [ ] #10 CPU hotspots and render thrashing (Yellow)
-- [ ] #15 Cache invalidation, stampedes and bounds (Yellow)
+- [x] #10 CPU hotspots and render thrashing (Yellow)
+- [x] #15 Cache invalidation, stampedes and bounds (Yellow)
 
 Yellow work covers one module at a time. Red work requires a reviewed design before patching on a lightweight worker.
 
@@ -189,3 +189,15 @@ B–D · Gate flagged pending writes in 77 ms. Full proxy tests and static singl
 A · services/chau7-proxy/db.go:202,733 binds arbitrary LIMIT values. A negative SQLite limit removes the bound. Current HTTP handler at task_endpoints.go:323 already caps at 200 and defaults to 50. Low current risk, high future amplification. Enforce the same maximum for direct calls and preserve zero as empty page. Keep existing projected event data and offset contract. GetRecentCalls is test-only. No SELECT star, GraphQL schema, SSR data or hydration payload found. Retain Worker bundle and iOS asset budgets.
 
 B–D · Gate rejected both methods in 100 ms. Proxy suite, static fixtures and direct limits -1, 0, 1, 200, 201 passed. Existing event response and fallback pagination unchanged.
+
+## #10 · CPU — services/chau7-proxy
+
+A · task.go:686–695 compiles the same anchored verb expression inside a one-element loop for every task prompt. Medium CPU and allocation cost while holding the manager lock. Compile once with identical expression, normalization and capitalization. Startup pricing load excluded. Request body buffering at proxy.go:83 supports inspection and replay. No unapproved request-size cap introduced.
+
+B–D · Gate caught loop compilation in 84 ms. Same-machine 300 ms microbenchmark changed from 40,900 to 1,694 ns/op and 275 to 3 allocations/op. Full proxy and fixture tests passed. Diff retains the anchored regex, match bounds and capitalization.
+
+## #15 · Cache bounds and isolation — apps/chau7-ios/Chau7RemoteApp
+
+A · RemoteClient.swift:238–240,3248,3281–3295 keeps retry counts in a dictionary after the 100-event FIFO evicts older events. Repeated disconnections can leave unbounded orphaned IDs. Medium risk. Bind attempts to the FIFO positions, drain and reset together, carry attempts through send completion. Preserve the three-attempt cap and the shared public buffer API. Pairing changes at 147–179 already clear the old peer after synchronous socket closure. RemoteTerminalHistory.swift:95–155 has an eight-entry TTL, encrypted versioned file, size cap and peer-specific key. Preserve preferences and reconnect retention. No browser storage or query client in this target.
+
+B–D · The iOS check rejected the unbounded dictionary in 180 ms. Gate fixtures and transit audit passed. Swift 6.1.2 parsed all touched sources. An isolated XCTest compiled the actual buffer, event, retry queue and new test on Linux and passed eviction, drain and peer reset. Full app requires Xcode. Reviewed unchanged transport generation fences, event encoding and retry limits.
