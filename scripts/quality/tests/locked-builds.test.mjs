@@ -76,7 +76,8 @@ test("exact Linux image hits skip the build and broken archives fall back to the
   const desktop = source(".github/workflows/chau7-next.yml");
   const step = desktop.split(/^      - /m).find(block => block.includes("docker load"));
   const script = step.split("run: |")[1];
-  const docker = 'docker() { echo "$1" >&2; [[ "$1" != "$FAIL" ]]; }';
+  // Only the mock writes to descriptor 3. Shell startup diagnostics stay on stderr.
+  const docker = 'docker() { echo "$1" >&3; [[ "$1" != "$FAIL" ]]; }';
   for (const [hit, fail, calls] of [
     ["true", "", "load image"],
     ["false", "", "build"],
@@ -84,13 +85,14 @@ test("exact Linux image hits skip the build and broken archives fall back to the
     ["true", "image", "load image build"],
     ["false", "build", "build"],
   ]) {
-    const run = spawnSync("/bin/bash", ["-c", docker + "\n" + script], {
-      env: { PATH: process.env.PATH, IMAGE_HIT: hit, RUNNER_TEMP: "temp", FAIL: fail },
+    const run = spawnSync("/bin/bash", ["--noprofile", "--norc", "-c", docker + "\n" + script], {
+      env: { PATH: "/usr/bin:/bin", HOME: process.env.HOME, IMAGE_HIT: hit, RUNNER_TEMP: "temp", FAIL: fail },
+      stdio: ["ignore", "pipe", "pipe", "pipe"],
       cwd: new URL("../../../apps/chau7-next/", import.meta.url),
       encoding: "utf8",
     });
     assert.equal(run.status, fail === "build" ? 1 : 0, run.stderr);
-    assert.equal(run.stderr.trim().split("\n").join(" "), calls);
+    assert.equal(run.output[3].trim().split("\n").join(" "), calls, run.stderr);
   }
 });
 
