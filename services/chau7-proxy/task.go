@@ -142,7 +142,9 @@ func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview
 
 	// Handle dismiss candidate header
 	if headers.DismissCandidate != "" {
-		tm.dismissCandidateLocked(tabID, headers.DismissCandidate, "header")
+		if _, _, err := tm.dismissCandidateLocked(tabID, headers.DismissCandidate, "header"); err != nil {
+			return "", err
+		}
 	}
 
 	// Check for triggers in priority order
@@ -317,16 +319,18 @@ func (tm *TaskManager) publishTaskLocked(task *Task, pending []string) error {
 }
 
 // dismissCandidateLocked dismisses a pending candidate (must hold lock)
-func (tm *TaskManager) dismissCandidateLocked(tabID, candidateID, method string) int {
+func (tm *TaskManager) dismissCandidateLocked(tabID, candidateID, method string) (bool, int, error) {
 	candidate := tm.candidates[tabID]
 	if candidate == nil || (candidateID != "" && candidate.ID != candidateID) {
-		return 0
+		return false, 0, nil
 	}
 
 	// Reassign pending calls to previous task (or leave task-less)
 	reassigned := len(candidate.PendingCallIDs)
 	if prevTask := tm.tasks[tabID]; prevTask != nil && prevTask.State == TaskStateActive {
-		reportTaskError("updateCallTasks", tm.db.updateCallTasks(candidate.PendingCallIDs, prevTask.ID))
+		if err := tm.db.updateCallTasks(candidate.PendingCallIDs, prevTask.ID); err != nil {
+			return false, 0, fmt.Errorf("reassign dismissed calls: %w", err)
+		}
 	}
 
 	// Emit dismissed event
@@ -334,22 +338,15 @@ func (tm *TaskManager) dismissCandidateLocked(tabID, candidateID, method string)
 
 	delete(tm.candidates, tabID)
 	tm.scheduleGraceCheckLocked()
-	return reassigned
+	return true, reassigned, nil
 }
 
 // DismissCandidate dismisses a pending candidate by ID
-func (tm *TaskManager) DismissCandidate(tabID, candidateID, method string) (bool, int) {
+func (tm *TaskManager) DismissCandidate(tabID, candidateID, method string) (bool, int, error) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
-	// Check if candidate exists before dismissing
-	candidate := tm.candidates[tabID]
-	if candidate == nil || (candidateID != "" && candidate.ID != candidateID) {
-		return false, 0
-	}
-
-	reassigned := tm.dismissCandidateLocked(tabID, candidateID, method)
-	return true, reassigned
+	return tm.dismissCandidateLocked(tabID, candidateID, method)
 }
 
 type InvalidStateTransitionError struct {

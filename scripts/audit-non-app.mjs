@@ -90,6 +90,8 @@ export function audit(sources) {
     if (file.endsWith("/task.go")) {
       if (/task\.Name\s*=\s*newName\s+return tm\.db\./.test(text))
         fail(file, "publish task names after persistence");
+      if (/reportTaskError\("[^"]+", tm\.db\.(?:InsertTask|UpdateTask|updateCallTasks)\(/.test(text))
+        fail(file, "persist task transitions before publishing");
       const detection = text.match(/func \(tm \*TaskManager\) detectTrigger\([^]*?\n\}/)?.[0] ?? "";
       if (/tm\.tasks\[tabID\]\s*==\s*nil/.test(detection))
         fail(file, "distinguish terminal tasks from active tasks");

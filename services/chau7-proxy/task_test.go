@@ -334,7 +334,10 @@ func TestTaskManager_CandidateDismissal(t *testing.T) {
 	candidateID := candidate.ID
 
 	// Dismiss the candidate
-	dismissed, _ := tm.DismissCandidate("tab_1", candidateID, "test")
+	dismissed, _, err := tm.DismissCandidate("tab_1", candidateID, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !dismissed {
 		t.Error("Expected candidate to be dismissed")
 	}
@@ -353,7 +356,10 @@ func TestTaskManager_DismissNonExistent(t *testing.T) {
 	t.Cleanup(tm.Close)
 
 	// Try to dismiss non-existent candidate
-	dismissed, reassigned := tm.DismissCandidate("tab_1", "cand_nonexistent", "test")
+	dismissed, reassigned, err := tm.DismissCandidate("tab_1", "cand_nonexistent", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if dismissed {
 		t.Error("Should not dismiss non-existent candidate")
 	}
@@ -378,7 +384,10 @@ func TestTaskManager_DismissWrongID(t *testing.T) {
 	_, _ = tm.ProcessAPICall(headers, "test prompt")
 
 	// Try to dismiss with wrong ID
-	dismissed, _ := tm.DismissCandidate("tab_1", "wrong_id", "test")
+	dismissed, _, err := tm.DismissCandidate("tab_1", "wrong_id", "test")
+	if err != nil {
+		t.Fatal(err)
+	}
 	if dismissed {
 		t.Error("Should not dismiss with wrong candidate ID")
 	}
@@ -818,5 +827,43 @@ func TestTaskActivationRollsBackBeforePublishing(t *testing.T) {
 	}
 	if _, err := tm.StartTask("two", "", id); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFailedReassignmentRetainsCandidate(t *testing.T) {
+	db := testDB(t)
+	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
+	t.Cleanup(tm.Close)
+	headers := &CorrelationHeaders{TabID: "tab", SessionID: "s", Project: "/first", NewTask: true}
+	first, err := tm.ProcessAPICall(headers, "task")
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers.Project, headers.NewTask = "/next", false
+	if _, err := tm.ProcessAPICall(headers, "candidate"); err != nil {
+		t.Fatal(err)
+	}
+	id := tm.GetCandidate("tab").ID
+	if _, err := db.db.Exec("INSERT INTO api_calls(id,provider,endpoint) VALUES (1,'a','/')"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec("CREATE TRIGGER reject_call BEFORE UPDATE ON api_calls BEGIN SELECT RAISE(ABORT, 'reject'); END"); err != nil {
+		t.Fatal(err)
+	}
+	tm.AddPendingCall("tab", "1")
+	if _, err := tm.StartTask("tab", "", id); err == nil {
+		t.Fatal("partial confirmation")
+	}
+	if ok, _, err := tm.DismissCandidate("tab", id, "test"); ok || err == nil {
+		t.Fatal("partial dismissal")
+	}
+	if tm.GetCandidate("tab") == nil || tm.GetCurrentTask("tab").ID != first {
+		t.Fatal("lost prior state")
+	}
+	if _, err := db.db.Exec("DROP TRIGGER reject_call"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, count, err := tm.DismissCandidate("tab", id, "test"); !ok || count != 1 || err != nil {
+		t.Fatal("retry failed")
 	}
 }
