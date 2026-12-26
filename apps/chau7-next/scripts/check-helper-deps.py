@@ -6,10 +6,22 @@ import tomllib
 from pathlib import Path
 
 
+def check_profiles(cargo):
+    # Tests inherit dev. A wildcard override optimizes the full dependency
+    # graph even when workspace crates themselves use Cargo's fast default.
+    for name in ("dev", "test"):
+        profile = cargo.get("profile", {}).get(name, {})
+        dependencies = profile.get("package", {}).get("*", {})
+        if profile.get("opt-level", 0) != 0 or dependencies.get("opt-level", 0) != 0:
+            sys.exit(f"Cargo.toml: avoid blanket optimization in profile.{name}")
+
+
 def check_layers(root):
+    cargo = tomllib.loads((root / "Cargo.toml").read_text())
+    check_profiles(cargo)
     # The only legal workspace edges point from an executable to core.
     # This stricter rule also precludes cycles, even behind target cfgs.
-    workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
+    workspace = cargo["workspace"]
     members = {}
     for member in workspace["members"]:
         manifest = tomllib.loads((root / member / "Cargo.toml").read_text())
