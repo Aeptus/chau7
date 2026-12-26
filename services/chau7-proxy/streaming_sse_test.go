@@ -21,6 +21,9 @@ func TestStreamingMetadataAcrossReadBoundaries(t *testing.T) {
 				"data: malformed\ndata: {\"delta\":{\"text\":\"世界🙂\"}}\ndata: [DONE]\n" +
 				"data: {\"usage\":{\"output_tokens\":7,\"cache_creation_input_tokens\":0,\"cache_read_input_tokens\":0}}",
 			ResponseMetadata{Model: "claude", InputTokens: 10, OutputTokens: 7, CacheCreationReported: true, CacheReadReported: true}},
+		{"folded and escaped keys", ProviderAnthropic,
+			`data: {"MoDeL":"abc","\u0075sage":{"output_tokens":7}}` + "\n" + `data: {"USAGE":{"input_tokens":11}}`,
+			ResponseMetadata{Model: "abc", InputTokens: 11, OutputTokens: 7}},
 		{"responses", ProviderOpenAI,
 			"data: {\"type\":\"response.output_text.delta\",\"delta\":\"世界🙂\"}\n\n" +
 				"data: {\"type\":\"response.completed\",\"response\":{\"model\":\"gpt\",\"status\":\"completed\",\"usage\":{\"input_tokens\":10,\"output_tokens\":7,\"input_tokens_details\":{\"cached_tokens\":3},\"output_tokens_details\":{\"reasoning_tokens\":2}}}}",
@@ -76,7 +79,7 @@ func TestLargeCompletionEventStillAccountsUsage(t *testing.T) {
 }
 
 func TestStreamingProxyPreservesFragmentedBytesAndUsage(t *testing.T) {
-	proxy, db, _ := setupTestProxy(t)
+	proxy, db := setupTestProxy(t)
 	payload := []byte("event: message_start\ndata: {\"message\":{\"model\":\"claude-perflab\",\"usage\":{\"input_tokens\":12}}}\n\n" +
 		"data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"世界🙂\"}}\n\n" +
 		"data: {\"usage\":{\"output_tokens\":34,\"cache_read_input_tokens\":0}}")
@@ -94,27 +97,62 @@ func TestStreamingProxyPreservesFragmentedBytesAndUsage(t *testing.T) {
 	if out.Code != 200 || !bytes.Equal(out.Body.Bytes(), payload) || !out.Flushed {
 		t.Fatal("stream changed, failed, or was not flushed")
 	}
-	calls, err := db.GetRecentCalls(1)
-	if err != nil || len(calls) != 1 {
-		t.Fatalf("usage record missing: %v", err)
+	call := latestCall(t, db)
+	if IntValue(call.InputTokens) != 12 || IntValue(call.OutputTokens) != 34 || call.CacheReadInputTokens == nil || *call.CacheReadInputTokens != 0 {
+		t.Fatalf("incorrect stream accounting: %+v", call)
 	}
-	if IntValue(calls[0].InputTokens) != 12 || IntValue(calls[0].OutputTokens) != 34 || calls[0].CacheReadInputTokens == nil || *calls[0].CacheReadInputTokens != 0 {
-		t.Fatalf("incorrect stream accounting: %+v", calls[0])
-	}
+}
+
+func streamIPC(t testing.TB) *IPCNotifier {
+	t.Helper()
+	ipc := NewIPCNotifier("")
+	t.Cleanup(func() {
+		if err := ipc.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return ipc
 }
 
 func TestStreamingRateFragmentsPreserveUnicodeCounts(t *testing.T) {
 	frame := "event: content_block_delta\r\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"世界🙂\"}}\r\n\r\n"
 	input := []byte(strings.Repeat(frame, 10) + "data: malformed\ndata: [DONE]\n")
 	for _, size := range []int{1, 7, 32768} {
-		ipc := NewIPCNotifier("")
-		observer := &streamingRateObserver{provider: ProviderAnthropic, notifier: ipc}
+		rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: streamIPC(t)}
+		observer := &streamingMetadataObserver{provider: ProviderAnthropic, rate: rate}
 		for offset := 0; offset < len(input); offset += size {
 			_, _ = observer.Write(input[offset:min(offset+size, len(input))])
 		}
-		_ = ipc.Close()
-		if observer.textRunes != 30 {
-			t.Fatalf("chunk size %d counted %d text runes, want 30", size, observer.textRunes)
+		if rate.textRunes != 30 {
+			t.Fatalf("chunk size %d counted %d text runes, want 30", size, rate.textRunes)
 		}
+	}
+}
+
+func TestOversizedDeltaStillAccountsAndResumesProgress(t *testing.T) {
+	rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: streamIPC(t)}
+	observer := &streamingMetadataObserver{provider: ProviderAnthropic, rate: rate}
+	const prefix = `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"`
+	_, _ = observer.Write([]byte(prefix + strings.Repeat("x", maxPendingSSELineBytes)))
+	_, _ = observer.Write([]byte(`"},"usage":{"output_tokens":71}}` + "\n" + prefix + `next"}}` + "\n"))
+	if got := observer.finish(); got.OutputTokens != 71 || rate.textRunes != 4 {
+		t.Fatalf("usage=%d runes=%d", got.OutputTokens, rate.textRunes)
+	}
+}
+
+func TestStreamProgressAndAccountingAreIndependent(t *testing.T) {
+	rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: streamIPC(t)}
+	observer := streamingMetadataObserver{provider: ProviderAnthropic, rate: rate}
+	for _, event := range []string{
+		`{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"},"usage":{"output_tokens":5}}`,
+		`{"type":"content_block_delta","delta":{"text":42},"usage":{"output_tokens":7}}`,
+		`{"type":"content_block_delta","delta":{"type":"text_delta","text":"😊"},"usage":"invalid"}`,
+		`{"type":"gateway","message":{"model":"a","usage":{"input_tokens":19,"cache_read_input_tokens":9}},"usage":{"input_tokens":20,"cache_read_input_tokens":0}}`,
+	} {
+		_, _ = observer.Write([]byte("data: " + event + "\n"))
+	}
+	want := ResponseMetadata{Model: "a", InputTokens: 20, OutputTokens: 7, CacheReadReported: true}
+	if got := observer.finish(); got != want || rate.textRunes != 6 {
+		t.Fatalf("usage=%+v runes=%d", got, rate.textRunes)
 	}
 }

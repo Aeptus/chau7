@@ -4,6 +4,8 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -85,7 +87,8 @@ type APICallRecord struct {
 
 // Database wraps SQLite operations
 type Database struct {
-	db *sql.DB
+	db                                *sql.DB
+	plainCall, taskCall, baselineCall *sql.Stmt
 }
 
 // NewDatabase creates and initializes the SQLite database
@@ -112,7 +115,28 @@ func NewDatabase(dbPath string) (*Database, error) {
 		return nil, err
 	}
 
-	return &Database{db: db}, nil
+	// Keep each column list distinct: omitted columns use SQLite defaults,
+	// whereas a nil baseline explicitly writes NULL to the baseline fields.
+	const plain = `INSERT INTO api_calls (
+		request_id, session_id, provider, model, endpoint, input_tokens, output_tokens,
+		cache_creation_input_tokens, cache_read_input_tokens, reasoning_output_tokens,
+		latency_ms, ttft_ms, status_code, cost_usd, pricing_version, timestamp, error_message`
+	const task = plain + ", task_id, tab_id, project_path"
+	const baseline = task + `, baseline_input_tokens, baseline_output_tokens,
+		baseline_total_tokens, baseline_method, baseline_version, tokens_saved`
+	const values = ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?"
+	d := &Database{db: db}
+	d.plainCall, err = db.Prepare(plain + values + ")")
+	if err == nil {
+		d.taskCall, err = db.Prepare(task + values + ",?,?,?)")
+	}
+	if err == nil {
+		d.baselineCall, err = db.Prepare(baseline + values + ",?,?,?,?,?,?,?,?,?)")
+	}
+	if err != nil {
+		return nil, errors.Join(err, d.Close())
+	}
+	return d, nil
 }
 
 // sqliteDSN applies connection-local settings whenever database/sql opens a
@@ -127,52 +151,65 @@ func sqliteDSN(dbPath string) string {
 
 // Close closes the database connection
 func (d *Database) Close() error {
+	var err error
+	for _, stmt := range []*sql.Stmt{d.plainCall, d.taskCall, d.baselineCall} {
+		if stmt != nil {
+			err = errors.Join(err, stmt.Close())
+		}
+	}
 	if d.db != nil {
-		return d.db.Close()
+		return errors.Join(err, d.db.Close())
 	}
-	return nil
-}
-
-// InsertAPICall inserts a new API call record
-func (d *Database) InsertAPICall(record *APICallRecord) error {
-	if record.RequestID == "" {
-		record.RequestID = rand.Text()
-	}
-	_, err := d.db.Exec(`
-		INSERT INTO api_calls (
-			request_id, session_id, provider, model, endpoint,
-			input_tokens, output_tokens,
-			cache_creation_input_tokens, cache_read_input_tokens, reasoning_output_tokens,
-			latency_ms, ttft_ms, status_code,
-			cost_usd, pricing_version, timestamp, error_message
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`,
-		record.RequestID,
-		record.SessionID,
-		string(record.Provider),
-		record.Model,
-		record.Endpoint,
-		record.InputTokens,
-		record.OutputTokens,
-		record.CacheCreationInputTokens,
-		record.CacheReadInputTokens,
-		record.ReasoningOutputTokens,
-		record.LatencyMs,
-		record.TTFTMs,
-		record.StatusCode,
-		record.CostUSD,
-		record.PricingVersion,
-		record.Timestamp.UTC().Format(time.RFC3339),
-		record.ErrorMessage,
-	)
 	return err
 }
 
-// GetDailyStats returns aggregated stats for today
-func (d *Database) GetDailyStats() (*DailyStats, error) {
-	today := time.Now().UTC().Format("2006-01-02")
+func (d *Database) InsertAPICall(record *APICallRecord) error {
+	_, err := record.insert(d.plainCall)
+	return err
+}
 
-	row := d.db.QueryRow(`
+func (d *Database) InsertAPICallWithTask(record *APICallRecord, taskID, tabID, projectPath string) (int64, error) {
+	return record.insert(d.taskCall, taskID, tabID, projectPath)
+}
+
+func (d *Database) InsertAPICallWithBaseline(record *APICallRecord, taskID, tabID, projectPath string, baseline *BaselineEstimate) (int64, error) {
+	if baseline == nil {
+		return record.insert(d.baselineCall, taskID, tabID, projectPath, nil, nil, nil, nil, nil, nil)
+	}
+	return record.insert(d.baselineCall, taskID, tabID, projectPath, baseline.InputTokens,
+		baseline.OutputTokens, baseline.TotalTokens, baseline.Method, baseline.Version, baseline.TokensSaved)
+}
+
+func (r *APICallRecord) insert(stmt *sql.Stmt, correlation ...any) (int64, error) {
+	if r.RequestID == "" {
+		r.RequestID = rand.Text()
+	}
+	args := append(make([]any, 0, 26),
+		r.RequestID, r.SessionID, string(r.Provider), r.Model, r.Endpoint, r.InputTokens, r.OutputTokens,
+		r.CacheCreationInputTokens, r.CacheReadInputTokens, r.ReasoningOutputTokens,
+		r.LatencyMs, r.TTFTMs, r.StatusCode, r.CostUSD, r.PricingVersion,
+		r.Timestamp.UTC().Format(time.RFC3339), r.ErrorMessage)
+	// Only correlated inserts retry busy writes and need a row ID.
+	if len(correlation) == 0 {
+		_, err := stmt.Exec(args...)
+		return 0, err
+	}
+	args = append(args, correlation...)
+	var result sql.Result
+	err := retryOnBusy(func() error {
+		var execErr error
+		result, execErr = stmt.Exec(args...)
+		return execErr
+	})
+	if err != nil {
+		return 0, err
+	}
+	return result.LastInsertId()
+}
+
+// Include adjacent calendar dates for RFC3339 offsets crossing midnight.
+// The range uses the timestamp index before date() checks the exact UTC day.
+const dailyStatsQuery = `
 		SELECT
 			COUNT(*) as call_count,
 			COALESCE(SUM(input_tokens), 0) as total_input,
@@ -180,8 +217,13 @@ func (d *Database) GetDailyStats() (*DailyStats, error) {
 			COALESCE(SUM(cost_usd), 0) as total_cost,
 			COALESCE(AVG(latency_ms), 0) as avg_latency
 		FROM api_calls
-		WHERE date(timestamp) = ?
-	`, today)
+		WHERE timestamp >= date(?1, '-1 day') AND timestamp < date(?1, '+2 days')
+		  AND date(timestamp) = ?1
+	`
+
+// GetDailyStats returns aggregated stats for today
+func (d *Database) GetDailyStats() (*DailyStats, error) {
+	row := d.db.QueryRow(dailyStatsQuery, time.Now().UTC().Format(time.DateOnly))
 
 	var stats DailyStats
 	err := row.Scan(
@@ -198,8 +240,20 @@ func (d *Database) GetDailyStats() (*DailyStats, error) {
 	return &stats, nil
 }
 
+const maxPageLimit = 200
+
+func validatePageLimit(limit int) error {
+	if limit < 0 || limit > maxPageLimit {
+		return errors.New("page limit outside supported range")
+	}
+	return nil
+}
+
 // GetRecentCalls returns the most recent API calls
 func (d *Database) GetRecentCalls(limit int) ([]APICallRecord, error) {
+	if err := validatePageLimit(limit); err != nil {
+		return nil, err
+	}
 	rows, err := d.db.Query(`
 		SELECT
 			session_id, provider, model, endpoint,
@@ -217,75 +271,31 @@ func (d *Database) GetRecentCalls(limit int) ([]APICallRecord, error) {
 	defer func() { _ = rows.Close() }()
 
 	var records []APICallRecord
+	var pricing, message sql.NullString
+	var timestamp string
 	for rows.Next() {
-		var r APICallRecord
-		var provider string
-		var timestamp string
-		var inputTokens sql.NullInt64
-		var outputTokens sql.NullInt64
-		var cacheCreationInputTokens sql.NullInt64
-		var cacheReadInputTokens sql.NullInt64
-		var reasoningOutputTokens sql.NullInt64
-		var costUSD sql.NullFloat64
-		var pricingVersion sql.NullString
-		var errorMsg sql.NullString
-
-		err := rows.Scan(
-			&r.SessionID,
-			&provider,
-			&r.Model,
-			&r.Endpoint,
-			&inputTokens,
-			&outputTokens,
-			&cacheCreationInputTokens,
-			&cacheReadInputTokens,
-			&reasoningOutputTokens,
-			&r.LatencyMs,
-			&r.TTFTMs,
-			&r.StatusCode,
-			&costUSD,
-			&pricingVersion,
-			&timestamp,
-			&errorMsg,
-		)
+		if records == nil {
+			records = make([]APICallRecord, 0, limit)
+		}
+		records = append(records, APICallRecord{})
+		r := &records[len(records)-1]
+		// Scanning into pointer fields keeps SQL NULL distinct from reported zero.
+		err := rows.Scan(&r.SessionID, &r.Provider, &r.Model, &r.Endpoint,
+			&r.InputTokens, &r.OutputTokens, &r.CacheCreationInputTokens,
+			&r.CacheReadInputTokens, &r.ReasoningOutputTokens, &r.LatencyMs,
+			&r.TTFTMs, &r.StatusCode, &r.CostUSD, &pricing, &timestamp, &message)
 		if err != nil {
 			return nil, err
 		}
-
-		r.Provider = Provider(provider)
-		r.Timestamp, _ = time.Parse(time.RFC3339, timestamp)
-		if inputTokens.Valid {
-			value := int(inputTokens.Int64)
-			r.InputTokens = &value
+		r.PricingVersion, r.ErrorMessage = pricing.String, message.String
+		layout := time.RFC3339
+		if len(timestamp) > 10 && timestamp[10] == ' ' {
+			layout = time.DateTime // SQLite datetime('now') uses a UTC space separator.
 		}
-		if outputTokens.Valid {
-			value := int(outputTokens.Int64)
-			r.OutputTokens = &value
+		r.Timestamp, err = time.Parse(layout, timestamp)
+		if err != nil {
+			return nil, fmt.Errorf("parse API call timestamp: %w", err)
 		}
-		if cacheCreationInputTokens.Valid {
-			value := int(cacheCreationInputTokens.Int64)
-			r.CacheCreationInputTokens = &value
-		}
-		if cacheReadInputTokens.Valid {
-			value := int(cacheReadInputTokens.Int64)
-			r.CacheReadInputTokens = &value
-		}
-		if reasoningOutputTokens.Valid {
-			value := int(reasoningOutputTokens.Int64)
-			r.ReasoningOutputTokens = &value
-		}
-		if costUSD.Valid {
-			value := costUSD.Float64
-			r.CostUSD = &value
-		}
-		if pricingVersion.Valid {
-			r.PricingVersion = pricingVersion.String
-		}
-		if errorMsg.Valid {
-			r.ErrorMessage = errorMsg.String
-		}
-
-		records = append(records, r)
 	}
 
 	return records, rows.Err()
@@ -448,138 +458,76 @@ func initSchema(db *sql.DB) error {
 	return err
 }
 
-// runMigrations handles schema upgrades for existing databases
-func runMigrations(db *sql.DB) error {
-	// Check if task_id column exists in api_calls
-	rows, err := db.Query("PRAGMA table_info(api_calls)")
+// migrationColumns closes the schema cursor before any ALTER TABLE statement.
+func migrationColumns(db *sql.DB, table string) (map[string]bool, error) {
+	rows, err := db.Query("SELECT name FROM pragma_table_info(?)", table)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	defer func() { _ = rows.Close() }()
 
-	hasRequestID := false
-	hasTaskID := false
-	hasTabID := false
-	hasProjectPath := false
-	hasCacheCreationTokens := false
-	hasCacheReadTokens := false
-	hasReasoningTokens := false
-	hasTTFT := false
-	hasPricingVersion := false
+	columns := make(map[string]bool)
 	for rows.Next() {
-		var cid int
-		var name, ctype string
-		var notnull, pk int
-		var dflt sql.NullString
-		if err := rows.Scan(&cid, &name, &ctype, &notnull, &dflt, &pk); err != nil {
-			continue
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
 		}
-		switch name {
-		case "request_id":
-			hasRequestID = true
-		case "task_id":
-			hasTaskID = true
-		case "tab_id":
-			hasTabID = true
-		case "project_path":
-			hasProjectPath = true
-		case "cache_creation_input_tokens":
-			hasCacheCreationTokens = true
-		case "cache_read_input_tokens":
-			hasCacheReadTokens = true
-		case "reasoning_output_tokens":
-			hasReasoningTokens = true
-		case "ttft_ms":
-			hasTTFT = true
-		case "pricing_version":
-			hasPricingVersion = true
-		}
+		columns[strings.ToLower(name)] = true
 	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
+	return columns, rows.Err()
+}
 
-	correlationMigrations := []struct {
-		missing bool
-		sql     string
-	}{
-		{!hasRequestID, "ALTER TABLE api_calls ADD COLUMN request_id TEXT"},
-		{!hasTaskID, "ALTER TABLE api_calls ADD COLUMN task_id TEXT"},
-		{!hasTabID, "ALTER TABLE api_calls ADD COLUMN tab_id TEXT"},
-		{!hasProjectPath, "ALTER TABLE api_calls ADD COLUMN project_path TEXT"},
+// Check every column independently so interrupted upgrades can resume.
+func runMigrations(db *sql.DB) error {
+	type columnMigration struct {
+		name string
+		sql  string
 	}
-	for _, migration := range correlationMigrations {
-		if migration.missing {
-			if _, err := db.Exec(migration.sql); err != nil {
-				return err
+	for _, table := range []struct {
+		name    string
+		columns []columnMigration
+	}{
+		{"api_calls", []columnMigration{
+			{"request_id", "ALTER TABLE api_calls ADD COLUMN request_id TEXT"},
+			{"task_id", "ALTER TABLE api_calls ADD COLUMN task_id TEXT"},
+			{"tab_id", "ALTER TABLE api_calls ADD COLUMN tab_id TEXT"},
+			{"project_path", "ALTER TABLE api_calls ADD COLUMN project_path TEXT"},
+			{"cache_creation_input_tokens", "ALTER TABLE api_calls ADD COLUMN cache_creation_input_tokens INTEGER"},
+			{"cache_read_input_tokens", "ALTER TABLE api_calls ADD COLUMN cache_read_input_tokens INTEGER"},
+			{"reasoning_output_tokens", "ALTER TABLE api_calls ADD COLUMN reasoning_output_tokens INTEGER"},
+			{"ttft_ms", "ALTER TABLE api_calls ADD COLUMN ttft_ms INTEGER DEFAULT 0"},
+			{"pricing_version", "ALTER TABLE api_calls ADD COLUMN pricing_version TEXT"},
+			{"baseline_input_tokens", "ALTER TABLE api_calls ADD COLUMN baseline_input_tokens INTEGER"},
+			{"baseline_output_tokens", "ALTER TABLE api_calls ADD COLUMN baseline_output_tokens INTEGER"},
+			{"baseline_total_tokens", "ALTER TABLE api_calls ADD COLUMN baseline_total_tokens INTEGER"},
+			{"baseline_method", "ALTER TABLE api_calls ADD COLUMN baseline_method TEXT"},
+			{"baseline_version", "ALTER TABLE api_calls ADD COLUMN baseline_version TEXT"},
+			{"tokens_saved", "ALTER TABLE api_calls ADD COLUMN tokens_saved INTEGER"},
+		}},
+		{"task_assessments", []columnMigration{
+			{"baseline_total_tokens", "ALTER TABLE task_assessments ADD COLUMN baseline_total_tokens INTEGER"},
+			{"tokens_saved", "ALTER TABLE task_assessments ADD COLUMN tokens_saved INTEGER"},
+			{"baseline_method", "ALTER TABLE task_assessments ADD COLUMN baseline_method TEXT"},
+		}},
+	} {
+		existing, err := migrationColumns(db, table.name)
+		if err != nil {
+			return fmt.Errorf("inspect %s: %w", table.name, err)
+		}
+		for _, column := range table.columns {
+			if existing[column.name] {
+				continue
+			}
+			if _, err := db.Exec(column.sql); err != nil {
+				// Another process may have added the same column after inspection.
+				current, checkErr := migrationColumns(db, table.name)
+				if checkErr == nil && current[column.name] {
+					continue
+				}
+				return fmt.Errorf("add %s.%s: %w", table.name, column.name, errors.Join(err, checkErr))
 			}
 		}
 	}
-
-	// Each counter migrates on its own flag. Gating all three behind the
-	// presence of cache_creation_input_tokens stranded databases that had it
-	// but not the other two, and no later upgrade would ever add them.
-	cacheTokenMigrations := []struct {
-		missing bool
-		sql     string
-	}{
-		{!hasCacheCreationTokens, "ALTER TABLE api_calls ADD COLUMN cache_creation_input_tokens INTEGER"},
-		{!hasCacheReadTokens, "ALTER TABLE api_calls ADD COLUMN cache_read_input_tokens INTEGER"},
-		{!hasReasoningTokens, "ALTER TABLE api_calls ADD COLUMN reasoning_output_tokens INTEGER"},
-	}
-	for _, migration := range cacheTokenMigrations {
-		if migration.missing {
-			if _, err := db.Exec(migration.sql); err != nil {
-				return err
-			}
-		}
-	}
-
-	if !hasTTFT {
-		_, _ = db.Exec("ALTER TABLE api_calls ADD COLUMN ttft_ms INTEGER DEFAULT 0")
-	}
-
-	if !hasPricingVersion {
-		_, _ = db.Exec("ALTER TABLE api_calls ADD COLUMN pricing_version TEXT")
-	}
-
-	// v1.2 migrations: Add baseline fields to api_calls
-	baselineMigrations := []string{
-		"ALTER TABLE api_calls ADD COLUMN baseline_input_tokens INTEGER",
-		"ALTER TABLE api_calls ADD COLUMN baseline_output_tokens INTEGER",
-		"ALTER TABLE api_calls ADD COLUMN baseline_total_tokens INTEGER",
-		"ALTER TABLE api_calls ADD COLUMN baseline_method TEXT",
-		"ALTER TABLE api_calls ADD COLUMN baseline_version TEXT",
-		"ALTER TABLE api_calls ADD COLUMN tokens_saved INTEGER",
-	}
-	for _, m := range baselineMigrations {
-		_, _ = db.Exec(m) // Ignore errors for columns that may already exist
-	}
-
-	// v1.2: Add baseline fields to task_assessments
-	assessmentMigrations := []string{
-		"ALTER TABLE task_assessments ADD COLUMN baseline_total_tokens INTEGER",
-		"ALTER TABLE task_assessments ADD COLUMN tokens_saved INTEGER",
-		"ALTER TABLE task_assessments ADD COLUMN baseline_method TEXT",
-	}
-	for _, m := range assessmentMigrations {
-		_, _ = db.Exec(m) // Ignore errors for columns that may already exist
-	}
-
-	// Create model_output_stats table if it doesn't exist (for older databases)
-	_, _ = db.Exec(`
-		CREATE TABLE IF NOT EXISTS model_output_stats (
-			model TEXT PRIMARY KEY,
-			total_calls INTEGER DEFAULT 0,
-			total_output INTEGER DEFAULT 0,
-			avg_output REAL DEFAULT 0,
-			last_updated TEXT DEFAULT (datetime('now'))
-		)
-	`)
-
 	return nil
 }
 
@@ -590,15 +538,43 @@ func (d *Database) Ping() error {
 
 // --- Task Methods ---
 
-// InsertTask creates a new task record
-func (d *Database) InsertTask(task *Task) error {
+// saveTaskStart commits the replacement and its provisional calls together.
+func (d *Database) saveTaskStart(task, prior *Task, pending []string) error {
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := tx.Rollback(); err != nil && err != sql.ErrTxDone {
+			reportTaskError("RollbackTaskStart", err)
+		}
+	}()
+	if prior != nil {
+		if err := updateTask(tx, prior); err != nil {
+			return err
+		}
+	}
+	if err := insertTask(tx, task); err != nil {
+		return err
+	}
+	if err := assignPendingCalls(tx, pending, task.ID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+type taskWriter interface {
+	Exec(string, ...any) (sql.Result, error)
+}
+
+func insertTask(tx *sql.Tx, task *Task) error {
 	var completedAt *string
 	if task.CompletedAt != nil {
 		s := task.CompletedAt.UTC().Format(time.RFC3339)
 		completedAt = &s
 	}
 
-	_, err := d.db.Exec(`
+	_, err := tx.Exec(`
 		INSERT INTO tasks (
 			id, candidate_id, tab_id, session_id, project_path,
 			name, state, start_method, trigger, started_at, completed_at
@@ -621,13 +597,17 @@ func (d *Database) InsertTask(task *Task) error {
 
 // UpdateTask updates an existing task record
 func (d *Database) UpdateTask(task *Task) error {
+	return updateTask(d.db, task)
+}
+
+func updateTask(writer taskWriter, task *Task) error {
 	var completedAt *string
 	if task.CompletedAt != nil {
 		s := task.CompletedAt.UTC().Format(time.RFC3339)
 		completedAt = &s
 	}
 
-	_, err := d.db.Exec(`
+	result, err := writer.Exec(`
 		UPDATE tasks SET
 			name = ?,
 			state = ?,
@@ -639,6 +619,13 @@ func (d *Database) UpdateTask(task *Task) error {
 		completedAt,
 		task.ID,
 	)
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err == nil && rows != 1 {
+		return sql.ErrNoRows
+	}
 	return err
 }
 
@@ -661,56 +648,21 @@ func (d *Database) GetTaskMetrics(taskID string) (*TaskMetrics, error) {
 	return &metrics, nil
 }
 
-// UpdateCallTaskID updates the task_id for an API call
-func (d *Database) UpdateCallTaskID(callID string, taskID string) error {
-	_, err := d.db.Exec(`UPDATE api_calls SET task_id = ? WHERE id = ?`, taskID, callID)
-	return err
+// updateCallTasks keeps the SQL and parameter count independent of batch size.
+func (d *Database) updateCallTasks(ids []string, taskID string) error {
+	return assignPendingCalls(d.db, ids, taskID)
 }
 
-// InsertAPICallWithTask inserts an API call with task correlation
-func (d *Database) InsertAPICallWithTask(record *APICallRecord, taskID, tabID, projectPath string) (int64, error) {
-	if record.RequestID == "" {
-		record.RequestID = rand.Text()
+func assignPendingCalls(writer taskWriter, ids []string, taskID string) error {
+	if len(ids) == 0 {
+		return nil
 	}
-	var result sql.Result
-	err := retryOnBusy(func() error {
-		var execErr error
-		result, execErr = d.db.Exec(`
-		INSERT INTO api_calls (
-			request_id, session_id, provider, model, endpoint,
-			input_tokens, output_tokens,
-			cache_creation_input_tokens, cache_read_input_tokens, reasoning_output_tokens,
-			latency_ms, ttft_ms, status_code,
-			cost_usd, pricing_version, timestamp, error_message, task_id, tab_id, project_path
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`,
-			record.RequestID,
-			record.SessionID,
-			string(record.Provider),
-			record.Model,
-			record.Endpoint,
-			record.InputTokens,
-			record.OutputTokens,
-			record.CacheCreationInputTokens,
-			record.CacheReadInputTokens,
-			record.ReasoningOutputTokens,
-			record.LatencyMs,
-			record.TTFTMs,
-			record.StatusCode,
-			record.CostUSD,
-			record.PricingVersion,
-			record.Timestamp.UTC().Format(time.RFC3339),
-			record.ErrorMessage,
-			taskID,
-			tabID,
-			projectPath,
-		)
-		return execErr
-	})
+	encoded, err := json.Marshal(ids)
 	if err != nil {
-		return 0, err
+		return err
 	}
-	return result.LastInsertId()
+	_, err = writer.Exec("UPDATE api_calls SET task_id = ? WHERE id IN (SELECT value FROM json_each(?))", taskID, string(encoded))
+	return err
 }
 
 // InsertEvent stores an event in the database
@@ -724,6 +676,9 @@ func (d *Database) InsertEvent(eventType string, data []byte) error {
 
 // GetEvents retrieves recent events with pagination
 func (d *Database) GetEvents(limit, offset int) ([]Event, int, error) {
+	if err := validatePageLimit(limit); err != nil {
+		return nil, 0, err
+	}
 	// Get total count
 	var total int
 	err := d.db.QueryRow(`SELECT COUNT(*) FROM events`).Scan(&total)
@@ -747,11 +702,13 @@ func (d *Database) GetEvents(limit, offset int) ([]Event, int, error) {
 	for rows.Next() {
 		var eventType, data, timestamp string
 		if err := rows.Scan(&eventType, &data, &timestamp); err != nil {
-			continue
+			return nil, 0, fmt.Errorf("scan event: %w", err)
 		}
 
 		var eventData interface{}
-		_ = json.Unmarshal([]byte(data), &eventData)
+		if err := json.Unmarshal([]byte(data), &eventData); err != nil {
+			return nil, 0, fmt.Errorf("decode event data: %w", err)
+		}
 
 		events = append(events, Event{
 			Type:      eventType,
@@ -764,73 +721,6 @@ func (d *Database) GetEvents(limit, offset int) ([]Event, int, error) {
 }
 
 // --- v1.2 Baseline Methods ---
-
-// InsertAPICallWithBaseline inserts an API call with task and baseline data
-func (d *Database) InsertAPICallWithBaseline(record *APICallRecord, taskID, tabID, projectPath string, baseline *BaselineEstimate) (int64, error) {
-	if record.RequestID == "" {
-		record.RequestID = rand.Text()
-	}
-	var baselineInput, baselineOutput, baselineTotal, tokensSaved *int
-	var baselineMethod, baselineVersion *string
-
-	if baseline != nil {
-		baselineInput = &baseline.InputTokens
-		baselineOutput = &baseline.OutputTokens
-		baselineTotal = &baseline.TotalTokens
-		tokensSaved = &baseline.TokensSaved
-		method := string(baseline.Method)
-		baselineMethod = &method
-		baselineVersion = &baseline.Version
-	}
-
-	var result sql.Result
-	err := retryOnBusy(func() error {
-		var execErr error
-		result, execErr = d.db.Exec(`
-		INSERT INTO api_calls (
-			request_id, session_id, provider, model, endpoint,
-			input_tokens, output_tokens,
-			cache_creation_input_tokens, cache_read_input_tokens, reasoning_output_tokens,
-			latency_ms, ttft_ms, status_code,
-			cost_usd, pricing_version, timestamp, error_message, task_id, tab_id, project_path,
-			baseline_input_tokens, baseline_output_tokens, baseline_total_tokens,
-			baseline_method, baseline_version, tokens_saved
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`,
-			record.RequestID,
-			record.SessionID,
-			string(record.Provider),
-			record.Model,
-			record.Endpoint,
-			record.InputTokens,
-			record.OutputTokens,
-			record.CacheCreationInputTokens,
-			record.CacheReadInputTokens,
-			record.ReasoningOutputTokens,
-			record.LatencyMs,
-			record.TTFTMs,
-			record.StatusCode,
-			record.CostUSD,
-			record.PricingVersion,
-			record.Timestamp.UTC().Format(time.RFC3339),
-			record.ErrorMessage,
-			taskID,
-			tabID,
-			projectPath,
-			baselineInput,
-			baselineOutput,
-			baselineTotal,
-			baselineMethod,
-			baselineVersion,
-			tokensSaved,
-		)
-		return execErr
-	})
-	if err != nil {
-		return 0, err
-	}
-	return result.LastInsertId()
-}
 
 // GetTaskBaselineMetrics returns aggregated baseline metrics for a task
 func (d *Database) GetTaskBaselineMetrics(taskID string) (*TaskBaselineMetrics, error) {
@@ -858,8 +748,8 @@ type TaskBaselineMetrics struct {
 	BaselineCallCount   int
 }
 
-// InsertTaskAssessmentWithBaseline records a task assessment with baseline data
-func (d *Database) InsertTaskAssessmentWithBaseline(assessment *TaskAssessment, baseline *TaskBaselineMetrics) error {
+// saveAssessment publishes both database changes or neither.
+func (d *Database) saveAssessment(assessment *TaskAssessment, baseline *TaskBaselineMetrics) error {
 	approved := 0
 	if assessment.Approved {
 		approved = 1
@@ -874,7 +764,16 @@ func (d *Database) InsertTaskAssessmentWithBaseline(assessment *TaskAssessment, 
 		baselineMethod = &method
 	}
 
-	_, err := d.db.Exec(`
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := tx.Rollback(); err != nil && err != sql.ErrTxDone {
+			reportTaskError("RollbackAssessment", err)
+		}
+	}()
+	_, err = tx.Exec(`
 		INSERT INTO task_assessments (
 			task_id, approved, note, total_api_calls,
 			total_tokens, total_cost_usd, duration_seconds, assessed_at,
@@ -893,5 +792,19 @@ func (d *Database) InsertTaskAssessmentWithBaseline(assessment *TaskAssessment, 
 		tokensSaved,
 		baselineMethod,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	result, err := tx.Exec("UPDATE tasks SET state = ?, completed_at = ? WHERE id = ? AND state = ?", string(TaskStateCompleted), assessment.AssessedAt.UTC().Format(time.RFC3339), assessment.TaskID, string(TaskStateActive))
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return sql.ErrNoRows
+	}
+	return tx.Commit()
 }

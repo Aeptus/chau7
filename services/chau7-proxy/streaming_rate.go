@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"io"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -22,50 +21,20 @@ type streamRateSample struct {
 }
 
 // streamingRateObserver converts provider SSE text deltas into a short-window
-// estimate. It only emits counters; incomplete SSE framing is held in a bounded
-// transient buffer until the next line arrives.
+// estimate. It only emits counters and never stores text.
 type streamingRateObserver struct {
 	provider Provider
 	tabID    string
 	model    string
 	notifier *IPCNotifier
 
-	lines           sseLineBuffer
 	textRunes       int
 	samples         []streamRateSample
 	lastEmittedAt   time.Time
 	lastEmittedToks int
 }
 
-func newStreamingRateObserver(
-	provider Provider,
-	tabID string,
-	model string,
-	notifier *IPCNotifier,
-) io.Writer {
-	return &streamingRateObserver{
-		provider: provider,
-		tabID:    tabID,
-		model:    model,
-		notifier: notifier,
-	}
-}
-
-func (o *streamingRateObserver) Write(chunk []byte) (int, error) {
-	length := len(chunk)
-	o.lines.consume(chunk, o.consumeSSELine)
-	if len(o.lines.pending) > maxPendingSSELineBytes {
-		o.lines.pending = nil
-	}
-	return length, nil
-}
-
-func (o *streamingRateObserver) consumeSSELine(line []byte) {
-	data := sseData(line)
-	if len(data) == 0 {
-		return
-	}
-	text := streamingTextDelta(o.provider, data)
+func (o *streamingRateObserver) observe(text string) {
 	if text == "" {
 		return
 	}

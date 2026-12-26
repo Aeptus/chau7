@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -57,6 +58,21 @@ func newUpstreamHTTPClient() *http.Client {
 	}
 }
 
+// Limit the initial reservation from untrusted Content-Length headers. Larger
+// and chunked bodies keep the existing read-to-EOF path without a size limit.
+const maxBodyReservation = 1 << 20
+
+func readProxyRequest(r *http.Request) ([]byte, error) {
+	if r.ContentLength <= bytes.MinRead || r.ContentLength > maxBodyReservation {
+		return io.ReadAll(r.Body)
+	}
+	var body bytes.Buffer
+	// ReadFrom needs MinRead bytes free to check EOF without growing again.
+	body.Grow(int(r.ContentLength) + bytes.MinRead)
+	_, err := body.ReadFrom(r.Body)
+	return body.Bytes(), err
+}
+
 // ServeHTTP handles incoming HTTP requests
 func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := applyPathCorrelation(r); err != nil {
@@ -79,7 +95,7 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	headers := ExtractCorrelationHeaders(r)
 
 	// Read request body
-	bodyBytes, err := io.ReadAll(r.Body)
+	bodyBytes, err := readProxyRequest(r)
 	if err != nil {
 		http.Error(w, "Failed to read request body", http.StatusBadRequest)
 		return
@@ -89,33 +105,30 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Inject per-project content into the request body before forwarding.
 	// This must happen before prompt preview extraction so that the preview
 	// reflects the injected content and before the upstream request is built.
+	provider := DetectProvider(r)
 	if p.injector != nil && headers.Project != "" {
-		bodyBytes = p.injector.InjectContent(DetectProvider(r), bodyBytes, headers.Project, headers)
+		bodyBytes = p.injector.InjectContent(provider, bodyBytes, headers.Project, headers)
 	}
 
-	// Extract prompt preview for task naming (first 500 chars)
-	promptPreview := extractPromptPreview(bodyBytes, p.config.LogPrompts)
+	promptPreview, model := requestDetails(provider, bodyBytes, p.config.LogPrompts)
 
 	// Process through task manager to get task ID
-	taskID, _ := p.taskManager.ProcessAPICall(headers, promptPreview)
+	taskID, pending, taskErr := p.taskManager.ProcessAPICall(headers, promptPreview)
+	if taskErr != nil {
+		// Tracking is secondary to forwarding the upstream request.
+		reportTaskError("ProcessAPICall", taskErr)
+		taskID = ""
+	}
 
 	// Handle candidate: prefix (provisional assignment during grace period)
 	actualTaskID := taskID
-	if strings.HasPrefix(taskID, "candidate:") {
+	if pending != nil {
 		// During grace period, track the call for potential reassignment
 		actualTaskID = "" // Will be updated when candidate is confirmed/dismissed
 	}
 
-	// Detect provider from request
-	provider := DetectProvider(r)
 	upstreamURL := GetUpstreamURL(provider, r)
-
-	// Extract request metadata
-	reqMeta := ExtractRequestMetadata(provider, bodyBytes)
-
-	// For Gemini, model is in the path
-	model := reqMeta.Model
-	if model == "" && provider == ProviderGemini {
+	if provider == ProviderGemini {
 		model = ExtractModelFromPath(r.URL.Path)
 	}
 
@@ -134,7 +147,7 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Copy headers, but strip X-Chau7-* headers before forwarding
-	copyHeadersFiltered(r.Header, upstream.Header)
+	copyHeaders(r.Header, upstream.Header, true)
 
 	// Forward the request
 	resp, err := p.client.Do(upstream) // #nosec G704 -- GetUpstreamURL fixes the origin to the configured provider table or chatgpt.com; incoming path/query cannot select a host
@@ -146,27 +159,27 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = resp.Body.Close() }()
 
 	// Copy response headers
-	copyHeaders(resp.Header, w.Header())
+	copyHeaders(resp.Header, w.Header(), false)
 	w.WriteHeader(resp.StatusCode)
 
 	// Stream response while capturing metadata. The observer only counts
 	// generated text deltas; it never stores or forwards response content.
-	isStreaming := IsStreamingRequest(provider, bodyBytes) ||
-		strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
+	isStreaming := strings.HasPrefix(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") ||
+		IsStreamingRequest(provider, bodyBytes)
 	var responseBuffer bytes.Buffer
 	fbr := &firstByteReader{reader: resp.Body, start: startTime}
 	var streamingMetadata *streamingMetadataObserver
-	captureWriters := []io.Writer{&responseBuffer}
+	capture := io.Writer(&responseBuffer)
 	if isStreaming {
 		streamingMetadata = &streamingMetadataObserver{provider: provider}
-		captureWriters[0] = streamingMetadata
+		capture = streamingMetadata
+		if headers.TabID != "" && headers.TabID != "default" && p.ipc != nil && p.ipc.socketPath != "" {
+			streamingMetadata.rate = &streamingRateObserver{provider: provider, tabID: headers.TabID, model: model, notifier: p.ipc}
+		}
+	} else if resp.Body != http.NoBody && resp.ContentLength > 0 && resp.ContentLength <= maxBodyReservation {
+		responseBuffer.Grow(int(resp.ContentLength))
 	}
-	if isStreaming && headers.TabID != "" && headers.TabID != "default" && p.ipc != nil {
-		captureWriters = append(captureWriters, newStreamingRateObserver(
-			provider, headers.TabID, model, p.ipc,
-		))
-	}
-	tee := io.TeeReader(fbr, io.MultiWriter(captureWriters...))
+	tee := io.TeeReader(fbr, capture)
 
 	// Copy response body to the client. Active SSE responses must flush every
 	// upstream read so provider events and keepalives reach the CLI immediately.
@@ -301,8 +314,9 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// If this call was made during candidate grace period, track it for potential reassignment
-	if strings.HasPrefix(taskID, "candidate:") && callID > 0 {
-		p.taskManager.AddPendingCall(headers.TabID, strconv.FormatInt(callID, 10))
+	if pending != nil && err == nil && callID > 0 {
+		actualTaskID, taskErr = p.taskManager.finishPendingCall(pending, strconv.FormatInt(callID, 10))
+		reportTaskError("FinishPendingCall", taskErr)
 	}
 
 	// Notify host application via IPC with task context
@@ -400,97 +414,73 @@ func (p *ProxyHandler) recordAttribution(projectPath string) {
 	}
 }
 
-// copyHeaders copies headers from src to dst
-// This preserves all headers including authentication
-func copyHeaders(src, dst http.Header) {
-	for key, values := range src {
-		// Skip hop-by-hop headers
-		if isHopByHopHeader(key) {
+// Copy end-to-end headers. Only upstream requests strip local correlation.
+func copyHeaders(src, dst http.Header, stripCorrelation bool) {
+	for name, values := range src {
+		key := http.CanonicalHeaderKey(name)
+		if len(values) == 0 || isHopByHopHeader(key) || (stripCorrelation && IsCorrelationHeader(key)) {
 			continue
 		}
-		for _, v := range values {
-			dst.Add(key, v)
-		}
+		dst[key] = append(dst[key], values...)
 	}
 }
 
-// copyHeadersFiltered copies headers but strips X-Chau7-* correlation headers
-func copyHeadersFiltered(src, dst http.Header) {
-	for key, values := range src {
-		// Skip hop-by-hop headers
-		if isHopByHopHeader(key) {
-			continue
-		}
-		// Skip Chau7 correlation headers
-		if IsCorrelationHeader(key) {
-			continue
-		}
-		for _, v := range values {
-			dst.Add(key, v)
-		}
-	}
-}
-
-// isHopByHopHeader returns true for headers that should not be forwarded
 func isHopByHopHeader(header string) bool {
-	hopByHop := map[string]bool{
-		"Connection":          true,
-		"Keep-Alive":          true,
-		"Proxy-Authenticate":  true,
-		"Proxy-Authorization": true,
-		"Te":                  true,
-		"Trailers":            true,
-		"Transfer-Encoding":   true,
-		"Upgrade":             true,
+	switch header {
+	case "Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization",
+		"Te", "Trailers", "Transfer-Encoding", "Upgrade":
+		return true
 	}
-	return hopByHop[header]
+	return false
 }
 
-// extractPromptPreview extracts the first N characters of the prompt for task naming
-func extractPromptPreview(body []byte, verbose bool) string {
-	// Try to parse as JSON and extract the prompt/messages
-	type Message struct {
-		Role    string `json:"role"`
-		Content string `json:"content"`
+// Project the two fields used during forwarding in one pass. In particular,
+// Responses inputs can contain the entire conversation and tool outputs.
+func requestDetails(provider Provider, body []byte, verbose bool) (preview, model string) {
+	type promptFields struct {
+		Prompt   string `json:"prompt"`
+		Messages []struct {
+			Role    string `json:"role"`
+			Content string `json:"content"`
+		} `json:"messages"`
 	}
-	type Request struct {
-		Prompt   string    `json:"prompt"`
-		Messages []Message `json:"messages"`
+	var req struct {
+		promptFields
+		Model           string `json:"model"`
+		MaxTokens       int    `json:"max_tokens"`
+		MaxOutputTokens int    `json:"max_output_tokens"`
 	}
-
-	var req Request
 	if err := json.Unmarshal(body, &req); err != nil {
-		return ""
+		// A multipart message suppresses the preview, but its model still
+		// matters for billing. Conversely a bad token limit needn't hide a prompt.
+		mismatch, ok := err.(*json.UnmarshalTypeError)
+		if !ok {
+			return "", ""
+		}
+		model = ExtractRequestMetadata(provider, body).Model
+		if strings.HasPrefix(mismatch.Field, "messages") || mismatch.Field == "prompt" {
+			return "", model
+		}
+		var fields promptFields
+		if json.Unmarshal(body, &fields) != nil {
+			return "", model
+		}
+		req.promptFields = fields
+	} else if provider == ProviderAnthropic || provider == ProviderOpenAI {
+		model = req.Model
 	}
-
-	var prompt string
-
-	// Try prompt field (older API)
-	if req.Prompt != "" {
-		prompt = req.Prompt
-	}
-
-	// Try messages array (chat API)
-	if len(req.Messages) > 0 {
-		// Get the last user message
-		for i := len(req.Messages) - 1; i >= 0; i-- {
-			if req.Messages[i].Role == "user" {
-				prompt = req.Messages[i].Content
-				break
-			}
+	preview = req.Prompt
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" {
+			preview = req.Messages[i].Content
+			break
 		}
 	}
-
-	// Limit length
-	maxLen := 500
-	if !verbose {
-		maxLen = 200
+	limit := 200
+	if verbose {
+		limit = 500
 	}
-	if len(prompt) > maxLen {
-		prompt = prompt[:maxLen]
-	}
-
-	return prompt
+	return preview[:min(len(preview), limit)], model
 }
 
 // isWebSocketUpgrade returns true when the request is an HTTP/1.1 WebSocket handshake.
@@ -533,7 +523,11 @@ func (p *ProxyHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Connect to upstream over TLS
-	tlsConn, err := tls.Dial("tcp", host+":"+port, &tls.Config{ServerName: host})
+	dialer := tls.Dialer{
+		NetDialer: &net.Dialer{Timeout: 30 * time.Second},
+		Config:    &tls.Config{ServerName: host},
+	}
+	tlsConn, err := dialer.DialContext(r.Context(), "tcp", net.JoinHostPort(host, port))
 	if err != nil {
 		diagnosticLogf("[ERROR] WebSocket: TLS dial failed: %v", err)
 		http.Error(w, "Upstream connection failed", http.StatusBadGateway)

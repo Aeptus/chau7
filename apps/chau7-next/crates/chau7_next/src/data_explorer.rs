@@ -106,7 +106,6 @@ impl Global for SourceGlobal {}
 
 /// Hook for the telemetry and history stores: the Data Explorer reads from
 /// `source` from now on.
-#[allow(dead_code)]
 pub fn set_source(source: Arc<dyn ExplorerSource>, cx: &mut App) {
     cx.set_global(SourceGlobal(source));
 }

@@ -9,13 +9,13 @@
     "test": "node --test test/*.test.js",
     "format:check": "prettier --check 'src/**/*.{js,json}'",
     "format:write": "prettier --write 'src/**/*.{js,json}'",
-    "build": "wrangler deploy --dry-run",
+    "build": "node ../../scripts/quality/worker-build.mjs",
     "deploy": "wrangler deploy",
     "cutover": "bash Scripts/cutover-from-legacy-relay.sh"
   },
   "devDependencies": {
-    "prettier": "3.10.1",
-    "wrangler": "4.167.0"
+    "prettier": "3.10.3",
+    "wrangler": "4.176.2"
   },
   "overrides": {
     "sharp": "0.35.5",

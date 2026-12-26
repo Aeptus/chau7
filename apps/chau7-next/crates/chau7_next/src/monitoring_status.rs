@@ -42,7 +42,6 @@ impl MonitoringStatus {
 
     /// Change the status; open windows redraw. The monitors call this when
     /// they start or stop.
-    #[allow(dead_code)]
     pub fn update(cx: &mut App, change: impl FnOnce(&mut MonitoringStatus)) {
         let mut status = Self::get(cx);
         change(&mut status);

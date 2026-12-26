@@ -16,40 +16,60 @@ ci_require_cmd cargo "Install Rust via rustup."
 ci_require_cmd go "Install Go 1.25+."
 ci_require_cmd npm "Install Node.js and npm."
 ci_require_cmd node "Install Node.js and npm."
-ci_require_cmd_strict shellcheck "Install shellcheck (for example: brew install shellcheck)."
-ci_require_cmd_strict ruff "Install ruff (for example: brew install ruff)."
-ci_require_cmd_strict golangci-lint "Install golangci-lint (for example: brew install golangci-lint)."
-ci_require_cmd_strict jscpd "Install jscpd (for example: npm install -g jscpd)."
-ci_require_cmd_strict cargo-deny "Install cargo-deny (for example: cargo install cargo-deny)."
+ci_require_cmd shellcheck "Install shellcheck (for example: brew install shellcheck)."
+ci_require_cmd ruff "Install ruff (for example: brew install ruff)."
+ci_require_cmd golangci-lint "Install golangci-lint (for example: brew install golangci-lint)."
+ci_require_cmd jscpd "Install jscpd (for example: npm install -g jscpd)."
+ci_require_cmd cargo-deny "Install cargo-deny (for example: cargo install cargo-deny)."
 
-ci_run_in "Swift format check (Chau7Core)" "apps/chau7-ios/Chau7Core" swiftformat Sources Tests --lint
-ci_run_in "Swift lint (Chau7Core)" "apps/chau7-ios/Chau7Core" swiftlint lint --strict
-# --jobs is capped: uncapped swift-frontend fan-out saturates memory next to
-# the running Chau7 app and jetsam then SIGKILLs it (JetsamEvent 2026-07-03).
-ci_run_in "Swift test (Chau7Core)" "apps/chau7-ios/Chau7Core" "$SWIFT_BIN" test --jobs "${CHAU7_SWIFT_JOBS:-3}"
+# Keep the two memory-heavy compilers sequential. Launch both groups outside
+# conditionals so Bash still exits each one on the first failed command.
+{
+  ci_run_in "Swift format check (Chau7Core)" "apps/chau7-ios/Chau7Core" swiftformat Sources Tests --lint
+  ci_run_in "Swift lint (Chau7Core)" "apps/chau7-ios/Chau7Core" swiftlint lint --strict
+  # --jobs is capped: uncapped swift-frontend fan-out saturates memory next to
+  # the running Chau7 app and jetsam then SIGKILLs it (JetsamEvent 2026-07-03).
+  ci_run_in "Swift test (Chau7Core)" "apps/chau7-ios/Chau7Core" "$SWIFT_BIN" test --jobs "${CHAU7_SWIFT_JOBS:-3}"
 
-ci_run_in "Rust format check" "crates" cargo fmt --all --check
-ci_run_in "Rust clippy" "crates" cargo clippy --workspace --all-targets --all-features -- -D warnings
-ci_run_in "Rust test" "crates" cargo test --workspace --all-features
-ci_run_in "Rust dependency audit (cargo deny)" "crates" cargo deny --all-features check
+  if [[ "${CHAU7_CARGO_FETCHED:-}" != true ]]; then
+    ci_run_in "Rust dependencies" "crates" cargo fetch --locked
+  fi
+  ci_run_in "Rust format check" "crates" cargo fmt --all --check
+  ci_run_in "Rust clippy" "crates" env CARGO_NET_OFFLINE=true cargo clippy --frozen --workspace --all-targets --all-features -- -D warnings
+  ci_run_in "Rust test" "crates" env CARGO_NET_OFFLINE=true cargo test --frozen --workspace --all-features
+  ci_run_in "Rust dependency audit (cargo deny)" "crates" cargo deny --all-features check
+} &
+native_pid=$!
 
-ci_gofmt_check_dir "services/chau7-proxy" "Go format check (chau7-proxy)"
-ci_go_vet_dir "services/chau7-proxy" "Go vet (chau7-proxy)"
-ci_golangci_lint_dir "services/chau7-proxy" "Go lint (chau7-proxy)"
-ci_go_test_dir "services/chau7-proxy" "Go test (chau7-proxy)"
+{
+  # Share the Go linter cache serially and give Relay a single install owner.
+  for service in chau7-proxy chau7-remote; do
+    dir="services/$service"
+    ci_gofmt_check_dir "$dir" "Go format check ($service)"
+    ci_run_in "Go vet ($service)" "$dir" go vet ./...
+    ci_golangci_lint_dir "$dir" "Go lint ($service)"
+    ci_run_in "Go test ($service)" "$dir" go test -race ./...
+  done
 
-ci_gofmt_check_dir "services/chau7-remote" "Go format check (chau7-remote)"
-ci_go_vet_dir "services/chau7-remote" "Go vet (chau7-remote)"
-ci_golangci_lint_dir "services/chau7-remote" "Go lint (chau7-remote)"
-ci_go_test_dir "services/chau7-remote" "Go test (chau7-remote)"
+  ci_relay_ensure_deps
+  ci_run_in "Relay test" "services/chau7-relay" npm test
+  ci_run_in "Relay build" "services/chau7-relay" npm run build
+  "$SCRIPT_DIR/ci-local-relay-ts"
 
-ci_relay_ensure_deps
-ci_run_in "Relay test" "services/chau7-relay" npm test
-ci_run_in "Relay build" "services/chau7-relay" npm run build
-"$SCRIPT_DIR/ci-local-relay-ts"
+  ci_ruff_check_dir "scripts" "Ruff (scripts/)"
+  ci_shellcheck_tracked "Shellcheck (all tracked .sh)"
+  ci_run_in "Duplication (jscpd)" "." node scripts/quality/run-duplication.mjs
+} &
+services_pid=$!
 
-ci_ruff_check_dir "scripts" "Ruff (scripts/)"
-ci_shellcheck_tracked "Shellcheck (all tracked .sh)"
-ci_run_in "Duplication (jscpd)" "." node scripts/quality/run-duplication.mjs
+# Bash 3.2 has no wait -n. Always reap both and preserve both diagnostics.
+native=0
+services=0
+wait "$native_pid" || native=$?
+wait "$services_pid" || services=$?
+if (( native || services )); then
+  printf 'Full local CI failed (native=%d services=%d)\n' "$native" "$services" >&2
+  exit "$((native ? native : services))"
+fi
 
 ci_success "Full local CI passed."

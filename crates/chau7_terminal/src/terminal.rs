@@ -1748,16 +1748,7 @@ impl Chau7Terminal {
         let fold_width = display_cols as usize;
         let theme = self.theme_colors.read().clone();
 
-        let (
-            mut cells,
-            mut clusters,
-            out_cells,
-            out_clusters,
-            row_offsets,
-            cols,
-            rows,
-            display_cursor,
-        ) = {
+        let (cells, clusters, row_offsets, cols, rows, display_cursor) = {
             let term = self.term.lock();
             let grid = term.grid();
             let cursor_visible = term.mode().contains(TermMode::SHOW_CURSOR);
@@ -1803,11 +1794,14 @@ impl Chau7Terminal {
                 }
             }
 
-            // ── Fold ────────────────────────────────────────────────────
-            // Group physical rows into logical lines, then lay each logical line
-            // out at `display_cols` width.
-            let mut out_cells: Vec<CellData> = Vec::with_capacity(total_cells);
-            let mut out_clusters: Vec<u8> = Vec::with_capacity(total_cells);
+            // The snapshot now owns everything needed for folding.
+            drop(hyperlinks);
+            drop(term);
+
+            // Folding only removes cells. Compact the pooled snapshot in source
+            // order so neither write cursor can overtake unread cells or bytes.
+            let mut kept_cells = 0;
+            let mut kept_bytes = 0;
             let mut row_offsets: Vec<u32> = vec![0];
             let mut display_cursor = None;
             // A cursor on a wide continuation highlights its grapheme's owner.
@@ -1819,44 +1813,6 @@ impl Chau7Terminal {
                 }
             });
 
-            // Copy a source cell into the output buffers, re-basing the cluster
-            // offset into the output cluster buffer.
-            fn push_cell(
-                cell: &CellData,
-                source_clusters: &[u8],
-                out_cells: &mut Vec<CellData>,
-                out_clusters: &mut Vec<u8>,
-            ) {
-                let start = cell.cluster_offset as usize;
-                let end = start + cell.cluster_len as usize;
-                // CellData is intentionally not Copy (it crosses the FFI
-                // boundary), so the fold rebuilds it field-wise. Only the cluster
-                // offset changes: it is re-based into the output buffer.
-                let mut cluster_len = cell.cluster_len;
-                let mut cluster_offset = cell.cluster_offset;
-                if cell.cluster_len > 0 && end <= source_clusters.len() {
-                    cluster_offset = out_clusters.len() as u32;
-                    out_clusters.extend_from_slice(&source_clusters[start..end]);
-                } else {
-                    cluster_len = 0;
-                }
-                out_cells.push(CellData {
-                    cluster_offset,
-                    fg_r: cell.fg_r,
-                    fg_g: cell.fg_g,
-                    fg_b: cell.fg_b,
-                    bg_r: cell.bg_r,
-                    bg_g: cell.bg_g,
-                    bg_b: cell.bg_b,
-                    cluster_len,
-                    width: cell.width,
-                    continuation: cell.continuation,
-                    flags: cell.flags,
-                    underline_style: cell.underline_style,
-                    link_id: cell.link_id,
-                });
-            }
-
             let mut pending_blank_rows = 0usize;
             let mut row = 0usize;
             while row < rows {
@@ -1867,30 +1823,25 @@ impl Chau7Terminal {
                     line_end += 1;
                 }
 
-                // Find the last non-blank cell in the logical line so trailing
-                // padding does not create empty display rows.
-                let mut last_content = None;
-                for r in line_start..line_end {
-                    for c in 0..cols {
-                        let idx = r * cols + c;
+                // Search back from the margin and keep the continuation
+                // of a final wide glyph.
+                let line_begin = line_start * cols;
+                let limit = line_end * cols;
+                let mut content_end = (line_begin..limit)
+                    .rfind(|&idx| {
                         let cell = &cells[idx];
-                        if cell.cluster_len > 0 && !Self::cell_is_space(cell, &clusters) {
-                            // Include the continuation of a final wide glyph.
-                            last_content =
-                                Some((idx + usize::from(cell.width.max(1))).min(line_end * cols));
-                        }
-                    }
-                }
-
-                let mut content_end = last_content.unwrap_or(line_start * cols);
-                if let Some(cursor) = source_cursor
-                    .filter(|index| *index >= line_start * cols && *index < line_end * cols)
+                        cell.cluster_len != 0 && !Self::cell_is_space(cell, &clusters)
+                    })
+                    .map_or(line_begin, |idx| {
+                        (idx + usize::from(cells[idx].width.max(1))).min(limit)
+                    });
+                if let Some(cursor) =
+                    source_cursor.filter(|index| (line_begin..limit).contains(index))
                 {
                     // Retain spaces through the cursor, including an otherwise
                     // empty row after a hard newline or a display fold boundary.
                     content_end = content_end.max(cursor + 1);
                 }
-                let line_begin = line_start * cols;
 
                 if content_end == line_begin {
                     // A blank line: owed one empty row if content follows.
@@ -1900,7 +1851,7 @@ impl Chau7Terminal {
                     // ones are never emitted, so padding below the last line
                     // does not inflate the display.
                     for _ in 0..pending_blank_rows {
-                        row_offsets.push(out_cells.len() as u32);
+                        row_offsets.push(kept_cells as u32);
                     }
                     pending_blank_rows = 0;
                     let mut col_in_row = 0usize;
@@ -1913,7 +1864,7 @@ impl Chau7Terminal {
                         }
                         let cell_width = usize::from(cells[idx].width.max(1));
                         let cell_count = if cell_width == 2
-                            && idx + 1 < line_end * cols
+                            && idx + 1 < limit
                             && cells[idx + 1].continuation != 0
                         {
                             2
@@ -1923,25 +1874,43 @@ impl Chau7Terminal {
                         // Count terminal columns, not graphemes. Move a wide
                         // pair together when only one column remains.
                         if col_in_row > 0 && col_in_row + cell_count > fold_width {
-                            row_offsets.push(out_cells.len() as u32);
+                            row_offsets.push(kept_cells as u32);
                             col_in_row = 0;
                         }
                         if source_cursor == Some(idx) {
                             display_cursor =
                                 Some((col_in_row as u16, (row_offsets.len() - 1) as u16));
                         }
-                        for source_cell in &cells[idx..idx + cell_count] {
-                            push_cell(source_cell, &clusters, &mut out_cells, &mut out_clusters);
+                        for source in idx..idx + cell_count {
+                            if source != kept_cells {
+                                cells.swap(kept_cells, source);
+                            }
+                            let cell = &mut cells[kept_cells];
+                            if cell.cluster_len != 0 {
+                                let start = cell.cluster_offset as usize;
+                                let len = cell.cluster_len as usize;
+                                if start != kept_bytes {
+                                    if len == 1 {
+                                        clusters[kept_bytes] = clusters[start];
+                                    } else {
+                                        // Trimming one space can leave overlapping ranges.
+                                        clusters.copy_within(start..start + len, kept_bytes);
+                                    }
+                                    cell.cluster_offset = kept_bytes as u32;
+                                }
+                                kept_bytes += len;
+                            }
+                            kept_cells += 1;
                         }
                         idx += cell_count;
                         col_in_row += cell_count;
                         if col_in_row >= fold_width {
-                            row_offsets.push(out_cells.len() as u32);
+                            row_offsets.push(kept_cells as u32);
                             col_in_row = 0;
                         }
                     }
                     if col_in_row > 0 {
-                        row_offsets.push(out_cells.len() as u32);
+                        row_offsets.push(kept_cells as u32);
                     }
                 }
 
@@ -1953,26 +1922,16 @@ impl Chau7Terminal {
                 row_offsets.push(0);
             }
 
-            (
-                cells,
-                clusters,
-                out_cells,
-                out_clusters,
-                row_offsets,
-                cols,
-                rows,
-                display_cursor,
-            )
+            cells.truncate(kept_cells);
+            clusters.truncate(kept_bytes);
+            (cells, clusters, row_offsets, cols, rows, display_cursor)
         };
-        cells.clear();
-        clusters.clear();
-        drop((cells, clusters));
 
         let display_rows = (row_offsets.len() - 1) as u16;
-        let cell_count = out_cells.len();
+        let cell_count = cells.len();
         Self::into_display_row_buffer(
-            out_cells,
-            out_clusters,
+            cells,
+            clusters,
             row_offsets,
             cell_count,
             display_cols,
@@ -4874,15 +4833,19 @@ mod tests {
         assert_selection(&term, (5, 0), (0, 0), 1, "abcdef");
     }
 
-    #[test]
-    fn launch_args_and_cwd_reach_the_child() {
+    #[cfg(unix)]
+    fn assert_launch_directory(
+        home: &std::path::Path,
+        cwd: &std::path::Path,
+        expected: &std::path::Path,
+    ) {
         let term = Chau7Terminal::new_with_launch(
             80,
             24,
             "/bin/sh",
-            &[],
-            &["-c".to_string(), "pwd && echo CHAU7_ARGS_OK".to_string()],
-            Some("/private/tmp"),
+            &[("HOME", home.to_str().unwrap())],
+            &["-c".to_string(), "pwd -P && echo CHAU7_ARGS_OK".to_string()],
+            Some(cwd.to_str().unwrap()),
         )
         .expect("terminal with launch args");
 
@@ -4900,10 +4863,25 @@ mod tests {
             combined.contains("CHAU7_ARGS_OK"),
             "argv was not passed to the child: {combined:?}"
         );
-        assert!(
-            combined.contains("/private/tmp") || combined.contains("/tmp"),
-            "cwd was not applied: {combined:?}"
-        );
+        assert_eq!(combined.lines().next(), expected.to_str(), "{combined:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn launch_args_and_cwd_reach_the_child() {
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path().canonicalize().unwrap();
+        let cwd = home.join("working dir");
+        std::fs::create_dir(&cwd).unwrap();
+        assert_launch_directory(&home, &cwd, &cwd);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn missing_launch_directory_falls_back_to_child_home() {
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path().canonicalize().unwrap();
+        assert_launch_directory(&home, &home.join("missing"), &home);
     }
 
     #[test]

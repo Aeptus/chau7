@@ -89,7 +89,7 @@ struct RemoteTabPickerView: View, Equatable {
             )
             .safeAreaInset(edge: .bottom) {
                 if !isConnected {
-                    Label("Reconnect to switch sessions", systemImage: "wifi.slash")
+                    Label("Offline · Saved sessions are read-only", systemImage: "wifi.slash")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
@@ -185,7 +185,6 @@ struct RemoteTabPickerView: View, Equatable {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(!isConnected)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
         .accessibilityIdentifier("session.\(row.id)")
     }

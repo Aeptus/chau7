@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+func taskErrorMessage(err error) string {
+	if domain, ok := err.(*TaskError); ok {
+		return domain.Error()
+	}
+	reportTaskError("TaskEndpoint", err)
+	return "task operation failed"
+}
+
 // TaskEndpoints handles HTTP endpoints for task management
 type TaskEndpoints struct {
 	tm *TaskManager
@@ -167,7 +175,7 @@ func (te *TaskEndpoints) HandleStartTask(w http.ResponseWriter, r *http.Request)
 
 	task, err := te.tm.StartTask(req.TabID, req.TaskName, req.CandidateID)
 	if err != nil {
-		writeError(w, err.Error(), "start_failed", http.StatusBadRequest)
+		writeError(w, taskErrorMessage(err), "start_failed", http.StatusBadRequest)
 		return
 	}
 
@@ -194,7 +202,11 @@ func (te *TaskEndpoints) HandleDismissCandidate(w http.ResponseWriter, r *http.R
 		req.TabID = "default"
 	}
 
-	dismissed, reassigned := te.tm.DismissCandidate(req.TabID, req.CandidateID, "endpoint")
+	dismissed, reassigned, err := te.tm.DismissCandidate(req.TabID, req.CandidateID, "endpoint")
+	if err != nil {
+		writeError(w, taskErrorMessage(err), "db_error", http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, DismissResponse{
 		Dismissed:       dismissed,
 		ReassignedCalls: reassigned,
@@ -220,7 +232,7 @@ func (te *TaskEndpoints) HandleAssessTask(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := te.tm.AssessTask(req.TaskID, req.Approved, req.Note); err != nil {
-		writeError(w, err.Error(), "assess_failed", http.StatusBadRequest)
+		writeError(w, taskErrorMessage(err), "assess_failed", http.StatusBadRequest)
 		return
 	}
 
@@ -228,7 +240,9 @@ func (te *TaskEndpoints) HandleAssessTask(w http.ResponseWriter, r *http.Request
 
 	// v1.2: Include tokens saved in response
 	if te.db != nil {
-		if baselineMetrics, err := te.db.GetTaskBaselineMetrics(req.TaskID); err == nil && baselineMetrics != nil {
+		if baselineMetrics, err := te.db.GetTaskBaselineMetrics(req.TaskID); err != nil {
+			reportTaskError("GetTaskBaselineMetrics", err)
+		} else {
 			resp.TokensSaved = baselineMetrics.TokensSaved
 		}
 	}
@@ -272,7 +286,9 @@ func (te *TaskEndpoints) HandleGetCurrentTask(w http.ResponseWriter, r *http.Req
 
 	// v1.2: Add baseline metrics if available
 	if te.db != nil {
-		if baselineMetrics, err := te.db.GetTaskBaselineMetrics(task.ID); err == nil && baselineMetrics != nil {
+		if baselineMetrics, err := te.db.GetTaskBaselineMetrics(task.ID); err != nil {
+			reportTaskError("GetTaskBaselineMetrics", err)
+		} else {
 			resp.BaselineTotalTokens = baselineMetrics.BaselineTotalTokens
 			resp.TokensSaved = baselineMetrics.TokensSaved
 		}
@@ -295,7 +311,7 @@ func (te *TaskEndpoints) HandleUpdateTaskName(w http.ResponseWriter, r *http.Req
 	}
 
 	if err := te.tm.UpdateTaskName(req.TaskID, req.NewName); err != nil {
-		writeError(w, err.Error(), "update_failed", http.StatusBadRequest)
+		writeError(w, taskErrorMessage(err), "update_failed", http.StatusBadRequest)
 		return
 	}
 
@@ -313,7 +329,7 @@ func (te *TaskEndpoints) HandleGetEvents(w http.ResponseWriter, r *http.Request)
 	limit := 50
 	offset := 0
 	if l := r.URL.Query().Get("limit"); l != "" {
-		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 && parsed <= 200 {
+		if parsed, err := strconv.Atoi(l); err == nil && parsed > 0 && parsed <= maxPageLimit {
 			limit = parsed
 		}
 	}
@@ -326,6 +342,7 @@ func (te *TaskEndpoints) HandleGetEvents(w http.ResponseWriter, r *http.Request)
 	// Get events from database
 	events, total, err := te.db.GetEvents(limit, offset)
 	if err != nil {
+		reportTaskError("GetEvents", err)
 		writeError(w, "failed to get events", "db_error", http.StatusInternalServerError)
 		return
 	}
@@ -342,11 +359,16 @@ func (te *TaskEndpoints) HandleGetEvents(w http.ResponseWriter, r *http.Request)
 
 func writeJSON(w http.ResponseWriter, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(data)
+	encodeResponse(w, data)
 }
 
 func writeError(w http.ResponseWriter, message, code string, status int) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(ErrorResponse{Error: message, Code: code})
+	encodeResponse(w, ErrorResponse{Error: message, Code: code})
+}
+
+func encodeResponse(w http.ResponseWriter, data interface{}) {
+	// The response may already be partially written. Do not retry it.
+	reportTaskError("EncodeResponse", json.NewEncoder(w).Encode(data))
 }

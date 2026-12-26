@@ -312,7 +312,6 @@ pub fn record_user_activity(cx: &mut App) {
 }
 
 /// The last accepted events, newest last (status bar and debug console).
-#[allow(dead_code)]
 pub fn recent_events(cx: &App) -> Vec<AiEvent> {
     cx.try_global::<NotificationCenter>()
         .map(|nc| nc.recent.iter().cloned().collect())

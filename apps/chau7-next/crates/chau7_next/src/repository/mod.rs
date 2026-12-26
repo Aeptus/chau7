@@ -677,17 +677,6 @@ pub fn branch(root: &str, cx: &App) -> Option<String> {
     registry(cx)?.inner.lock().cache.branch(root)
 }
 
-/// The metadata of a repository.
-#[allow(dead_code)]
-pub fn metadata(root: &str, cx: &App) -> Option<RepoMetadata> {
-    registry(cx)?
-        .inner
-        .lock()
-        .cache
-        .model(root)
-        .map(|m| m.metadata.clone())
-}
-
 /// The settings editor saved `metadata` to disk: share it with the tabs.
 pub fn adopt_metadata(root: &str, metadata: RepoMetadata, cx: &App) {
     if let Some(registry) = registry(cx)

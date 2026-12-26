@@ -20,6 +20,7 @@ pub mod agent;
 mod env;
 pub mod host;
 pub mod ipc;
+mod replay;
 mod scheduling;
 pub mod snapshot;
 pub mod viewer_ui;
@@ -322,6 +323,7 @@ pub fn record_output(session: u64, data: &[u8], cx: &mut App) {
     let batching = output_batching_enabled();
     let full = entity.update(cx, |rc, _| {
         if !rc.terminal_consumed() {
+            rc.host.remember_output(session, data);
             rc.host.discard_pending_output();
             rc.output_due = None;
             return false;
@@ -377,7 +379,6 @@ pub fn set_approval_resolver(resolver: ApprovalResolver, cx: &mut App) {
 
 /// Where iOS telemetry events go (default: the log). Set by the
 /// telemetry store (TEL-015).
-#[allow(dead_code)]
 pub fn set_telemetry_sink(sink: TelemetrySink, cx: &mut App) {
     if let Some(entity) = handle(cx) {
         entity.update(cx, |rc, _| rc.telemetry_sink = Some(sink));

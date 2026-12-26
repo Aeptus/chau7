@@ -130,3 +130,20 @@ it('limits share code attempts per client IP', async () => {
   expect(statuses.slice(0, 30).every((status) => status === 404)).toBe(true);
   expect(statuses.slice(30)).toEqual([429, 429]);
 });
+
+it('admits only one of ten simultaneous share owners', async () => {
+  const registry = env.SESSION.get(env.SESSION.idFromName(crypto.randomUUID()));
+  const replies = await Promise.all(
+    Array.from({ length: 10 }, (_, index) =>
+      registry.fetch('https://internal/share/register', {
+        method: 'POST',
+        body: JSON.stringify({ device_id: 'mac-' + index })
+      })
+    )
+  );
+  expect(replies.filter((response) => response.status === 204)).toHaveLength(1);
+  expect(replies.filter((response) => response.status === 409)).toHaveLength(9);
+  const owner = replies.findIndex((response) => response.status === 204);
+  const lookup = await registry.fetch('https://internal/share/lookup');
+  expect(await lookup.json()).toEqual({ device_id: 'mac-' + owner });
+});

@@ -347,7 +347,13 @@ func TestConfirmPendingPairPersistsOnlyTheProvenIdentity(t *testing.T) {
 	a.setPendingPair("Real Phone", iosPub)
 	a.currentIOSPub = iosPub
 
-	a.confirmPendingPair()
+	if !a.confirmPendingPairWithIdentity(fixtureUUID) {
+		t.Fatal("proven pairing failed")
+	}
+	saved, err := loadState(a.statePath, fixtureUUID)
+	if err != nil || saved == nil || saved.FindPairedDeviceByPublicKey(iosPub) == nil {
+		t.Fatalf("paired device did not survive state reload: %v", err)
+	}
 
 	device := a.state.FindPairedDeviceByPublicKey(iosPub)
 	if device == nil {
@@ -1035,7 +1041,9 @@ func TestConfirmPendingPairPreservesTrustWhenSaveFails(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.confirmPendingPair()
+	if a.confirmPendingPairWithIdentity(fixtureUUID) {
+		t.Fatal("pairing succeeded without saving state")
+	}
 	after, err := json.Marshal(a.state)
 	if err != nil {
 		t.Fatal(err)
@@ -1051,11 +1059,26 @@ func TestConfirmPendingPairPreservesTrustWhenSaveFails(t *testing.T) {
 	}
 }
 
+func TestPairingRequiresMachineIdentity(t *testing.T) {
+	a, iosPub := makePairTestAgent(t)
+	a.setPendingPair("Phone", iosPub)
+	a.currentIOSPub = iosPub
+	if a.confirmPendingPairWithIdentity(func() (string, error) { return "", os.ErrNotExist }) {
+		t.Fatal("new pairing accepted without machine identity")
+	}
+	if a.currentPeerID != "" || a.state.FindPairedDeviceByPublicKey(iosPub) != nil {
+		t.Fatal("failed pairing granted trust")
+	}
+	if _, err := os.Stat(a.statePath); !os.IsNotExist(err) {
+		t.Fatalf("unexpected state after identity failure: %v", err)
+	}
+}
+
 func TestKnownPeerRepairDoesNotRequireWritableState(t *testing.T) {
 	a, iosPub := makePairTestAgent(t)
 	a.setPendingPair("Known Phone", iosPub)
 	a.currentIOSPub = iosPub
-	if !a.confirmPendingPair() {
+	if !a.confirmPendingPairWithIdentity(fixtureUUID) {
 		t.Fatal("initial pairing failed")
 	}
 	trusted, err := json.Marshal(a.state)

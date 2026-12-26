@@ -35,6 +35,7 @@ impl FileMonitor {
         }
     }
 
+    #[cfg(test)]
     pub fn url(&self) -> &Path {
         &self.url
     }

@@ -1389,7 +1389,6 @@ impl PaneTree {
     // ----- side panes ---------------------------------------------------
 
     /// Workspace passes its persistent tab UUID after new/restore/reopen construction.
-    #[allow(dead_code)] // Coordinator wires the shared workspace constructor seam.
     pub fn set_owner_tab(&mut self, tab: uuid::Uuid, window: &mut Window, cx: &mut Context<Self>) {
         if !self.restore_release_registered {
             self.restore_release_registered = true;

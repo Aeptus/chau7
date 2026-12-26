@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.11.1
       - name: Enable pnpm
@@ -108,13 +108,19 @@ jobs:
             services/chau7-remote/go.sum
             services/chau7-proxy/go.sum
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
-      - name: Add the production target
-        run: rustup target add aarch64-apple-darwin
+        with:
+          toolchain: 1.99.0
+          targets: aarch64-apple-darwin
+          components: rustfmt, clippy, llvm-tools-preview
+      - name: Fetch locked production dependencies
+        working-directory: apps/chau7-next
+        run: cargo fetch --locked
       - name: Build production bundle and receipt once
         working-directory: apps/chau7-next
         env:
           CHANNEL: production
           TARGET: aarch64-apple-darwin
+          CARGO_NET_OFFLINE: "true"
           BUILD_MODE: fast
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
           BUILD_NUMBER: ${{ github.run_number }}
@@ -204,7 +210,7 @@ jobs:
           ./scripts/extract-changelog "$VERSION" > "$RUNNER_TEMP/release-notes.md"
           echo 'Developer ID signed and notarized.' >> "$RUNNER_TEMP/release-notes.md"
           echo 'Verify the attached SHA256SUMS.txt and provenance with gh attestation verify.' >> "$RUNNER_TEMP/release-notes.md"
-      - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           body_path: ${{ runner.temp }}/release-notes.md
           fail_on_unmatched_files: true

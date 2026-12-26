@@ -18,6 +18,8 @@
  * rate limits, and strict payload validation.
  */
 import {
+  discardBody,
+  shareDeviceId,
   readJsonBody,
   validatePendingState,
   validatePushNotify,
@@ -33,11 +35,13 @@ import { RateLimiter } from './ratelimit.js';
 import { parseToken, TOKEN_TTL_SECONDS } from './token.js';
 import { ReceiveWindow, relayAckTotal, relayBackpressureAction } from './backpressure.js';
 import {
+  extractBearerToken,
   isCredentialAdmissionAllowed,
   isPhoneAdmitted,
   nextPhonePolicy,
   resolveAuthMode
 } from './auth.js';
+import { readAttachment, type SocketAttachment, type ViewerEntry } from './socket-attachment';
 import { ViewerRouter, shareRegistryName } from './viewer.js';
 
 interface PushRegistration {
@@ -57,7 +61,7 @@ interface PushNotifyPayload {
   body: string;
   request_id?: string;
   prompt_id?: string;
-  open_approvals?: boolean;
+  open_approvals: boolean;
 }
 
 interface PendingStatePayload {
@@ -105,21 +109,6 @@ const SHARE_OWNER_KEY = 'viewer_share_owner';
 const MAX_SEEN_NONCES = 2000;
 
 type Role = 'mac' | 'ios';
-
-interface ViewerEntry {
-  code: string;
-  viewerId: string | null;
-  closed: boolean;
-}
-
-interface SocketAttachment {
-  deviceId?: string;
-  keyId?: string;
-  role?: string;
-  /** Present when the phone connected with a per-phone (v4) credential. */
-  phoneId?: string;
-  viewer?: ViewerEntry;
-}
 
 export class SessionDO {
   private readonly state: DurableObjectState;
@@ -230,7 +219,7 @@ export class SessionDO {
     // Tag with the role so the message handler can locate the peer after the DO
     // hibernates and is re-instantiated with no in-memory socket references.
     const deviceId = url.pathname.split('/').filter(Boolean)[1];
-    const bearer = request.headers.get('Authorization')?.replace(/^Bearer /, '');
+    const bearer = extractBearerToken(request);
     const parsedBearer = bearer ? parseToken(bearer) : null;
     const keyId = bearer ? parsedBearer?.keyId : 'development';
     server.serializeAttachment({ deviceId, role, keyId, phoneId: parsedBearer?.phoneId });
@@ -240,25 +229,18 @@ export class SessionDO {
   }
 
   private socketIsAuthorized(ws: WebSocket): boolean {
-    try {
-      const metadata = ws.deserializeAttachment() as {
-        deviceId?: string;
-        keyId?: string;
-        role?: string;
-      } | null;
-      if (
-        metadata &&
-        isCredentialAdmissionAllowed(
-          resolveAuthMode(this.env),
-          metadata.deviceId,
-          metadata.keyId,
-          metadata.role
-        )
+    const metadata = readAttachment(ws);
+    if (
+      metadata &&
+      metadata.role !== 'viewer' &&
+      isCredentialAdmissionAllowed(
+        resolveAuthMode(this.env),
+        metadata.deviceId,
+        metadata.keyId,
+        metadata.role
       )
-        return true;
-    } catch {
-      /* Missing or malformed legacy attachments fail closed. */
-    }
+    )
+      return true;
     try {
       ws.close(1008, 'Relay credential expired or revoked');
     } catch {
@@ -364,10 +346,8 @@ export class SessionDO {
    * the Mac has removed a phone.
    */
   private async refusePhone(request: Request): Promise<Response | null> {
-    const header = request.headers.get('Authorization') ?? '';
-    const parsed = header.startsWith('Bearer ')
-      ? parseToken(header.slice('Bearer '.length).trim())
-      : null;
+    const token = extractBearerToken(request);
+    const parsed = token ? parseToken(token) : null;
     if (!parsed) return null; // Only reachable in explicitly configured open mode.
     const policy = await this.state.storage.get<PhonePolicy>(PHONE_POLICY_KEY);
     if (isPhoneAdmitted(policy, parsed.phoneId)) return null;
@@ -383,7 +363,9 @@ export class SessionDO {
     if (nonceFailure) return nonceFailure;
     const body = await readJsonBody(request);
     if (!body.ok) return new Response(body.message, { status: body.status });
-    const phones = (body.value as { phones?: unknown } | null)?.phones;
+    const value: unknown = body.value;
+    const phones =
+      value && typeof value === 'object' && 'phones' in value ? value.phones : undefined;
     const { policy, removed } = await this.state.storage.transaction(async (storage) => {
       const stored = await storage.get<PhonePolicy>(PHONE_POLICY_KEY);
       const next = nextPhonePolicy(stored, phones);
@@ -398,9 +380,10 @@ export class SessionDO {
     // When a phone was just removed, a socket opened with a pairing-window
     // credential may be that phone's, so only listed phones stay connected.
     for (const ws of this.state.getWebSockets('ios')) {
-      const phoneId = (ws.deserializeAttachment() as SocketAttachment | null)?.phoneId;
+      const metadata = readAttachment(ws);
+      const phoneId = metadata?.role === 'ios' ? metadata.phoneId : undefined;
       const listed = phoneId !== undefined && policy.phones.includes(phoneId);
-      if (removed ? !listed : !isPhoneAdmitted(policy, phoneId)) {
+      if (metadata?.role !== 'ios' || (removed ? !listed : !isPhoneAdmitted(policy, phoneId))) {
         try {
           ws.close(1008, 'Phone no longer admitted');
         } catch {
@@ -463,12 +446,8 @@ export class SessionDO {
     const store = {
       list: () => this.state.getWebSockets('viewer'),
       get: (socket: WebSocket): ViewerEntry | null => {
-        try {
-          const attachment = socket.deserializeAttachment() as SocketAttachment | null;
-          return attachment?.viewer ?? null;
-        } catch {
-          return null;
-        }
+        const attachment = readAttachment(socket);
+        return attachment?.role === 'viewer' ? attachment.viewer : null;
       },
       set: (socket: WebSocket, entry: ViewerEntry) => {
         socket.serializeAttachment({ role: 'viewer', viewer: entry } satisfies SocketAttachment);
@@ -528,12 +507,8 @@ export class SessionDO {
   /** The Mac's device id (from its socket attachment). */
   private macDeviceId(): string | undefined {
     for (const mac of this.state.getWebSockets('mac')) {
-      try {
-        const attachment = mac.deserializeAttachment() as SocketAttachment | null;
-        if (attachment?.deviceId) return attachment.deviceId;
-      } catch {
-        // Ignore malformed attachments.
-      }
+      const attachment = readAttachment(mac);
+      if (attachment?.role === 'mac') return attachment.deviceId;
     }
     return undefined;
   }
@@ -553,14 +528,16 @@ export class SessionDO {
     }
     try {
       const stub = namespace.get(namespace.idFromName(shareRegistryName(code)));
-      await stub.fetch(
+      const response = await stub.fetch(
         new Request(`https://internal/share/${operation}`, {
           method: 'POST',
           body: JSON.stringify({ device_id: deviceId })
         })
       );
-    } catch (error) {
-      console.error('share registry error:', error);
+      await discardBody(response);
+      if (!response.ok) console.warn('Share registry update rejected', response.status);
+    } catch {
+      console.error('share registry error');
     }
     if (operation === 'unregister' && !(await this.state.storage.get(VIEWER_SHARE_KEY))) {
       await this.state.storage.delete(SHARE_OWNER_KEY);
@@ -582,60 +559,47 @@ export class SessionDO {
     if (request.method !== 'POST') {
       return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'POST' } });
     }
-    let body: { device_id?: unknown };
-    try {
-      body = (await request.json()) as { device_id?: unknown };
-    } catch {
-      return new Response('Invalid JSON', { status: 400 });
-    }
-    if (typeof body.device_id !== 'string' || !body.device_id) {
+    const body = await readJsonBody(request);
+    if (!body.ok) return new Response('Invalid JSON', { status: 400 });
+    const deviceId = shareDeviceId(body.value);
+    if (!deviceId) {
       return new Response('Missing device_id', { status: 400 });
     }
-    const current = await this.state.storage.get<string>(SHARE_DEVICE_KEY);
-    if (operation === 'register') {
-      if (current && current !== body.device_id) {
-        return new Response('Share code in use', { status: 409 });
-      }
-      await this.state.storage.put(SHARE_DEVICE_KEY, body.device_id);
-      return new Response(null, { status: 204 });
+    if (operation !== 'register' && operation !== 'unregister') {
+      return new Response('Not Found', { status: 404 });
     }
-    if (operation === 'unregister') {
-      if (current === body.device_id) {
-        await this.state.storage.delete(SHARE_DEVICE_KEY);
+    const accepted = await this.state.storage.transaction(async (storage) => {
+      const current = await storage.get<string>(SHARE_DEVICE_KEY);
+      if (operation === 'register') {
+        if (current && current !== deviceId) return false;
+        await storage.put(SHARE_DEVICE_KEY, deviceId);
+      } else if (current === deviceId) {
+        await storage.delete(SHARE_DEVICE_KEY);
       }
-      return new Response(null, { status: 204 });
-    }
-    return new Response('Not Found', { status: 404 });
+      return true;
+    });
+    return accepted
+      ? new Response(null, { status: 204 })
+      : new Response('Share code in use', { status: 409 });
   }
 
   // --- Replay defense -------------------------------------------------------
 
   /** Atomically retain every live nonce; a full budget fails closed. */
   private async consumeNonce(request: Request): Promise<Response | null> {
-    const header = request.headers.get('Authorization') ?? '';
-    if (!header.startsWith('Bearer ')) {
-      return null;
-    }
-    const parsed = parseToken(header.slice('Bearer '.length).trim());
+    const token = extractBearerToken(request);
+    const parsed = token ? parseToken(token) : null;
     if (!parsed) {
       return null; // Only reachable in explicitly configured open mode.
     }
     const now = Date.now();
     const expiresAt = (parsed.ts + TOKEN_TTL_SECONDS) * 1000;
     const result = await this.state.storage.transaction(async (transaction) => {
-      await this.expireStoredState(transaction, now);
-      const stored = (await transaction.get<Record<string, number>>(SEEN_NONCES_KEY)) ?? {};
-      // Client-controlled names must never invoke Object.prototype setters.
-      const seen: Record<string, number> = Object.create(null);
-      for (const [nonce, expiry] of Object.entries(stored)) {
-        if (Number.isFinite(expiry) && expiry + 1000 > now) {
-          seen[nonce] = expiry;
-        }
-      }
+      const { seen, seenCount } = await this.expireStoredState(transaction, now);
       if (Object.hasOwn(seen, parsed.nonce)) {
         return 'replay';
       }
-      if (Object.keys(seen).length >= MAX_SEEN_NONCES) {
+      if (seenCount >= MAX_SEEN_NONCES) {
         return 'full';
       }
       seen[parsed.nonce] = expiresAt;
@@ -718,12 +682,36 @@ export class SessionDO {
       return new Response(null, { status: 204 });
     }
 
+    const { APNS_TEAM_ID, APNS_KEY_ID, APNS_PRIVATE_KEY } = this.env;
+    if (!APNS_TEAM_ID || !APNS_KEY_ID || !APNS_PRIVATE_KEY) {
+      // Fail LOUD: this used to fake a 204 success, which silently dropped
+      // every push on deployments missing the secrets and let the agent
+      // mark the notification as delivered forever.
+      console.error(
+        'APNs push dropped: APNS_TEAM_ID / APNS_KEY_ID / APNS_PRIVATE_KEY worker secrets are not configured'
+      );
+      return new Response('push delivery failed: apns_not_configured', { status: 502 });
+    }
+
+    let authToken: string;
+    try {
+      authToken = await this.getAPNSToken(APNS_TEAM_ID, APNS_KEY_ID);
+    } catch {
+      console.warn('APNs push deferred: provider token unavailable');
+      return new Response('push delivery failed: apns_provider_token_unavailable', { status: 502 });
+    }
+    const provider = { authToken, teamID: APNS_TEAM_ID, keyID: APNS_KEY_ID };
+
     // Send concurrently, but collect dead registrations and remove them in a
     // single read-modify-write afterwards to avoid lost-update races.
     const outcomes = await Promise.all(
       registrations.map(async (registration) => {
         try {
-          const { status, reason } = await this.sendAPNSNotification(registration, payload);
+          const { status, reason } = await this.sendAPNSNotification(
+            registration,
+            payload,
+            provider
+          );
           return { registration, status, reason };
         } catch {
           // A transport failure for one recipient must not discard successful
@@ -774,7 +762,7 @@ export class SessionDO {
     storage: DurableObjectTransaction,
     now: number,
     change?: (registrations: Record<string, PushRegistration>) => void
-  ): Promise<void> {
+  ) {
     const [pending, stored, nonces] = await Promise.all([
       storage.get<PendingStatePayload>(PENDING_STATE_KEY),
       storage.get<Record<string, PushRegistration>>(REGISTRATIONS_KEY),
@@ -784,51 +772,59 @@ export class SessionDO {
       ? Object.assign(Object.create(null), stored)
       : stored;
     if (change && registrations) change(registrations);
+    let livePending = pending;
     let earliest = Infinity;
     if (pending) {
       const expiry = Date.parse(pending.updated_at ?? '') + PENDING_RETENTION_MS;
       if (!Number.isFinite(expiry) || expiry <= now) {
         await storage.delete(PENDING_STATE_KEY);
+        livePending = undefined;
       } else {
         earliest = Math.min(earliest, expiry);
       }
     }
-    if (registrations) {
-      const retained: Record<string, PushRegistration> = Object.create(null);
-      for (const [id, registration] of Object.entries(registrations)) {
-        const expiry = Date.parse(registration.updatedAt) + REGISTRATION_RETENTION_MS;
-        if (Number.isFinite(expiry) && expiry > now) {
-          retained[id] = registration;
+    // Enumerate each stored record once. Client-supplied keys such as
+    // "__proto__" must remain ordinary own properties in the new record.
+    const retain = async <T>(
+      key: string,
+      values: Record<string, T> | undefined,
+      deadline: (value: T) => number,
+      changed = false
+    ) => {
+      const live: Record<string, T> = Object.create(null);
+      let count = 0;
+      if (values) {
+        const ids = Object.keys(values);
+        for (const id of ids) {
+          const value = values[id];
+          if (value === undefined) continue;
+          const expiry = deadline(value);
+          if (!Number.isFinite(expiry) || expiry <= now) continue;
+          live[id] = value;
+          count++;
           earliest = Math.min(earliest, expiry);
         }
+        if (!count) await storage.delete(key);
+        else if (changed || count !== ids.length) await storage.put(key, live);
       }
-      if (Object.keys(retained).length === 0) {
-        await storage.delete(REGISTRATIONS_KEY);
-      } else if (change || Object.keys(retained).length !== Object.keys(registrations).length) {
-        await storage.put(REGISTRATIONS_KEY, retained);
-      }
-    }
-    if (nonces) {
-      const retained: Record<string, number> = Object.create(null);
-      for (const [nonce, expiry] of Object.entries(nonces)) {
-        // Token validation floors time to seconds and includes ts + TTL.
-        // Retain through the END of that second, including legacy entries.
-        if (Number.isFinite(expiry) && expiry + 1000 > now) {
-          retained[nonce] = expiry;
-          earliest = Math.min(earliest, expiry + 1000);
-        }
-      }
-      if (Object.keys(retained).length === 0) {
-        await storage.delete(SEEN_NONCES_KEY);
-      } else if (Object.keys(retained).length !== Object.keys(nonces).length) {
-        await storage.put(SEEN_NONCES_KEY, retained);
-      }
-    }
+      return { live, count };
+    };
+    const { live: liveRegistrations } = await retain(
+      REGISTRATIONS_KEY,
+      registrations,
+      (r) => Date.parse(r.updatedAt) + REGISTRATION_RETENTION_MS,
+      !!change
+    );
+    // Token validation includes the entire final second, also for legacy entries.
+    const { live: seen, count: seenCount } = await retain(SEEN_NONCES_KEY, nonces, (expiry) =>
+      typeof expiry === 'number' ? expiry + 1000 : NaN
+    );
     if (Number.isFinite(earliest)) {
       await storage.setAlarm(earliest);
     } else {
       await storage.deleteAlarm();
     }
+    return { pending: livePending, registrations: liveRegistrations, seen, seenCount };
   }
 
   private async scheduleAlarmEarlier(
@@ -847,9 +843,8 @@ export class SessionDO {
 
   private async loadRegistrations(): Promise<Record<string, PushRegistration>> {
     return this.state.storage.transaction(async (storage) => {
-      await this.expireStoredState(storage, Date.now());
-      const stored = await storage.get<Record<string, PushRegistration>>(REGISTRATIONS_KEY);
-      return Object.assign(Object.create(null), stored ?? {});
+      const { registrations } = await this.expireStoredState(storage, Date.now());
+      return registrations;
     });
   }
 
@@ -865,9 +860,9 @@ export class SessionDO {
 
   private async loadPendingState(): Promise<PendingStatePayload> {
     return this.state.storage.transaction(async (storage) => {
-      await this.expireStoredState(storage, Date.now());
+      const { pending } = await this.expireStoredState(storage, Date.now());
       return (
-        (await storage.get<PendingStatePayload>(PENDING_STATE_KEY)) ?? {
+        pending ?? {
           approvals: [],
           interactive_prompts: [],
           updated_at: new Date(0).toISOString()
@@ -925,34 +920,17 @@ export class SessionDO {
 
   private async sendAPNSNotification(
     registration: PushRegistration,
-    payload: PushNotifyPayload
+    payload: PushNotifyPayload,
+    provider: { authToken: string; teamID: string; keyID: string }
   ): Promise<{ status: number; reason?: string }> {
-    const { APNS_TEAM_ID, APNS_KEY_ID, APNS_PRIVATE_KEY } = this.env;
-    if (!APNS_TEAM_ID || !APNS_KEY_ID || !APNS_PRIVATE_KEY) {
-      // Fail LOUD: this used to fake a 204 success, which silently dropped
-      // every push on deployments missing the secrets and let the agent
-      // mark the notification as delivered forever.
-      console.error(
-        'APNs push dropped: APNS_TEAM_ID / APNS_KEY_ID / APNS_PRIVATE_KEY worker secrets are not configured'
-      );
-      return { status: 503, reason: 'apns_not_configured' };
-    }
-
     const host =
       registration.pushEnvironment === 'production'
         ? 'https://api.push.apple.com'
         : 'https://api.sandbox.push.apple.com';
-    let authToken: string;
-    try {
-      authToken = await this.getAPNSToken(APNS_TEAM_ID, APNS_KEY_ID);
-    } catch (error) {
-      console.warn(`APNs push deferred: provider token unavailable: ${String(error)}`);
-      return { status: 503, reason: 'apns_provider_token_unavailable' };
-    }
     const body = buildApnsPayload(payload);
 
     const headers: Record<string, string> = {
-      authorization: `bearer ${authToken}`,
+      authorization: `bearer ${provider.authToken}`,
       'apns-push-type': 'alert',
       'apns-priority': '10',
       'apns-topic': registration.pushTopic,
@@ -975,19 +953,17 @@ export class SessionDO {
 
     let reason: string | undefined;
     if (response.status >= 400) {
-      let text = '';
-      try {
-        text = await response.text();
-      } catch {
-        // APNs body unavailable; status alone is still logged below.
-      }
-      reason = parseApnsReason(text);
+      const feedback = await readJsonBody(response);
+      // Status alone still drives retry and removal for unreadable feedback.
+      reason = feedback.ok ? parseApnsReason(feedback.value) : undefined;
       if (reason === 'TooManyProviderTokenUpdates') {
-        await this.reportProviderTokenRateLimit(APNS_TEAM_ID, APNS_KEY_ID);
+        await this.reportProviderTokenRateLimit(provider.teamID, provider.keyID);
       }
       console.warn(
         `APNs push failed: status=${response.status} permanent=${shouldRemoveRegistration(response.status, reason)}`
       );
+    } else {
+      await discardBody(response);
     }
     return { status: response.status, reason };
   }
@@ -998,9 +974,12 @@ export class SessionDO {
       new Request('https://apns-token-broker/token', { method: 'POST' })
     );
     if (!response.ok) {
+      await discardBody(response);
       throw new Error(`broker_status_${response.status}`);
     }
-    const payload: unknown = await response.json();
+    const result = await readJsonBody(response);
+    if (!result.ok) throw new Error('broker_invalid_response');
+    const payload = result.value;
     if (
       !payload ||
       typeof payload !== 'object' ||
@@ -1016,11 +995,13 @@ export class SessionDO {
   private async reportProviderTokenRateLimit(teamID: string, keyID: string): Promise<void> {
     const brokerID = this.env.APNS_TOKEN_BROKER.idFromName(`${teamID}:${keyID}`);
     try {
-      await this.env.APNS_TOKEN_BROKER.get(brokerID).fetch(
+      const response = await this.env.APNS_TOKEN_BROKER.get(brokerID).fetch(
         new Request('https://apns-token-broker/provider-update-rate-limited', { method: 'POST' })
       );
-    } catch (error) {
-      console.warn(`APNs provider-token backoff report failed: ${String(error)}`);
+      await discardBody(response);
+      if (!response.ok) console.warn('APNs provider-token backoff rejected', response.status);
+    } catch {
+      console.warn('APNs provider-token backoff report failed');
     }
   }
 }

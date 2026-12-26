@@ -56,51 +56,6 @@ fn platform_cwd(_pid: u32) -> Option<PathBuf> {
     None
 }
 
-/// Number of direct child processes of `pid` (the shell's running jobs).
-/// Mirrors `countRunningProcesses` in the Swift app, used to warn before
-/// closing a tab that still runs something.
-pub fn child_process_count(pid: u32) -> usize {
-    if pid == 0 {
-        return 0;
-    }
-    platform_child_count(pid)
-}
-
-#[cfg(target_os = "linux")]
-fn platform_child_count(pid: u32) -> usize {
-    let Ok(entries) = std::fs::read_dir("/proc") else {
-        return 0;
-    };
-    entries
-        .flatten()
-        .filter_map(|e| e.file_name().to_str().and_then(|n| n.parse::<u32>().ok()))
-        .filter(|child| {
-            std::fs::read_to_string(format!("/proc/{child}/stat"))
-                .ok()
-                .and_then(|stat| {
-                    // Field 4 (ppid) follows the ")" that closes the command name.
-                    let rest = &stat[stat.rfind(')')? + 1..];
-                    rest.split_whitespace().nth(1)?.parse::<u32>().ok()
-                })
-                == Some(pid)
-        })
-        .count()
-}
-
-#[cfg(target_os = "macos")]
-fn platform_child_count(pid: u32) -> usize {
-    let mut pids = vec![0 as libc::pid_t; 256];
-    let size = (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int;
-    // SAFETY: the buffer holds `size` bytes; the call writes at most that.
-    let n = unsafe { libc::proc_listchildpids(pid as libc::pid_t, pids.as_mut_ptr().cast(), size) };
-    if n <= 0 { 0 } else { n as usize }
-}
-
-#[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn platform_child_count(_pid: u32) -> usize {
-    0
-}
-
 /// Direct child processes of `pid`.
 pub fn child_pids(pid: u32) -> Vec<u32> {
     if pid == 0 {
@@ -135,7 +90,7 @@ fn platform_child_pids(pid: u32) -> Vec<u32> {
     if n <= 0 {
         return Vec::new();
     }
-    // proc_listchildpids returns a number of pids, like `child_process_count`.
+    // proc_listchildpids returns a number of pids.
     pids.truncate((n as usize).min(pids.len()));
     pids.into_iter()
         .filter(|&p| p > 0)

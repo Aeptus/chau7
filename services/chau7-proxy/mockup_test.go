@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -156,14 +157,11 @@ func TestMockupClient_SendAPICallEvent(t *testing.T) {
 }
 
 func TestMockupClient_BatchFlush(t *testing.T) {
-	flushCount := 0
-	var mu sync.Mutex
-
+	flushed := make(chan struct{})
+	var once sync.Once
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		flushCount++
-		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
+		once.Do(func() { close(flushed) })
 	}))
 	defer server.Close()
 
@@ -176,20 +174,16 @@ func TestMockupClient_BatchFlush(t *testing.T) {
 
 	// Send 10 events
 	for i := 0; i < 10; i++ {
-		_ = client.SendEvent(&MockupEvent{
-			Type:      "test",
-			Timestamp: time.Now(),
-		})
+		if err := client.SendEvent(&MockupEvent{Type: "test", Timestamp: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	// Wait for batch flush
-	time.Sleep(100 * time.Millisecond)
-
-	mu.Lock()
-	if flushCount < 1 {
-		t.Errorf("Expected at least 1 flush, got %d", flushCount)
+	select {
+	case <-flushed:
+	case <-time.After(time.Second):
+		t.Fatal("expected a batch flush before the periodic timer")
 	}
-	mu.Unlock()
 }
 
 func TestMockupClient_Stats(t *testing.T) {
@@ -360,5 +354,107 @@ func TestNewMockupClient_AllowsHTTPSPathPrefix(t *testing.T) {
 	}
 	if client.baseURL != "https://api.example.com/mockup" {
 		t.Fatalf("Got baseURL %q", client.baseURL)
+	}
+}
+
+func TestMockupCloseStopsAdmission(t *testing.T) {
+	client, err := NewMockupClient("https://example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := client.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := client.SendEvent(&MockupEvent{}); err == nil {
+		t.Fatal("queued after shutdown")
+	}
+	if client.Stats()["queued_events"] != 0 {
+		t.Fatal("event retained after shutdown")
+	}
+}
+
+func TestProviderErrorsOnlyReportStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "provider response must stay private", http.StatusBadGateway)
+	}))
+	defer server.Close()
+	aethyme, err := NewAethymeClient(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mockup, err := NewMockupClient(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = mockup.Close() }()
+	for want, err := range map[string]error{
+		"aethyme: health check returned 502": aethyme.Health(),
+		"mockup: health check returned 502":  mockup.Health(),
+		"mockup: server returned 502":        mockup.sendBatch([]*MockupEvent{{Type: "test"}}),
+	} {
+		if err == nil || err.Error() != want {
+			t.Errorf("want %q, got %v", want, err)
+		}
+	}
+}
+
+func TestMockupAdmissionReservesBlockedFlushForRetry(t *testing.T) {
+	// Drive Flush explicitly so no background consumer can drain the retry queue.
+	started := make(chan struct{})
+	release := make(chan struct{})
+	client := &MockupClient{
+		baseURL:   "https://example.com",
+		ctx:       t.Context(),
+		batchSize: 2,
+		httpClient: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			defer func() { _ = r.Body.Close() }()
+			close(started)
+			<-release
+			return &http.Response{StatusCode: http.StatusServiceUnavailable, Body: http.NoBody}, nil
+		})},
+	}
+	want := make([]*MockupEvent, 10*client.batchSize)
+	for i := range want {
+		want[i] = &MockupEvent{Data: i}
+	}
+	for _, event := range want[:client.batchSize] {
+		if err := client.SendEvent(event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	done := make(chan error, 1)
+	go func() { done <- client.Flush() }()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("flush ended before sending: %v", err)
+	}
+	for _, event := range want[client.batchSize:] {
+		if err := client.SendEvent(event); err != nil {
+			t.Errorf("rejected within capacity: %v", err)
+		}
+	}
+	if err := client.SendEvent(&MockupEvent{}); err == nil {
+		t.Error("queue admitted an event over the retry limit")
+	}
+	close(release)
+	if err := <-done; err == nil {
+		t.Fatal("expected a failed flush")
+	}
+	if !slices.Equal(client.batch, want) {
+		t.Fatal("failed flush dropped or reordered admitted events")
+	}
+
+	client.httpClient.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		defer func() { _ = r.Body.Close() }()
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody}, nil
+	})
+	if err := client.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SendEvent(&MockupEvent{}); err != nil {
+		t.Fatalf("successful retry did not release capacity: %v", err)
 	}
 }

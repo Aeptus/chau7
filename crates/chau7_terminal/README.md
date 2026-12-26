@@ -42,7 +42,31 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
-Chau7 (`apps/chau7-next`) depends on this crate by path and sets `CHAU7_TERMINAL_SKIP_CBINDGEN` so its builds never rewrite `include/chau7_terminal.h`. The iOS build script (`apps/chau7-ios/Scripts/build-rust-terminal-ios.sh`) builds `libchau7_terminal.a` for each iOS target and regenerates the header.
+The default `generate-header` feature writes a C header to Cargo's private
+`OUT_DIR`. The desktop app disables this feature when linking the Rust library.
+The iOS build also disables generation and builds `libchau7_terminal.a` for
+each target. Swift calls the C ABI directly.
+
+The default SDK build keeps the `regex-log-filter` feature. Embedded
+`--no-default-features` builds keep module and level directives, timestamps
+and automatic colors. An optional `RUST_LOG` filter after a slash matches a
+literal substring in those builds. Pass `--features regex-log-filter` if
+the application requires regular expressions in that filter.
+
+The Linux release check enforces a 2,519,475-byte ceiling for the stripped
+x86_64 embedded shared library. Run `cargo build --frozen --release --lib
+--no-default-features -p chau7_terminal` and then `node
+../scripts/quality/check-terminal-size.mjs target/release/libchau7_terminal.so`
+from `crates/`. Measure the linked Apple application separately.
+
+Run the following from the top-level `crates/` directory to verify the header,
+including on a warm build. If the file differs, the test prints commands to
+review the diff and copy the generated file after approval of the API change.
+
+```bash
+cargo fetch --locked
+CARGO_NET_OFFLINE=true cargo test --frozen -p chau7_terminal --test header
+```
 
 ## Dependencies
 

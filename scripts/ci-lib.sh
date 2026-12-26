@@ -69,24 +69,29 @@ ci_gofmt_check_dir() {
   fi
 }
 
-ci_go_test_dir() {
-  local dir="$1"
-  local label="$2"
-  ci_run_in "$label" "$dir" go test -race ./...
+ci_relay_ensure_deps() (
+  cd "$CI_REPO_ROOT/services/chau7-relay"
+  local marker=node_modules/.chau7-install-key key npm_version
+  npm_version="$(npm --version)"
+  key="$(node --input-type=module - "$npm_version" <<'NODE'
+import { createHash } from "node:crypto";
+import { readFileSync, existsSync } from "node:fs";
+const inputs = [process.version, process.platform, process.arch, process.argv[2]];
+for (const file of ["package.json", "package-lock.json", ".npmrc"]) {
+  inputs.push(existsSync(file) ? readFileSync(file, "utf8") : null);
 }
-
-ci_go_vet_dir() {
-  local dir="$1"
-  local label="$2"
-  ci_run_in "$label" "$dir" go vet ./...
-}
-
-ci_relay_ensure_deps() {
-  local relay_dir="$CI_REPO_ROOT/services/chau7-relay"
-  if [[ ! -d "$relay_dir/node_modules" || "$relay_dir/package-lock.json" -nt "$relay_dir/node_modules" ]]; then
-    ci_run_in "Relay dependencies" "services/chau7-relay" npm ci --no-audit --no-fund
+process.stdout.write(createHash("sha256").update(JSON.stringify(inputs)).digest("hex"));
+NODE
+)"
+  if [[ -f "$marker" && "$(<"$marker")" == "$key" &&
+        -x node_modules/.bin/tsc && -x node_modules/.bin/prettier &&
+        -x node_modules/.bin/wrangler && -x node_modules/.bin/vitest ]]; then
+    return 0
   fi
-}
+  ci_section "Relay dependencies"
+  npm ci --include=dev --no-audit --no-fund || return "$?"
+  printf '%s\n' "$key" > "$marker"
+)
 
 ci_golangci_lint_dir() {
   local dir="$1"
@@ -131,15 +136,6 @@ ci_ruff_check_dir() {
   local config="$CI_REPO_ROOT/scripts/ruff.toml"
   ci_run_in "$label" "$dir" ruff check --config "$config" .
   ci_run_in "$label format" "$dir" ruff format --config "$config" --check .
-}
-
-ci_require_cmd_strict() {
-  local cmd="$1"
-  # shellcheck disable=SC2016 # $cmd inside ${...:-...} default expands in outer double-quote context
-  local hint="${2:-Install '$cmd' and try again.}"
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    ci_fail "$cmd is required. $hint"
-  fi
 }
 
 ci_success() {

@@ -31,17 +31,9 @@ export function shouldRemoveRegistration(status, reason) {
   return false;
 }
 
-/** Extract APNs `reason` from a response body string. Returns undefined if absent. */
-export function parseApnsReason(bodyText) {
-  if (typeof bodyText !== 'string' || bodyText.length === 0) {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(bodyText);
-    return typeof parsed?.reason === 'string' ? parsed.reason : undefined;
-  } catch {
-    return undefined;
-  }
+/** Extract the reason from bounded, decoded provider feedback. */
+export function parseApnsReason(value) {
+  return typeof value?.reason === 'string' ? value.reason : undefined;
 }
 
 /**
@@ -81,12 +73,12 @@ export function buildApnsPayload(notify) {
     kind: notify.kind,
     request_id: notify.request_id,
     prompt_id: notify.prompt_id,
-    open_approvals: notify.open_approvals ?? true
+    open_approvals: notify.open_approvals
   };
 }
 
 /** iOS UNNotificationCategory identifiers, keyed by push kind. */
-export const APNS_CATEGORY_BY_KIND = Object.freeze({
+const APNS_CATEGORY_BY_KIND = Object.freeze({
   approval: 'MCP_APPROVAL',
   interactive_prompt: 'INTERACTIVE_PROMPT'
 });

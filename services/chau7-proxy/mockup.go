@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"sync"
@@ -25,6 +24,8 @@ type MockupEvent struct {
 	Data          interface{} `json:"data"`
 }
 
+const maxRetainedBatches = 10
+
 // MockupClient handles event forwarding to the Mockup SaaS analytics service
 type MockupClient struct {
 	baseURL    string
@@ -38,6 +39,7 @@ type MockupClient struct {
 	// Internal state
 	mu        sync.Mutex
 	batch     []*MockupEvent
+	inFlight  int // Reserve retry capacity until each Flush completes.
 	lastFlush time.Time
 
 	// Background flushing
@@ -87,6 +89,14 @@ func (c *MockupClient) SendEvent(event *MockupEvent) error {
 	}
 
 	c.mu.Lock()
+	if err := c.ctx.Err(); err != nil {
+		c.mu.Unlock()
+		return fmt.Errorf("mockup client closed: %w", err)
+	}
+	if len(c.batch) >= c.batchSize*maxRetainedBatches-c.inFlight {
+		c.mu.Unlock()
+		return fmt.Errorf("mockup: event queue full")
+	}
 	c.batch = append(c.batch, event)
 	shouldFlush := len(c.batch) >= c.batchSize
 	c.mu.Unlock()
@@ -244,25 +254,17 @@ func (c *MockupClient) Flush() error {
 	}
 
 	events := c.batch
+	c.inFlight += len(events)
 	c.batch = make([]*MockupEvent, 0, c.batchSize)
 	c.mu.Unlock()
 
 	err := c.sendBatch(events)
 
 	c.mu.Lock()
+	c.inFlight -= len(events)
 	if err != nil {
-		// On failure, prepend events back to batch for retry
-		// Limit to avoid unbounded growth (keep most recent if over limit)
-		maxRetainedEvents := c.batchSize * 10
-		if len(c.batch)+len(events) > maxRetainedEvents {
-			// Drop oldest events (from failed batch) to make room
-			keepFromFailed := maxRetainedEvents - len(c.batch)
-			if keepFromFailed > 0 {
-				c.batch = append(events[len(events)-keepFromFailed:], c.batch...)
-			}
-		} else {
-			c.batch = append(events, c.batch...)
-		}
+		// Admission reserved these slots, so retry without dropping accepted events.
+		c.batch = append(events, c.batch...)
 	}
 	c.lastFlush = time.Now()
 	c.mu.Unlock()
@@ -302,8 +304,7 @@ func (c *MockupClient) sendBatch(events []*MockupEvent) error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("mockup: server returned %d: %s", resp.StatusCode, string(respBody))
+		return fmt.Errorf("mockup: server returned %d", resp.StatusCode)
 	}
 
 	return nil
@@ -343,8 +344,11 @@ func (c *MockupClient) Close() error {
 		return nil
 	}
 
+	c.mu.Lock()
 	c.cancel()
+	c.mu.Unlock()
 	<-c.doneChan
+	c.httpClient.CloseIdleConnections()
 
 	return nil
 }
@@ -362,8 +366,7 @@ func (c *MockupClient) Health() error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("mockup: health check returned %d: %s", resp.StatusCode, string(body))
+		return fmt.Errorf("mockup: health check returned %d", resp.StatusCode)
 	}
 
 	return nil

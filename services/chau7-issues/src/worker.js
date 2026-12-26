@@ -6,6 +6,7 @@
  *   POST / or /issue    Create a GitHub issue using a device/role-scoped v3 bearer token
  */
 
+import { postIssue } from "./github.js";
 import {
   resolveAuthMode,
   verifyCredentialToken,
@@ -281,8 +282,8 @@ async function handleIssueCreate(request, env) {
         body: rateLimitBody,
       }),
     );
-  } catch (error) {
-    console.error("Issue rate limit error:", error);
+  } catch {
+    console.error("Issue rate limit error");
     return jsonResponse({ error: "Rate limit check failed. Try again." }, 503);
   }
 
@@ -301,18 +302,10 @@ async function handleIssueCreate(request, env) {
 
   let githubResponse;
   try {
-    githubResponse = await fetch(
-      `https://api.github.com/repos/${env.GITHUB_ISSUE_REPO}/issues`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.GITHUB_ISSUE_PAT}`,
-          Accept: "application/vnd.github+json",
-          "User-Agent": "chau7-issues",
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-        body: JSON.stringify(validation.githubPayload),
-      },
+    githubResponse = await postIssue(
+      env.GITHUB_ISSUE_REPO,
+      env.GITHUB_ISSUE_PAT,
+      validation.githubPayload,
     );
   } catch {
     await releaseSlot();
@@ -402,8 +395,8 @@ async function authenticateIssueRequest(request, env) {
       { deviceId, role, scope: "issues" },
       env,
     );
-  } catch (error) {
-    console.error("Issue intake token verification failed:", error);
+  } catch {
+    console.error("Issue intake token verification failed");
     return {
       response: jsonResponse(
         { error: "Issue reporting authentication failed." },
@@ -453,8 +446,8 @@ async function authenticateIssueRequest(request, env) {
         ),
       };
     }
-  } catch (error) {
-    console.error("Issue token nonce store failed:", error);
+  } catch {
+    console.error("Issue token nonce store failed");
     return {
       response: jsonResponse(
         { error: "Issue reporting authentication failed." },

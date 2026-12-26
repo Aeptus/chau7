@@ -28,7 +28,7 @@ log once and return `PlatformError::Unsupported` or a neutral value.
 | NSProcessInfo.beginActivity (opt out of App Nap) | `power` | `begin_latency_critical(reason)`, `end_latency_critical()` |
 | NSUbiquitousKeyValueStore (iCloud settings sync) | `icloud` | `icloud::current()` (`CloudStore`: is_available, string, set_string, synchronize) |
 | NSStatusItem | `status_item` | `status_item::create()` (`StatusItem`: SF Symbol or PNG icon, title, tooltip, menu, visibility), clicks and menu choices via `drain_events()` |
-| libproc, mach task_info | `process` | `process_cwd`, `child_pids`, `child_process_count`, `process_tree`, `process_usage`, `tree_usage`, `own_resident_bytes` |
+| libproc, mach task_info | `process` | `process_cwd`, `child_pids`, `process_tree`, `process_usage`, `tree_usage`, `own_resident_bytes` |
 | Host.current().localizedName, IOPlatformUUID via `ioreg` | `system` | `host_name()`, `hardware_uuid()` |
 | login keychain cert trust | `cert_trust` | `pem_to_der`, `is_trusted`, `trust`, `remove_trust` |
 | Password AutoFill (NSTextInputClient), NSTextInputClient (AutoFill) | `autofill` | `autofill::is_available()`, `autofill::request()` (the password arrives through the GPUI input handler) |

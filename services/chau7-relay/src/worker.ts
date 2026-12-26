@@ -19,9 +19,10 @@
  * open access is limited to ENVIRONMENT=development; legacy global secrets
  * never authorize requests.
  */
+import { discardBody, readJsonBody, shareDeviceId } from './validation.js';
 import { SessionDO } from './session';
 import { APNSTokenBrokerDO } from './apns-token-broker';
-import { resolveAuthMode, verifyCredentialToken } from './auth.js';
+import { extractBearerToken, resolveAuthMode, verifyCredentialToken } from './auth.js';
 import { relayRuntimeInfo } from './runtime.js';
 import { normalizeShareCode, shareRegistryName } from './viewer.js';
 
@@ -64,14 +65,6 @@ interface Env {
 
 /** Logged at most once per isolate so an open-mode deployment is visible without spamming logs. */
 let openModeWarned = false;
-
-function extractBearerToken(request: Request): string | null {
-  const header = request.headers.get('Authorization') ?? '';
-  if (!header.startsWith('Bearer ')) {
-    return null;
-  }
-  return header.slice('Bearer '.length).trim() || null;
-}
 
 function methodNotAllowed(allow: string): Response {
   return new Response('Method Not Allowed', { status: 405, headers: { Allow: allow } });
@@ -239,13 +232,17 @@ async function handleViewerConnect(request: Request, env: Env, rawCode: string):
   const limiter = env.SESSION.get(env.SESSION.idFromName(`view-ip:${ip}`));
   const check = await limiter.fetch(new Request('https://internal/viewattempt'));
   if (check.status !== 204) {
+    await discardBody(check);
     return new Response('Too many attempts', { status: 429, headers: { 'Retry-After': '60' } });
   }
   const registry = env.SESSION.get(env.SESSION.idFromName(shareRegistryName(code)));
   const lookup = await registry.fetch(new Request('https://internal/share/lookup'));
   if (lookup.status !== 200) {
+    await discardBody(lookup);
     return new Response('Unknown share code', { status: 404 });
   }
-  const { device_id: deviceId } = (await lookup.json()) as { device_id: string };
+  const result = await readJsonBody(lookup);
+  const deviceId = result.ok ? shareDeviceId(result.value) : null;
+  if (!deviceId) return new Response('Unknown share code', { status: 404 });
   return forwardToSession(env, deviceId, new Request(`https://internal/viewer/${code}`, request));
 }

@@ -1,7 +1,6 @@
 # Builds and tests Chau7 Next (apps/chau7-next). Pull requests and pushes
-# run Linux only, so work merges fast and breaks are repaired on main; the
-# full macOS, Linux and Windows matrix runs when dispatched (and in
-# release.yml). The macOS job also produces "Chau7 Next.app" as a
+# run Linux only. The full macOS, Linux and Windows matrix runs when
+# dispatched. The macOS job also produces "Chau7 Next.app" as a
 # downloadable artifact. An opt-in manual production candidate uses macOS only
 # and creates a locally installable artifact without publishing a release.
 name: Chau7 Next
@@ -18,6 +17,8 @@ on:
       - "services/chau7-proxy/**"
       - "services/chau7-remote/**"
       - ".github/workflows/chau7-next.yml"
+      - ".github/desktop.Dockerfile"
+      - ".github/desktop-check.sh"
   pull_request:
     paths:
       - "apps/chau7-next/**"
@@ -25,6 +26,8 @@ on:
       - "services/chau7-proxy/**"
       - "services/chau7-remote/**"
       - ".github/workflows/chau7-next.yml"
+      - ".github/desktop.Dockerfile"
+      - ".github/desktop-check.sh"
   workflow_dispatch:
     inputs:
       production_candidate:
@@ -65,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && (inputs.production_candidate && '[{"name":"macOS","os":"macos-latest"}]' || '[{"name":"macOS","os":"macos-latest"},{"name":"Linux","os":"ubuntu-latest"},{"name":"Windows","os":"windows-latest"}]') || '[{"name":"Linux","os":"ubuntu-latest"}]') }}
+        include: ${{ fromJSON(github.event_name == 'workflow_dispatch' && (inputs.production_candidate && '[{"name":"macOS","os":"macos-latest"}]' || '[{"name":"macOS","os":"macos-latest"},{"name":"Linux","os":"ubuntu-24.04"},{"name":"Windows","os":"windows-latest"}]') || '[{"name":"Linux","os":"ubuntu-24.04"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -95,16 +98,51 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: apps/chau7-next
-          key: chau7-next-dev-checks-fast-release-opt3-cgu64-lto-off-incremental-off-debug0-strip-symbols-build-override-debug0-build-override-strip-none
-          cache-on-failure: true
+          key: chau7-next-${{ hashFiles('.github/desktop.Dockerfile', '.github/desktop-check.sh') }}-dev-checks-fast-release-opt3-cgu64-lto-off-incremental-off-debug0-strip-symbols-build-override-debug0-build-override-strip-none
+          cache-on-failure: false
+          save-if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
 
-      - name: Linux system libraries
-        if: runner.os == 'Linux'
+      - name: Fetch locked desktop dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y pkg-config clang libxkbcommon-dev libxkbcommon-x11-dev \
-            libwayland-dev libxcb1-dev libxcb-xkb-dev libx11-xcb-dev libvulkan-dev \
-            libfontconfig1-dev libfreetype6-dev libssl-dev libzstd-dev
+          set -euo pipefail
+          cargo fetch --locked
+          graph="$(cargo tree --frozen -p chau7_terminal --edges normal,build --prefix none)"
+          if grep -q '^cbindgen v' <<< "$graph"; then
+            echo "The Rust-only desktop terminal must not build the C header generator" >&2
+            exit 1
+          fi
+
+      - name: Restore pinned Linux image
+        id: image
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/chau7-linux.tar
+          key: chau7-linux-v1-${{ runner.arch }}-${{ hashFiles('.github/desktop.Dockerfile') }}
+
+      - name: Load or build the Linux test image
+        if: runner.os == 'Linux'
+        env:
+          IMAGE_HIT: ${{ steps.image.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [[ "$IMAGE_HIT" == true ]] && docker load --input "$RUNNER_TEMP/chau7-linux.tar" &&
+             docker image inspect chau7-ci-linux:hermetic >/dev/null; then
+            exit 0
+          fi
+          docker build --tag chau7-ci-linux:hermetic - < ../../.github/desktop.Dockerfile
+
+      - name: Restore Linux compiler cache
+        id: compiler
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/chau7-sccache
+          key: chau7-sccache-v1-${{ runner.arch }}-${{ hashFiles('.github/desktop.Dockerfile', '.github/desktop-check.sh', 'apps/chau7-next/rust-toolchain.toml', 'apps/chau7-next/Cargo.lock') }}
+
+      - name: Use a restored compiler cache or seed one on main
+        if: runner.os == 'Linux' && (steps.compiler.outputs.cache-hit == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        run: echo "CHAU7_SCCACHE=true" >> "$GITHUB_ENV"
 
       - name: Format
         run: set -o pipefail; cargo fmt --all --check 2>&1 | tee "$RUNNER_TEMP/ci.log"
@@ -119,7 +157,7 @@ jobs:
             TARGET_ARGS+=(--target aarch64-apple-darwin)
           fi
           set -o pipefail
-          cargo clippy --workspace --all-targets "${TARGET_ARGS[@]}" -- -D warnings 2>&1 | tee "$RUNNER_TEMP/ci.log"
+          bash ../../.github/desktop-check.sh cargo clippy --frozen --workspace --all-targets "${TARGET_ARGS[@]}" -- -D warnings 2>&1 | tee "$RUNNER_TEMP/ci.log"
 
       - name: Test
         run: |
@@ -128,7 +166,35 @@ jobs:
             TARGET_ARGS+=(--target aarch64-apple-darwin)
           fi
           set -o pipefail
-          cargo test --workspace "${TARGET_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/ci.log"
+          bash ../../.github/desktop-check.sh cargo test --frozen --workspace "${TARGET_ARGS[@]}" 2>&1 | tee "$RUNNER_TEMP/ci.log"
+
+      - name: Verify a clean build checkout
+        run: |
+          set -euo pipefail
+          git diff --exit-code HEAD -- :/
+          untracked="$(git ls-files --others --exclude-standard -- :/)"
+          if [[ -n "$untracked" ]]; then
+            printf 'Unexpected files after the build\n%s\n' "$untracked" >&2
+            exit 1
+          fi
+
+      - name: Export verified Linux image on main
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.image.outputs.cache-hit != 'true'
+        run: docker save --output "$RUNNER_TEMP/chau7-linux.tar" chau7-ci-linux:hermetic
+
+      - name: Save verified Linux image
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/chau7-linux.tar
+          key: ${{ steps.image.outputs.cache-primary-key }}
+
+      - name: Save verified Linux compiler cache
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.compiler.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/chau7-sccache
+          key: ${{ steps.compiler.outputs.cache-primary-key }}
 
       # The remote control agent (services/chau7-remote) and the API
       # analytics proxy (services/chau7-proxy) ship inside the app.
@@ -155,6 +221,7 @@ jobs:
       - name: Bundle Chau7 Next.app
         if: runner.os == 'macOS'
         env:
+          CARGO_NET_OFFLINE: "true"
           BUILD_MODE: fast
           REQUIRE_REMOTE_AGENT: "1"
           REQUIRE_PROXY: "1"
@@ -228,6 +295,7 @@ jobs:
         env:
           CHANNEL: production
           RELEASE_VERSION: ${{ inputs.production_version }}
+          CARGO_NET_OFFLINE: "true"
           BUILD_MODE: fast
           REQUIRE_REMOTE_AGENT: '1'
           REQUIRE_PROXY: '1'
@@ -308,6 +376,8 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_REVISION" =~ ^[0-9a-f]{40}$ && "$(git rev-parse HEAD)" == "$SOURCE_REVISION" ]]
+          (cd crates && cargo fetch --locked)
+          export CARGO_NET_OFFLINE=true
           build_number="$(date -u +%Y%m%d%H%M)"
           xcodebuild \
             -project apps/chau7-ios/Chau7RemoteApp/Chau7RemoteApp.xcodeproj \

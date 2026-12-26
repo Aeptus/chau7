@@ -57,7 +57,7 @@ struct TerminalView: View {
                 snapshot: RemoteTabPickerSnapshot(orderedTabs: RemoteTabOrdering.alphabetically(client.tabs)),
                 activeTabID: client.activeTabID,
                 inventoryState: client.tabInventoryState,
-                isConnected: client.isConnected && client.tabInventoryState == .ready
+                isConnected: client.isConnected && client.hasLiveMacInventory
             ) { tabID in
                 // Selecting the already-open tab only closes the picker; it
                 // must not restart the terminal stream or reset scrollback.
@@ -136,6 +136,12 @@ struct TerminalView: View {
         VStack(spacing: 0) {
             statusBar
             tabsBar
+            if client.showingTerminalPreview {
+                Label("Last known output · Read-only", systemImage: "clock")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
+            }
             outputView
             // Keep the terminal shortcut row in the flow above the composer.
             if showsPinnedControlKeys {

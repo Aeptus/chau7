@@ -1,9 +1,9 @@
 export const BACKPRESSURE_SOFT_BYTES = 4 * 1024 * 1024;
 export const BACKPRESSURE_HARD_BYTES = 16 * 1024 * 1024;
-export const TERMINAL_GRID_SNAPSHOT_FRAME_TYPE = 0x23;
+const TERMINAL_GRID_SNAPSHOT_FRAME_TYPE = 0x23;
 
 /** @param {ArrayBuffer | string} message */
-export function isReplaceableGridFrame(message) {
+function isReplaceableGridFrame(message) {
   if (typeof message === 'string' || message.byteLength < 2) {
     return false;
   }

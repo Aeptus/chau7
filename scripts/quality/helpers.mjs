@@ -6,9 +6,9 @@ import process from "node:process";
 import { execFileSync, spawn } from "node:child_process";
 
 export const WAVE_ORDER = ["preflight", "static", "build", "postbuild", "tests", "audit"];
-export const VALID_MODES = ["staged", "prepush", "prepush-full", "local", "cloud-parity"];
-export const VALID_SCOPES = ["staged", "changed", "repo"];
-export const CACHE_SCHEMA_VERSION = "quality-cache-v1";
+const VALID_MODES = ["staged", "prepush", "prepush-full", "local", "cloud-parity"];
+const VALID_SCOPES = ["staged", "changed", "repo"];
+export const CACHE_SCHEMA_VERSION = "quality-cache-v2";
 export const QUALITY_CACHE_DIR = ".aeptus-cache/quality";
 
 const ZERO_SHA_RE = /^0+$/;
@@ -30,7 +30,9 @@ const IGNORED_PATH_PATTERNS = [
   /(^|\/)\.DS_Store$/,
 ];
 
-export const HIGH_IMPACT_PATTERNS = [
+const HIGH_IMPACT_PATTERNS = [
+  /^mise\.toml$/,
+  /(^|\/)\.npmrc$/,
   /^\.husky\//,
   /^tools\/git-hooks\//,
   /^scripts\/git\//,
@@ -63,20 +65,21 @@ export const HIGH_IMPACT_PATTERNS = [
   /(^|\/)(env|environment|settings|config|build|tooling|generator)[^/]*\.(swift|go|rs|ts|js|py|json|toml|ya?ml)$/,
 ];
 
+export const WORKER_BUILD_POLICY = "scripts/quality/worker-build.mjs";
 export const ISSUE_SHARED_INPUTS = ["services/chau7-relay/src/auth.js", "services/chau7-relay/src/token.js"];
 
-export const FRONTEND_GRAPH = {
+const FRONTEND_GRAPH = {
   "relay": {
     roots: ["services/chau7-relay/"],
-    dependsOn: [],
+    dependsOn: [WORKER_BUILD_POLICY],
   },
   "issues": {
     roots: ["services/chau7-issues/"],
-    dependsOn: ISSUE_SHARED_INPUTS,
+    dependsOn: [WORKER_BUILD_POLICY, ...ISSUE_SHARED_INPUTS],
   },
 };
 
-export const GENERATED_PATH_PATTERNS = [
+const GENERATED_PATH_PATTERNS = [
   /(^|\/)generated\//,
   /(^|\/)__generated__\//,
   /(^|\/)openapi\.generated\./,
@@ -99,11 +102,12 @@ export function repoRoot() {
 }
 
 export function runGit(args, options = {}) {
-  return execFileSync(gitExecutable(), args, {
+  const output = execFileSync(gitExecutable(), args, {
     cwd: options.cwd ?? repoRoot(),
     encoding: "utf8",
     stdio: options.stdio ?? ["ignore", "pipe", "pipe"],
-  }).trim();
+  });
+  return options.raw ? output : output.trim();
 }
 
 export function stableJson(value) {
@@ -123,7 +127,7 @@ export function sha256(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-export function isIgnoredQualityPath(file) {
+function isIgnoredQualityPath(file) {
   const normalized = file.replaceAll(path.sep, "/");
   return IGNORED_PATH_PATTERNS.some((pattern) => pattern.test(normalized));
 }
@@ -134,18 +138,22 @@ export function isGeneratedArtifact(file) {
 }
 
 export function filterQualityPaths(files) {
-  return [...new Set(files.map((file) => file.trim()).filter(Boolean))]
+  return [...new Set(files.filter(Boolean))]
     .map((file) => file.replaceAll(path.sep, "/"))
     .filter((file) => !isIgnoredQualityPath(file))
     .sort();
 }
 
-export function discoverStagedFiles(root = repoRoot()) {
-  const output = execFileSync(gitExecutable(), ["diff", "--cached", "--name-only", "--diff-filter=ACMR"], {
-    cwd: root,
-    encoding: "utf8",
+function diffPaths(root, args) {
+  // Routing needs both sides of renames. Formatters only need paths in the index.
+  const output = execFileSync(gitExecutable(), ["diff", "--no-renames", "--name-only", "-z", ...args, "--"], {
+    cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
   });
-  return filterQualityPaths(output.split(/\r?\n/));
+  return filterQualityPaths(output.split("\0"));
+}
+
+export function discoverStagedFiles(root = repoRoot()) {
+  return diffPaths(root, ["--cached", "--diff-filter=ACMT"]);
 }
 
 export function parsePrepushUpdates(input) {
@@ -160,11 +168,11 @@ export function parsePrepushUpdates(input) {
     .filter((update) => update.localRef && update.localSha && update.remoteRef && update.remoteSha);
 }
 
-export function isZeroSha(sha) {
+function isZeroSha(sha) {
   return ZERO_SHA_RE.test(sha ?? "");
 }
 
-export function highImpactReasons(files) {
+function highImpactReasons(files) {
   const reasons = new Map();
   for (const file of files) {
     for (const pattern of HIGH_IMPACT_PATTERNS) {
@@ -197,7 +205,7 @@ export function classifyFrontendImpact(files) {
       if (app.roots.some(root => file.startsWith(root)) || app.dependsOn.includes(file)) groups.add(name);
     }
     if (file === "services/chau7-remote/docs/fixtures/pending_state.json") groups.add("relay");
-    if (/^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(file)) groups.add("tooling");
+    if (/^(mise\.toml|\.npmrc|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(file)) groups.add("tooling");
     if (/(^|\/)(tsconfig|eslint\.config|prettier|vitest|playwright)\b/.test(file)) {
       groups.add("global-frontend-config");
     }
@@ -216,6 +224,44 @@ export function classifyFrontendImpact(files) {
     groups: [...groups].sort(),
     apps: [...impactedApps].sort(),
   };
+}
+
+// Use Cargo's resolved IDs, including renamed, build and dev dependencies.
+// An empty selection means the caller must test the entire workspace.
+export function affectedRustPackages(metadata, files) {
+  const members = metadata?.workspace_members;
+  const nodes = metadata?.resolve?.nodes;
+  if (!Array.isArray(members) || !Array.isArray(nodes) ||
+      !Array.isArray(metadata.packages) || typeof metadata.workspace_root !== "string") return [];
+  const packages = new Map(metadata.packages.map(pkg => [pkg.id, pkg]));
+  const consumers = new Map(nodes.map(node => [node.id, []]));
+  const owners = new Map();
+  for (const id of members) {
+    const pkg = packages.get(id);
+    if (!consumers.has(id) || !pkg?.name || !pkg.manifest_path) return [];
+    const dir = path.relative(metadata.workspace_root, path.dirname(pkg.manifest_path));
+    if (!dir || dir.includes(path.sep) || owners.has(dir)) return [];
+    owners.set(dir, id);
+  }
+  const affected = new Set();
+  for (const file of files) {
+    const owner = owners.get(/^crates\/([^/]+)\/(?:src|tests)\/.+\.rs$/.exec(file)?.[1]);
+    if (!owner) return [];
+    affected.add(owner);
+  }
+  for (const node of nodes) {
+    if (!Array.isArray(node.dependencies)) return [];
+    for (const dep of node.dependencies) {
+      if (!consumers.has(dep)) return [];
+      consumers.get(dep).push(node.id);
+    }
+  }
+  // Iterating a Set also visits newly discovered consumers and terminates on cycles.
+  for (const id of affected) {
+    for (const consumer of consumers.get(id)) affected.add(consumer);
+  }
+  const selected = members.filter(id => affected.has(id));
+  return selected.length === members.length ? [] : selected.map(id => packages.get(id).name).sort();
 }
 
 export function classifyBackendImpact(files) {
@@ -275,14 +321,10 @@ export function resolveFallbackBase(root = repoRoot()) {
 
 export function changedFilesBetween(base, head = "HEAD", root = repoRoot()) {
   if (!base || !head) return [];
-  const output = execFileSync(gitExecutable(), ["diff", "--name-only", "--diff-filter=ACMR", `${base}..${head}`], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  return filterQualityPaths(output.split(/\r?\n/));
+  return diffPaths(root, [base, head]);
 }
 
-export function mergeBase(left, right, root = repoRoot()) {
+function mergeBase(left, right, root = repoRoot()) {
   return execFileSync(gitExecutable(), ["merge-base", left, right], {
     cwd: root,
     encoding: "utf8",
@@ -363,8 +405,7 @@ export function readTextIfExists(file) {
 export function toolVersion(command, args = ["--version"], cwd = repoRoot()) {
   try {
     return execFileSync(command, args, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] })
-      .trim()
-      .split(/\r?\n/)[0];
+      .trim() || "missing";
   } catch {
     return "missing";
   }

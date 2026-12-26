@@ -3,7 +3,10 @@ package main
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
+	"log"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,8 +17,6 @@ import (
 type TaskState string
 
 const (
-	TaskStateNone      TaskState = "none"
-	TaskStateCandidate TaskState = "candidate"
 	TaskStateActive    TaskState = "active"
 	TaskStateCompleted TaskState = "completed"
 	TaskStateAbandoned TaskState = "abandoned"
@@ -61,6 +62,13 @@ type Task struct {
 	TotalCostUSD  float64 `json:"total_cost_usd"`
 }
 
+// Shared by the calls that started in a single grace period. Only the manager
+// reads or resolves this handle, under its lock. Late calls keep no history.
+type pendingAssignment struct {
+	tabID  string
+	taskID string
+}
+
 // TaskCandidate represents a pending task that may be confirmed
 type TaskCandidate struct {
 	ID             string      `json:"candidate_id"`
@@ -75,6 +83,7 @@ type TaskCandidate struct {
 
 	// Calls made during candidate grace period (for potential reassignment)
 	PendingCallIDs []string `json:"-"`
+	assignment     *pendingAssignment
 }
 
 // TaskManager manages task lifecycle across all tabs
@@ -82,7 +91,8 @@ type TaskManager struct {
 	mu sync.RWMutex
 
 	// Current active task per tab
-	tasks map[string]*Task // tabID -> current task
+	tasks     map[string]*Task  // tabID -> current task
+	tabByTask map[string]string // current task ID -> tabID, including completed tasks
 
 	// Pending candidates per tab (only one candidate per tab at a time)
 	candidates map[string]*TaskCandidate // tabID -> pending candidate
@@ -112,6 +122,7 @@ type TaskManager struct {
 func NewTaskManager(db *Database, ipc *IPCNotifier, gracePeriod, idleTimeout time.Duration) *TaskManager {
 	tm := &TaskManager{
 		tasks:        make(map[string]*Task),
+		tabByTask:    make(map[string]string),
 		candidates:   make(map[string]*TaskCandidate),
 		lastActivity: make(map[string]time.Time),
 		lastProject:  make(map[string]string),
@@ -131,8 +142,8 @@ func (tm *TaskManager) SetMockupClient(mockup *MockupClient) {
 }
 
 // ProcessAPICall handles task lifecycle for an incoming API call
-// Returns the task ID to associate with this call
-func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview string) (string, error) {
+// Return the tracking label and an optional handle for an in-flight call.
+func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview string) (string, *pendingAssignment, error) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
@@ -141,20 +152,20 @@ func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview
 
 	// Handle dismiss candidate header
 	if headers.DismissCandidate != "" {
-		tm.dismissCandidateLocked(tabID, headers.DismissCandidate, "header")
+		if _, _, err := tm.dismissCandidateLocked(tabID, headers.DismissCandidate, "header"); err != nil {
+			return "", nil, err
+		}
 	}
 
 	// Check for triggers in priority order
 	trigger := tm.detectTrigger(headers, now)
 
-	// Handle manual trigger - bypasses candidate state
+	// Manual starts bypass candidate creation but still record activity.
 	if headers.NewTask {
-		task := tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, promptPreview)
-		return task.ID, nil
-	}
-
-	// If there's a trigger, create or update candidate
-	if trigger != "" {
+		if _, err := tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, promptPreview); err != nil {
+			return "", nil, err
+		}
+	} else if trigger != "" {
 		tm.createCandidateLocked(tabID, headers, trigger, promptPreview)
 	}
 
@@ -167,27 +178,24 @@ func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview
 	if candidate := tm.candidates[tabID]; candidate != nil {
 		// During grace period, calls are provisionally assigned to candidate
 		// They'll be reassigned if candidate is dismissed
-		return "candidate:" + candidate.ID, nil
+		return "candidate:" + candidate.ID, candidate.assignment, nil
 	}
 
 	if task := tm.tasks[tabID]; task != nil && task.State == TaskStateActive {
-		return task.ID, nil
+		return task.ID, nil, nil
 	}
 
-	return "", nil // No active task
+	return "", nil, nil // No active task
 }
 
 // detectTrigger checks if any trigger condition is met
 func (tm *TaskManager) detectTrigger(headers *CorrelationHeaders, now time.Time) TaskTrigger {
 	tabID := headers.TabID
 
-	// Check for new session (only if there's no current task)
-	if lastSession, exists := tm.lastSession[tabID]; exists {
-		if headers.SessionID != lastSession && tm.tasks[tabID] == nil {
-			return TriggerNewSession
-		}
-	} else if tm.tasks[tabID] == nil {
-		// First call on this tab
+	// A completed task is kept for assessment retries, not an active session.
+	task := tm.tasks[tabID]
+	lastSession, seen := tm.lastSession[tabID]
+	if (task == nil || task.State != TaskStateActive) && (!seen || headers.SessionID != lastSession) {
 		return TriggerNewSession
 	}
 
@@ -227,32 +235,21 @@ func (tm *TaskManager) createCandidateLocked(tabID string, headers *CorrelationH
 		GracePeriodEnd: now.Add(tm.gracePeriod),
 		CreatedAt:      now,
 		PendingCallIDs: []string{},
+		assignment:     &pendingAssignment{tabID: tabID},
 	}
 
 	tm.candidates[tabID] = candidate
 	tm.scheduleGraceCheckLocked()
 
 	// Emit task_candidate event
-	_ = tm.ipc.NotifyTaskCandidate(candidate)
+	reportTaskError("NotifyTaskCandidate", tm.ipc.NotifyTaskCandidate(candidate))
 
 	return candidate
 }
 
 // createTaskLocked creates a new active task (must hold lock)
-func (tm *TaskManager) createTaskLocked(tabID string, headers *CorrelationHeaders, trigger TaskTrigger, startMethod TaskStartMethod, promptPreview string) *Task {
+func (tm *TaskManager) createTaskLocked(tabID string, headers *CorrelationHeaders, trigger TaskTrigger, startMethod TaskStartMethod, promptPreview string) (*Task, error) {
 	now := time.Now()
-
-	// Complete any existing task
-	if existingTask := tm.tasks[tabID]; existingTask != nil && existingTask.State == TaskStateActive {
-		existingTask.State = TaskStateAbandoned
-		existingTask.CompletedAt = &now
-		_ = tm.db.UpdateTask(existingTask)
-	}
-
-	// Clear any pending candidate
-	delete(tm.candidates, tabID)
-	tm.scheduleGraceCheckLocked()
-
 	taskName := deriveTaskName(promptPreview, headers.TaskName)
 	task := &Task{
 		ID:          generateID("task"),
@@ -266,15 +263,11 @@ func (tm *TaskManager) createTaskLocked(tabID string, headers *CorrelationHeader
 		StartedAt:   now,
 	}
 
-	tm.tasks[tabID] = task
-
-	// Save to database
-	_ = tm.db.InsertTask(task)
-
-	// Emit task_started event
-	_ = tm.ipc.NotifyTaskStarted(task)
-
-	return task
+	if err := tm.publishTaskLocked(task, nil); err != nil {
+		return nil, err
+	}
+	tm.scheduleGraceCheckLocked()
+	return task, nil
 }
 
 // confirmCandidate confirms a pending candidate and creates an active task
@@ -287,6 +280,17 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 		return nil, ErrNoCandidateFound
 	}
 
+	task, err := tm.activateCandidateLocked(tabID, candidate, startMethod, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	tm.scheduleGraceCheckLocked()
+	return task.snapshot(), nil
+}
+
+// activateCandidateLocked shares the activation policy. The caller reschedules
+// the timer once after processing all eligible candidates under tm.mu.
+func (tm *TaskManager) activateCandidateLocked(tabID string, candidate *TaskCandidate, startMethod TaskStartMethod, now time.Time) (*Task, error) {
 	// Create task from candidate
 	task := &Task{
 		ID:          generateID("task"),
@@ -298,71 +302,102 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 		State:       TaskStateActive,
 		StartMethod: startMethod,
 		Trigger:     candidate.Trigger,
-		StartedAt:   time.Now(),
+		StartedAt:   now,
 	}
 
-	// Update any pending calls to point to this task
-	for _, callID := range candidate.PendingCallIDs {
-		_ = tm.db.UpdateCallTaskID(callID, task.ID)
+	if err := tm.publishTaskLocked(task, candidate.PendingCallIDs); err != nil {
+		return nil, err
 	}
-
-	// Complete any existing task
-	now := time.Now()
-	if existingTask := tm.tasks[tabID]; existingTask != nil && existingTask.State == TaskStateActive {
-		existingTask.State = TaskStateAbandoned
-		existingTask.CompletedAt = &now
-		_ = tm.db.UpdateTask(existingTask)
-	}
-
-	tm.tasks[tabID] = task
-	delete(tm.candidates, tabID)
-	tm.scheduleGraceCheckLocked()
-
-	// Save to database
-	_ = tm.db.InsertTask(task)
-
-	// Emit task_started event
-	_ = tm.ipc.NotifyTaskStarted(task)
-
+	candidate.assignment.taskID = task.ID
 	return task, nil
 }
 
+// The lock prevents readers observing a task before its database commit.
+func (tm *TaskManager) publishTaskLocked(task *Task, pending []string) error {
+	var prior *Task
+	if current := tm.tasks[task.TabID]; current != nil && current.State == TaskStateActive {
+		prior = current.snapshot()
+		if err := prior.finish(TaskStateAbandoned, task.StartedAt); err != nil {
+			return err
+		}
+	}
+	if err := tm.db.saveTaskStart(task, prior, pending); err != nil {
+		return fmt.Errorf("start task: %w", err)
+	}
+	if previous := tm.tasks[task.TabID]; previous != nil {
+		delete(tm.tabByTask, previous.ID)
+	}
+	tm.tabByTask[task.ID] = task.TabID
+	tm.tasks[task.TabID] = task
+	delete(tm.candidates, task.TabID)
+	reportTaskError("NotifyTaskStarted", tm.ipc.NotifyTaskStarted(task))
+	return nil
+}
+
 // dismissCandidateLocked dismisses a pending candidate (must hold lock)
-func (tm *TaskManager) dismissCandidateLocked(tabID, candidateID, method string) int {
+func (tm *TaskManager) dismissCandidateLocked(tabID, candidateID, method string) (bool, int, error) {
 	candidate := tm.candidates[tabID]
 	if candidate == nil || (candidateID != "" && candidate.ID != candidateID) {
-		return 0
+		return false, 0, nil
 	}
 
 	// Reassign pending calls to previous task (or leave task-less)
 	reassigned := len(candidate.PendingCallIDs)
 	if prevTask := tm.tasks[tabID]; prevTask != nil && prevTask.State == TaskStateActive {
-		for _, callID := range candidate.PendingCallIDs {
-			_ = tm.db.UpdateCallTaskID(callID, prevTask.ID)
+		if err := tm.db.updateCallTasks(candidate.PendingCallIDs, prevTask.ID); err != nil {
+			return false, 0, fmt.Errorf("reassign dismissed calls: %w", err)
 		}
+		candidate.assignment.taskID = prevTask.ID
 	}
 
 	// Emit dismissed event
-	_ = tm.ipc.NotifyTaskCandidateDismissed(candidate, method)
+	reportTaskError("NotifyTaskCandidateDismissed", tm.ipc.NotifyTaskCandidateDismissed(candidate, method))
 
 	delete(tm.candidates, tabID)
 	tm.scheduleGraceCheckLocked()
-	return reassigned
+	return true, reassigned, nil
 }
 
 // DismissCandidate dismisses a pending candidate by ID
-func (tm *TaskManager) DismissCandidate(tabID, candidateID, method string) (bool, int) {
+func (tm *TaskManager) DismissCandidate(tabID, candidateID, method string) (bool, int, error) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
-	// Check if candidate exists before dismissing
-	candidate := tm.candidates[tabID]
-	if candidate == nil || (candidateID != "" && candidate.ID != candidateID) {
-		return false, 0
-	}
+	return tm.dismissCandidateLocked(tabID, candidateID, method)
+}
 
-	reassigned := tm.dismissCandidateLocked(tabID, candidateID, method)
-	return true, reassigned
+type InvalidStateTransitionError struct {
+	From, To TaskState
+}
+
+func (e *InvalidStateTransitionError) Error() string {
+	return "invalid task transition from " + string(e.From) + " to " + string(e.To)
+}
+
+// finish changes a task and its timestamp as one operation under the manager lock.
+func (task *Task) finish(to TaskState, at time.Time) error {
+	if task.State != TaskStateActive || (to != TaskStateCompleted && to != TaskStateAbandoned) {
+		return &InvalidStateTransitionError{From: task.State, To: to}
+	}
+	task.State, task.CompletedAt = to, &at
+	return nil
+}
+
+// Secondary deliveries must not re-run a committed mutation on failure.
+func reportTaskError(operation string, err error) {
+	if err != nil {
+		log.Printf("task operation=%s error_type=%T", operation, err)
+	}
+}
+
+// Resolve the tab under the same lock as publication. Reading through tasks
+// returns the current snapshot even after assessment replaces its pointer.
+func (tm *TaskManager) taskByIDLocked(id string) *Task {
+	tab, ok := tm.tabByTask[id]
+	if !ok {
+		return nil
+	}
+	return tm.tasks[tab]
 }
 
 // AssessTask records the outcome of a task
@@ -370,30 +405,27 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
-	// Find task by ID across all tabs
-	var task *Task
-	for _, t := range tm.tasks {
-		if t.ID == taskID {
-			task = t
-			break
-		}
-	}
-
+	task := tm.taskByIDLocked(taskID)
 	if task == nil {
 		return ErrTaskNotFound
 	}
 
 	now := time.Now()
-	task.State = TaskStateCompleted
-	task.CompletedAt = &now
+	if task.State == TaskStateCompleted {
+		return nil
+	}
+	next := *task
+	task = &next
+	if err := task.finish(TaskStateCompleted, now); err != nil {
+		return err
+	}
 
 	// Get task metrics from database
-	metrics, _ := tm.db.GetTaskMetrics(taskID)
-	if metrics != nil {
-		task.TotalAPICalls = metrics.TotalCalls
-		task.TotalTokens = metrics.TotalTokens
-		task.TotalCostUSD = metrics.TotalCost
+	metrics, err := tm.db.GetTaskMetrics(taskID)
+	if err != nil {
+		return fmt.Errorf("read task metrics: %w", err)
 	}
+	task.applyMetrics(*metrics)
 
 	// Save assessment
 	assessment := &TaskAssessment{
@@ -408,17 +440,22 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 	}
 
 	// v1.2: Get baseline metrics and save with assessment
-	baselineMetrics, _ := tm.db.GetTaskBaselineMetrics(taskID)
-	_ = tm.db.InsertTaskAssessmentWithBaseline(assessment, baselineMetrics)
-	_ = tm.db.UpdateTask(task)
+	baselineMetrics, err := tm.db.GetTaskBaselineMetrics(taskID)
+	if err != nil {
+		return fmt.Errorf("read task baseline: %w", err)
+	}
+	if err := tm.db.saveAssessment(assessment, baselineMetrics); err != nil {
+		return fmt.Errorf("save task assessment: %w", err)
+	}
+	tm.tasks[task.TabID] = task
 
 	// Emit assessment event via IPC
-	_ = tm.ipc.NotifyTaskAssessmentWithBaseline(task, assessment, baselineMetrics)
+	reportTaskError("NotifyTaskAssessmentWithBaseline", tm.ipc.NotifyTaskAssessmentWithBaseline(task, assessment, baselineMetrics))
 
 	// v1.2: Forward to Mockup analytics
 	if tm.mockup != nil {
 		var baseline *BaselineEstimate
-		if baselineMetrics != nil && baselineMetrics.BaselineCallCount > 0 {
+		if baselineMetrics.BaselineCallCount > 0 {
 			baseline = &BaselineEstimate{
 				TotalTokens: baselineMetrics.BaselineTotalTokens,
 				TokensSaved: baselineMetrics.TokensSaved,
@@ -432,10 +469,32 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 			TabID:     task.TabID,
 			Project:   task.ProjectPath,
 		}
-		_ = tm.mockup.SendTaskAssessmentEvent(assessment, task, baseline, headers)
+		reportTaskError("SendTaskAssessmentEvent", tm.mockup.SendTaskAssessmentEvent(assessment, task, baseline, headers))
 	}
 
 	return nil
+}
+
+func (task *Task) snapshot() *Task {
+	if task == nil {
+		return nil
+	}
+	result := *task
+	if task.CompletedAt != nil {
+		at := *task.CompletedAt
+		result.CompletedAt = &at
+	}
+	if task.GracePeriodEnd != nil {
+		at := *task.GracePeriodEnd
+		result.GracePeriodEnd = &at
+	}
+	return &result
+}
+
+func (task *Task) applyMetrics(metrics TaskMetrics) {
+	task.TotalAPICalls = metrics.TotalCalls
+	task.TotalTokens = metrics.TotalTokens
+	task.TotalCostUSD = metrics.TotalCost
 }
 
 // GetCurrentTask returns the current task for a tab
@@ -443,15 +502,15 @@ func (tm *TaskManager) GetCurrentTask(tabID string) *Task {
 	tm.mu.RLock()
 	defer tm.mu.RUnlock()
 
-	task := tm.tasks[tabID]
+	task := tm.tasks[tabID].snapshot()
 	if task != nil && task.State == TaskStateActive {
 		// Update metrics
-		metrics, _ := tm.db.GetTaskMetrics(task.ID)
-		if metrics != nil {
-			task.TotalAPICalls = metrics.TotalCalls
-			task.TotalTokens = metrics.TotalTokens
-			task.TotalCostUSD = metrics.TotalCost
+		metrics, err := tm.db.GetTaskMetrics(task.ID)
+		if err != nil {
+			reportTaskError("GetTaskMetrics", err)
+			return task
 		}
+		task.applyMetrics(*metrics)
 	}
 	return task
 }
@@ -461,7 +520,14 @@ func (tm *TaskManager) GetCandidate(tabID string) *TaskCandidate {
 	tm.mu.RLock()
 	defer tm.mu.RUnlock()
 
-	return tm.candidates[tabID]
+	candidate := tm.candidates[tabID]
+	if candidate == nil {
+		return nil
+	}
+	result := *candidate
+	result.assignment = nil
+	result.PendingCallIDs = slices.Clone(candidate.PendingCallIDs)
+	return &result
 }
 
 // StartTask starts a new task immediately (manual start)
@@ -485,8 +551,11 @@ func (tm *TaskManager) StartTask(tabID, taskName string, candidateID string) (*T
 		headers.Project = existingTask.ProjectPath
 	}
 
-	task := tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, taskName)
-	return task, nil
+	task, err := tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, taskName)
+	if err != nil {
+		return nil, err
+	}
+	return task.snapshot(), nil
 }
 
 // UpdateTaskName updates the name of a task
@@ -494,13 +563,17 @@ func (tm *TaskManager) UpdateTaskName(taskID, newName string) error {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
-	for _, task := range tm.tasks {
-		if task.ID == taskID {
-			task.Name = newName
-			return tm.db.UpdateTask(task)
-		}
+	task := tm.taskByIDLocked(taskID)
+	if task == nil {
+		return ErrTaskNotFound
 	}
-	return ErrTaskNotFound
+	next := *task
+	next.Name = newName
+	if err := tm.db.UpdateTask(&next); err != nil {
+		return fmt.Errorf("rename task: %w", err)
+	}
+	task.Name = next.Name
+	return nil
 }
 
 // Close cancels pending deadline work before the database is closed.
@@ -546,51 +619,32 @@ func (tm *TaskManager) checkGracePeriods() {
 	now := time.Now()
 	for tabID, candidate := range tm.candidates {
 		if !now.Before(candidate.GracePeriodEnd) {
-			// Auto-confirm the candidate
-			task := &Task{
-				ID:          generateID("task"),
-				CandidateID: candidate.ID,
-				TabID:       tabID,
-				SessionID:   candidate.SessionID,
-				ProjectPath: candidate.ProjectPath,
-				Name:        candidate.SuggestedName,
-				State:       TaskStateActive,
-				StartMethod: StartMethodAutoConfirmed,
-				Trigger:     candidate.Trigger,
-				StartedAt:   now,
+			if _, err := tm.activateCandidateLocked(tabID, candidate, StartMethodAutoConfirmed, now); err != nil {
+				reportTaskError("AutoConfirm", err)
+				// Avoid a busy timer loop while persistence is unavailable.
+				candidate.GracePeriodEnd = time.Now().Add(time.Second)
 			}
-
-			// Update pending calls
-			for _, callID := range candidate.PendingCallIDs {
-				_ = tm.db.UpdateCallTaskID(callID, task.ID)
-			}
-
-			// Complete existing task
-			if existingTask := tm.tasks[tabID]; existingTask != nil && existingTask.State == TaskStateActive {
-				existingTask.State = TaskStateAbandoned
-				existingTask.CompletedAt = &now
-				_ = tm.db.UpdateTask(existingTask)
-			}
-
-			tm.tasks[tabID] = task
-			delete(tm.candidates, tabID)
-
-			// Save and notify
-			_ = tm.db.InsertTask(task)
-			_ = tm.ipc.NotifyTaskStarted(task)
 		}
 	}
 	tm.scheduleGraceCheckLocked()
 }
 
-// AddPendingCall associates an API call with a pending candidate
-func (tm *TaskManager) AddPendingCall(tabID, callID string) {
+// finishPendingCall serializes completion against confirmation and dismissal.
+// A replacement in the same tab cannot claim an earlier candidate's calls.
+func (tm *TaskManager) finishPendingCall(assignment *pendingAssignment, callID string) (string, error) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
-
-	if candidate := tm.candidates[tabID]; candidate != nil {
-		candidate.PendingCallIDs = append(candidate.PendingCallIDs, callID)
+	if current := tm.candidates[assignment.tabID]; current != nil && current.assignment == assignment {
+		current.PendingCallIDs = append(current.PendingCallIDs, callID)
+		return "", nil
 	}
+	if assignment.taskID == "" {
+		return "", nil
+	}
+	if err := tm.db.updateCallTasks([]string{callID}, assignment.taskID); err != nil {
+		return "", fmt.Errorf("assign late call: %w", err)
+	}
+	return assignment.taskID, nil
 }
 
 // TaskAssessment records the outcome of a task
@@ -649,28 +703,18 @@ func deriveTaskName(promptPreview, override string) string {
 	return name
 }
 
-// extractVerbPhrase tries to find a verb phrase at the start of the prompt
+var taskVerbPattern = regexp.MustCompile(`^(fix|add|create|implement|update|refactor|remove|delete|debug|test|write|build|deploy|configure|setup|install|migrate|convert|optimize|improve|review|analyze|check|verify)\s+[\w\s]{2,50}`)
+
+// extractVerbPhrase tries to find a verb phrase at the start of the prompt.
 func extractVerbPhrase(prompt string) string {
-	// Common task verbs
-	verbPatterns := []string{
-		`^(fix|add|create|implement|update|refactor|remove|delete|debug|test|write|build|deploy|configure|setup|install|migrate|convert|optimize|improve|review|analyze|check|verify)`,
-	}
-
 	prompt = strings.TrimSpace(strings.ToLower(prompt))
-
-	for _, pattern := range verbPatterns {
-		re := regexp.MustCompile(pattern + `\s+[\w\s]{2,50}`)
-		match := re.FindString(prompt)
-		if match != "" {
-			// Capitalize first letter
-			match = strings.TrimSpace(match)
-			runes := []rune(match)
-			runes[0] = unicode.ToUpper(runes[0])
-			return string(runes)
-		}
+	match := strings.TrimSpace(taskVerbPattern.FindString(prompt))
+	if match == "" {
+		return ""
 	}
-
-	return ""
+	runes := []rune(match)
+	runes[0] = unicode.ToUpper(runes[0])
+	return string(runes)
 }
 
 // calculateConfidence returns a confidence score for a trigger

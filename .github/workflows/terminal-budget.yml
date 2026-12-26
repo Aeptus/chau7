@@ -1,0 +1,33 @@
+name: Terminal size
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - ".github/workflows/terminal-budget.yml"
+      - "scripts/quality/check-terminal-size.mjs"
+permissions:
+  contents: read
+concurrency:
+  group: terminal-size-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  size:
+    name: Terminal release budget
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: crates
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+        with:
+          toolchain: 1.99.0
+      - run: cargo fetch --locked
+      - run: cargo build --frozen --release --no-default-features --lib -p chau7_terminal
+        env:
+          CARGO_NET_OFFLINE: "true"
+      - run: node ../scripts/quality/check-terminal-size.mjs target/release/libchau7_terminal.so

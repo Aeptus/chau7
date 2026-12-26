@@ -58,7 +58,7 @@ export function duplicationConfiguration(repository) {
   return { config: { ...config, ignore: [...config.ignore, ...excludedPaths] }, excludedPaths };
 }
 
-export function runDuplication(root, outputDirectory) {
+function runDuplication(root, outputDirectory) {
   const { config, excludedPaths } = duplicationConfiguration(root);
   if (outputDirectory !== undefined) config.output = outputDirectory;
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "chau7-duplication-"));

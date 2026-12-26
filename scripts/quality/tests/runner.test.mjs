@@ -122,3 +122,42 @@ test("dirty worktree check ignores path git wrappers", async () => {
     process.env.PATH = oldPath;
   }
 });
+
+test("a pass cannot be reused when the checked input changed during execution", async t => {
+  const { gates } = await import("../registry.mjs");
+  const root = makeRepo();
+  const previous = process.cwd();
+  const id = "test-drift";
+  const reads = [];
+  const file = path.join(root, "README.md");
+  const previousFlags = ["AEPTUS_QUALITY_DISABLE_CACHE", "AEPTUS_PREPUSH_DISABLE_CACHE"].map(key => [key, process.env[key]]);
+  t.after(() => {
+    process.chdir(previous);
+    gates.splice(gates.findIndex(gate => gate.id === id), 1);
+    for (const [key, value] of previousFlags) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+  for (const [key] of previousFlags) delete process.env[key];
+  process.chdir(root);
+  gates.push({
+    id, modes: ["local"], scope: "repo", wave: "tests", tags: [], inputs: ["README.md"], cacheable: true,
+    run() {
+      const value = fs.readFileSync(file, "utf8").trim();
+      reads.push(value);
+      if (value !== "base") return { status: "failed", summary: "invalid input" };
+      fs.writeFileSync(file, "invalid");
+      return { status: "passed", summary: "checked original" };
+    },
+  });
+  const run = () => runQuality(["--mode=local", "--include=" + id], "");
+  const first = await run();
+  const second = await run();
+  assert.deepEqual(reads, ["base", "invalid"]);
+  assert.equal(first.ok, false);
+  assert.match(first.results[0].summary, /inputs changed/);
+  assert.equal(second.ok, false);
+  assert.equal(second.results[0].cached, false);
+});

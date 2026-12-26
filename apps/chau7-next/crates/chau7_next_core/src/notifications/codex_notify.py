@@ -231,7 +231,8 @@ def foreground_session(session_id):
         databases = sorted(home.glob("state_*.sqlite"), reverse=True)[:4]
         for database in databases:
             try:
-                with closing(sqlite3.connect(database.absolute().as_uri() + "?mode=ro", timeout=0.01)) as connection:
+                uri = database.absolute().as_uri() + "?mode=ro"
+                with closing(sqlite3.connect(uri, timeout=0.01, uri=True)) as connection:
                     row = connection.execute(
                         "SELECT rollout_path FROM threads WHERE id = ?", (str(identity),)
                     ).fetchone()

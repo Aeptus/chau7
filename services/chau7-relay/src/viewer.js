@@ -15,7 +15,7 @@
 // a way to reach the Mac's socket. Only Chau7 Next shares; the Swift app
 // never sends VIEWER_SHARE, so for it nothing here is ever reached.
 
-export const HEADER_SIZE = 20;
+const HEADER_SIZE = 20;
 export const TYPE_VIEWER_SHARE = 0x60;
 export const TYPE_VIEWER_JOIN = 0x61;
 export const TYPE_VIEWER_DECISION = 0x62;
@@ -51,7 +51,7 @@ export function toBytes(data) {
 }
 
 /** True for a frame of the viewer range (0x60 to 0x64). */
-export function isViewerFrame(data) {
+function isViewerFrame(data) {
   const bytes = toBytes(data);
   return (
     bytes !== null &&

@@ -401,6 +401,8 @@ final class RemoteTerminalRendererStore {
 
     func setActiveTab(_ tabID: UInt32) {
         if tabID != activeTabID {
+            renderState = nil
+            displayState = nil
             scrollRequests.discard()
             activeTabChangedAt = Date()
         }
@@ -422,16 +424,18 @@ final class RemoteTerminalRendererStore {
         }
     }
 
-    func replaceGridSnapshot(_ state: RemoteTerminalRenderState, for tabID: UInt32) {
+    @discardableResult
+    func replaceGridSnapshot(_ state: RemoteTerminalRenderState, for tabID: UInt32) -> Bool {
         // A host capture can finish after a PTY resize. It belongs to the
         // previous geometry and cannot replace the current frame.
         if let hostSize = hostSizeByTabID[tabID], hostSize.cols != state.cols || hostSize.rows != state.rows {
-            return
+            return false
         }
         gridSnapshotByTabID[tabID] = state
         if tabID == activeTabID {
             markRenderDirty()
         }
+        return true
     }
 
     func appendOutput(_ data: Data, for tabID: UInt32, trace: RemoteTerminalFrameTrace? = nil) {

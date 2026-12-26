@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  shareDeviceId,
   readJsonBody,
   sanitizePendingState,
   validatePushNotify,
@@ -175,4 +176,24 @@ test('validatePushRegister normalizes environment and auth flag', () => {
   });
   assert.equal(bad.value.push_environment, undefined);
   assert.equal(bad.value.notifications_authorized, false);
+});
+
+test('share registry requires a nonempty string before routing', () => {
+  for (const value of [null, 1, [], {}, { device_id: 1 }, { device_id: '' }]) {
+    assert.equal(shareDeviceId(value), null);
+  }
+  assert.equal(shareDeviceId({ device_id: 'mac-1' }), 'mac-1');
+});
+
+test('declared oversize bodies are cancelled before reading and preserve 413', async () => {
+  let cancellations = 0;
+  const body = new ReadableStream({
+    cancel() {
+      cancellations++;
+    }
+  });
+  const result = await readJsonBody({ body, headers: new Headers({ 'Content-Length': '5' }) }, 4);
+  assert.equal(result.status, 413);
+  assert.equal(cancellations, 1);
+  assert.equal(body.locked, false);
 });

@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,6 +13,7 @@ import (
 )
 
 func TestDatabase_ProjectTimestampIndexIsRecreatedAndUsed(t *testing.T) {
+	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "project-index.db")
 	db, err := NewDatabase(dbPath)
 	if err != nil {
@@ -63,6 +66,7 @@ func TestDatabase_ProjectTimestampIndexIsRecreatedAndUsed(t *testing.T) {
 }
 
 func TestNewDatabase(t *testing.T) {
+	t.Parallel()
 	// Create temp directory for test
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
@@ -101,14 +105,8 @@ func TestNewDatabase_InvalidPath(t *testing.T) {
 }
 
 func TestDatabase_InsertAndRetrieve(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	t.Parallel()
+	db := testDB(t)
 
 	// Insert a test record
 	now := time.Now().UTC()
@@ -125,7 +123,7 @@ func TestDatabase_InsertAndRetrieve(t *testing.T) {
 		Timestamp:    now,
 	}
 
-	err = db.InsertAPICall(record)
+	err := db.InsertAPICall(record)
 	if err != nil {
 		t.Fatalf("Failed to insert record: %v", err)
 	}
@@ -159,14 +157,8 @@ func TestDatabase_InsertAndRetrieve(t *testing.T) {
 }
 
 func TestDatabase_MultipleRecords(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	t.Parallel()
+	db := testDB(t)
 
 	// Insert multiple records
 	now := time.Now().UTC()
@@ -205,106 +197,67 @@ func TestDatabase_MultipleRecords(t *testing.T) {
 }
 
 func TestDatabase_GetDailyStats(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
-
-	// Insert records for today
-	now := time.Now().UTC()
-	records := []*APICallRecord{
-		{
-			SessionID:    "s1",
-			Provider:     ProviderAnthropic,
-			Model:        "claude-3-sonnet",
-			Endpoint:     "/v1/messages",
-			InputTokens:  IntPointer(100),
-			OutputTokens: IntPointer(200),
-			LatencyMs:    100,
-			StatusCode:   200,
-			CostUSD:      FloatPointer(0.01),
-			Timestamp:    now,
-		},
-		{
-			SessionID:    "s2",
-			Provider:     ProviderOpenAI,
-			Model:        "gpt-4o",
-			Endpoint:     "/v1/chat/completions",
-			InputTokens:  IntPointer(150),
-			OutputTokens: IntPointer(300),
-			LatencyMs:    200,
-			StatusCode:   200,
-			CostUSD:      FloatPointer(0.02),
-			Timestamp:    now,
-		},
-		{
-			SessionID:    "s3",
-			Provider:     ProviderGemini,
-			Model:        "gemini-pro",
-			Endpoint:     "/v1/models/gemini-pro:generateContent",
-			InputTokens:  IntPointer(50),
-			OutputTokens: IntPointer(100),
-			LatencyMs:    150,
-			StatusCode:   200,
-			CostUSD:      FloatPointer(0.005),
-			Timestamp:    now,
-		},
-	}
-
-	for _, r := range records {
-		if err := db.InsertAPICall(r); err != nil {
-			t.Fatalf("Failed to insert record: %v", err)
+	t.Parallel()
+	db := testDB(t)
+	today := time.Now().UTC()
+	for _, call := range []struct {
+		provider      Provider
+		input, output int
+		latency       int64
+		cost          float64
+	}{
+		{ProviderAnthropic, 100, 200, 100, 0.01},
+		{ProviderOpenAI, 150, 300, 200, 0.02},
+		{ProviderGemini, 50, 100, 150, 0.005},
+	} {
+		if err := db.InsertAPICall(&APICallRecord{
+			Provider: call.provider, Timestamp: today, LatencyMs: call.latency,
+			InputTokens: &call.input, OutputTokens: &call.output, CostUSD: &call.cost,
+		}); err != nil {
+			t.Fatal(err)
 		}
 	}
-
-	// Get daily stats
 	stats, err := db.GetDailyStats()
 	if err != nil {
-		t.Fatalf("Failed to get daily stats: %v", err)
+		t.Fatal(err)
 	}
-
-	// Verify counts
-	if stats.CallCount != 3 {
-		t.Errorf("Expected 3 calls, got %d", stats.CallCount)
+	if stats.CallCount != 3 || stats.TotalInputTokens != 300 || stats.TotalOutputTokens != 600 ||
+		stats.TotalCost < 0.034 || stats.TotalCost > 0.036 || stats.AvgLatencyMs != 150 {
+		t.Fatalf("unexpected daily totals: %+v", stats)
 	}
+}
 
-	// Verify token totals
-	expectedInput := 100 + 150 + 50
-	if stats.TotalInputTokens != expectedInput {
-		t.Errorf("Expected %d input tokens, got %d", expectedInput, stats.TotalInputTokens)
+func TestDailyStatsUsesTimestampIndexAndUTC(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	const day = "2026-01-01"
+	var id, parent, unused int
+	var plan string
+	if err := db.db.QueryRow("EXPLAIN QUERY PLAN "+dailyStatsQuery, day).Scan(&id, &parent, &unused, &plan); err != nil {
+		t.Fatal(err)
 	}
-
-	expectedOutput := 200 + 300 + 100
-	if stats.TotalOutputTokens != expectedOutput {
-		t.Errorf("Expected %d output tokens, got %d", expectedOutput, stats.TotalOutputTokens)
+	if !strings.Contains(plan, "SEARCH api_calls") || !strings.Contains(plan, "timestamp>? AND timestamp<?") {
+		t.Errorf("unbounded daily query: %s", plan)
 	}
-
-	// Verify cost
-	expectedCost := 0.01 + 0.02 + 0.005
-	if stats.TotalCost < expectedCost-0.001 || stats.TotalCost > expectedCost+0.001 {
-		t.Errorf("Expected cost ~%.3f, got %.3f", expectedCost, stats.TotalCost)
+	for _, stamp := range []string{
+		"2025-12-31T23:10:00-02:00", "2026-01-01 10:00:00", "2026-01-02T00:01:00+02:00",
+		"2026-01-01T23:45:00-01:00", "2026-01-01T00:00:00+01:00",
+	} {
+		if _, err := db.db.Exec("INSERT INTO api_calls(provider,endpoint,timestamp) VALUES ('openai','/v1/responses',?)", stamp); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	// Verify average latency
-	expectedAvg := float64(100+200+150) / 3.0
-	if stats.AvgLatencyMs < expectedAvg-1 || stats.AvgLatencyMs > expectedAvg+1 {
-		t.Errorf("Expected avg latency ~%.1f, got %.1f", expectedAvg, stats.AvgLatencyMs)
+	var stats DailyStats
+	err := db.db.QueryRow(dailyStatsQuery, day).Scan(&stats.CallCount, &stats.TotalInputTokens,
+		&stats.TotalOutputTokens, &stats.TotalCost, &stats.AvgLatencyMs)
+	if err != nil || stats.CallCount != 3 {
+		t.Fatalf("UTC totals: %+v, %v", stats, err)
 	}
 }
 
 func TestDatabase_EmptyStats(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	t.Parallel()
+	db := testDB(t)
 
 	// Get stats from empty database
 	stats, err := db.GetDailyStats()
@@ -324,14 +277,8 @@ func TestDatabase_EmptyStats(t *testing.T) {
 }
 
 func TestDatabase_ErrorRecord(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	t.Parallel()
+	db := testDB(t)
 
 	// Insert error record
 	record := &APICallRecord{
@@ -345,7 +292,7 @@ func TestDatabase_ErrorRecord(t *testing.T) {
 		ErrorMessage: "upstream connection failed",
 	}
 
-	err = db.InsertAPICall(record)
+	err := db.InsertAPICall(record)
 	if err != nil {
 		t.Fatalf("Failed to insert error record: %v", err)
 	}
@@ -369,6 +316,7 @@ func TestDatabase_ErrorRecord(t *testing.T) {
 }
 
 func TestDatabase_CloseAndReopen(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
@@ -412,14 +360,8 @@ func TestDatabase_CloseAndReopen(t *testing.T) {
 }
 
 func TestDatabase_ConcurrentWrites(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
+	t.Parallel()
+	db := testDB(t)
 
 	const writeCount = 10
 	var wg sync.WaitGroup
@@ -459,5 +401,127 @@ func TestDatabase_ConcurrentWrites(t *testing.T) {
 
 	if len(records) != writeCount {
 		t.Errorf("Expected %d concurrent records, got %d", writeCount, len(records))
+	}
+}
+
+func TestBatchCallReassignment(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	if _, err := db.db.Exec("INSERT INTO api_calls(id,provider,endpoint) VALUES (1,'a','/'),(2,'a','/'),(3,'a','/')"); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"1", "3", "3", "2 OR 1=1"}
+	for i := 4; i < 1100; i++ {
+		ids = append(ids, fmt.Sprint(i))
+	}
+	if err := db.updateCallTasks(ids, "selected"); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.db.QueryRow("SELECT COUNT(*) FROM api_calls WHERE task_id='selected' AND id IN (1,3)").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("rows %d: %v", count, err)
+	}
+	if err := db.db.QueryRow("SELECT COUNT(*) FROM api_calls WHERE id=2 AND task_id IS NULL").Scan(&count); err != nil || count != 1 {
+		t.Fatal("unrelated call was changed")
+	}
+}
+
+func TestPageBoundsBeforeQuery(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	for _, limit := range []int{-1, 0, 1, 200, 201} {
+		invalid := limit < 0 || limit > 200
+		if _, _, err := db.GetEvents(limit, 0); (err != nil) != invalid {
+			t.Fatalf("events %d: %v", limit, err)
+		}
+		if _, err := db.GetRecentCalls(limit); (err != nil) != invalid {
+			t.Fatalf("calls %d: %v", limit, err)
+		}
+	}
+}
+
+func TestRecentCallTimestampFormats(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := db.InsertAPICall(&APICallRecord{Timestamp: want}); err != nil {
+		t.Fatal(err)
+	}
+	for _, stamp := range []string{"2026-01-02T04:04:05+01:00", "2026-01-02 03:04:05", "invalid"} {
+		if _, err := db.db.Exec("UPDATE api_calls SET timestamp = ?", stamp); err != nil {
+			t.Fatal(err)
+		}
+		calls, err := db.GetRecentCalls(1)
+		if stamp == "invalid" {
+			if err == nil || calls != nil {
+				t.Error("malformed timestamp returned as a successful call")
+			}
+		} else if err != nil || len(calls) != 1 || !calls[0].Timestamp.Equal(want) {
+			t.Errorf("timestamp %q: calls=%v err=%v", stamp, calls, err)
+		}
+	}
+}
+
+func TestEventHistoryCorruption(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	if err := db.InsertEvent("valid", []byte("null")); err != nil {
+		t.Fatal(err)
+	}
+	if events, total, err := db.GetEvents(10, 0); err != nil || total != 1 || len(events) != 1 || events[0].Data != nil {
+		t.Fatalf("valid null payload: events=%v total=%d err=%v", events, total, err)
+	}
+	for _, update := range []string{
+		"UPDATE events SET data = 'private-invalid-json'",
+		"UPDATE events SET data = '{}', timestamp = NULL",
+	} {
+		if _, err := db.db.Exec(update); err != nil {
+			t.Fatal(err)
+		}
+		if events, total, err := db.GetEvents(10, 0); err == nil || events != nil || total != 0 {
+			t.Errorf("corrupt event returned as success: %s", update)
+		}
+		rec := httptest.NewRecorder()
+		NewTaskEndpoints(nil, db).HandleGetEvents(rec, httptest.NewRequest(http.MethodGet, "/events", nil))
+		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "db_error") || strings.Contains(rec.Body.String(), "private") {
+			t.Errorf("expected sanitized db_error, got %d %s", rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestCallInsertVariants(t *testing.T) {
+	t.Parallel()
+	db := testDB(t)
+	// Distinguish an omitted baseline from an explicit NULL.
+	if _, err := db.db.Exec(`
+		ALTER TABLE api_calls DROP COLUMN baseline_method;
+		ALTER TABLE api_calls ADD COLUMN baseline_method TEXT DEFAULT 'old';
+	`); err != nil {
+		t.Fatal(err)
+	}
+	r := &APICallRecord{}
+	check := func(id int64, err error, tab, method, saved any) {
+		t.Helper()
+		if err != nil || r.RequestID == "" {
+			t.Fatalf("insert: id=%q err=%v", r.RequestID, err)
+		}
+		var matches int
+		err = db.db.QueryRow(`SELECT COUNT(*) FROM api_calls WHERE id=? AND request_id=?
+			AND tab_id IS ? AND baseline_method IS ? AND tokens_saved IS ? AND input_tokens IS NULL`,
+			id, r.RequestID, tab, method, saved).Scan(&matches)
+		if err != nil || matches != 1 {
+			t.Fatalf("row %d: matches=%d err=%v", id, matches, err)
+		}
+	}
+	check(1, db.InsertAPICall(r), nil, "old", nil)
+	r.RequestID = "known"
+	id, err := db.InsertAPICallWithTask(r, "", "", "")
+	check(id, err, "", "old", nil)
+	id, err = db.InsertAPICallWithBaseline(r, "task", "tab", "/", &BaselineEstimate{Method: "pack"})
+	check(id, err, "tab", "pack", 0)
+	id, err = db.InsertAPICallWithBaseline(r, "task", "tab", "/", nil)
+	check(id, err, "tab", nil, nil)
+	if r.RequestID != "known" {
+		t.Fatal("request ID replaced")
 	}
 }

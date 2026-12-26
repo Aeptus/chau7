@@ -21,7 +21,16 @@ const reserved = new Set([
   "monitoring/claude_code.rs:latest_messages",
   "notifications/tab_resolver.rs:register_cwd_resolver", // monitor registration hook
 ]);
+// Retain the developer controls documented by LOG-008 and LOG-010.
+const loggingControls = new Set([
+  "set_enabled_categories", "enabled_categories", "set_structured_output",
+]);
 const declarations = [];
+const checkedAdapters = new Set([
+  "repository/mod", "history/recorder", "ai/events_out", "pane",
+  "notifications/mod", "monitoring_status", "remote/mod", "data_explorer", "mcp/sources",
+].map(name => `chau7_next/src/${name}.rs`));
+
 for (const [i, path] of files.entries()) {
   if (!path.startsWith(core) && !path.startsWith("chau7_next/src/")) continue;
   if (path.startsWith("chau7_next/src/") &&
@@ -50,6 +59,25 @@ for (const [i, path] of files.entries()) {
       process.exitCode = 1;
     }
   }
+  // Common names such as metadata defeat global reference counts. Keep
+  // compiler dead-code diagnostics enabled in internal adapters.
+  if (checkedAdapters.has(path)) {
+    const suppression = /^[ \t]*#!?\s*\[\s*allow\s*\([^)]*\bdead_code\b[^)]*\)\s*\]/gm;
+    for (const match of sources[i].matchAll(suppression)) {
+      const line = sources[i].slice(0, match.index).split("\n").length;
+      console.error(`crates/${path}:${line} unconditional dead_code suppression`);
+      process.exitCode = 1;
+    }
+  }
+  // These internal binary modules expose helpers to sibling modules only.
+  // Count callers across all targets and tests, including cfg-gated uses.
+  if (/^chau7_next\/src\/(?:workspace\/debug|logging\/mod|platform\/process)\.rs$/.test(path)) {
+    const helpers = /^[ \t]*pub(?:\(crate\))? (?:async )?fn (\w+)\b/gm;
+    for (const match of sources[i].matchAll(helpers)) {
+      if (path.endsWith("/logging/mod.rs") && loggingControls.has(match[1])) continue;
+      declarations.push({ path, name: match[1], index: match.index, i });
+    }
+  }
   if (!path.startsWith(core)) continue;
   for (const match of sources[i].matchAll(/\bselect\s+(?:distinct\s+)?(?:\w+\s*\.\s*)?\*\s*(?=,|from\b)/gi)) {
     const line = sources[i].slice(0, match.index).split("\n").length;
@@ -75,7 +103,8 @@ for (const source of sources) {
 for (const { path, name, index, i } of declarations) {
   if (counts.get(name) !== 1) continue;
   const line = sources[i].slice(0, index).split("\n").length;
-  console.error(`crates/${path}:${line} unused core export ${name}`);
+  const kind = path.startsWith(core) ? "core export" : "desktop helper";
+  console.error(`crates/${path}:${line} unused ${kind} ${name}`);
   process.exitCode = 1;
 }
 

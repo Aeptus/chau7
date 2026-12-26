@@ -72,6 +72,104 @@ final class RemoteTerminalRenderStateTests: XCTestCase {
 }
 
 final class RemoteTerminalOutputStoreTests: XCTestCase {
+    private func tab(_ id: UInt32) -> RemoteTabDescriptor {
+        RemoteTabDescriptor(tabID: id, title: "Session", isActive: false, isMCPControlled: false)
+    }
+
+    func testPersistedCursorResumesPendingTextAndSplitScalarOnce() throws {
+        var store = RemoteTerminalOutputStore()
+        let start = TerminalCursor(stream: UUID(), offset: 7)
+        store.replaceSnapshot(Data("a".utf8), for: 1, cursor: start)
+        XCTAssertTrue(store.appendDelta(Data([98, 0xC3]), at: start, to: 1))
+        let archive = store.archive(tabs: [tab(1)], active: 1)
+        store.reset()
+        XCTAssertNil(store.positions[1])
+        XCTAssertTrue(store.visibleOutput(for: 1).isEmpty)
+        store.restore(archive)
+        let next = try XCTUnwrap(start.advanced(by: 2))
+        XCTAssertFalse(store.appendDelta(Data([0]), at: start, to: 1))
+        XCTAssertFalse(store.appendDelta(Data([0]), at: TerminalCursor(stream: UUID(), offset: 9), to: 1))
+        XCTAssertTrue(store.appendDelta(Data([0xA9]), at: next, to: 1))
+        XCTAssertEqual(store.visibleOutput(for: 1), "abé")
+        store.retainVisibleTabs([])
+        XCTAssertNil(store.positions[1])
+        XCTAssertTrue(store.archive(tabs: [tab(1)], active: 1).entries.isEmpty)
+    }
+
+    func testWindowSpanningSeveralFramesAndOverBudgetRejection() {
+        let start = TerminalCursor(stream: UUID(), offset: 0)
+        var store = RemoteTerminalOutputStore()
+        store.replaceSnapshot(Data(), for: 1, cursor: start)
+        let bytes = Data(repeating: 65, count: RemoteOutputTuning.maxRetainedBytes)
+        XCTAssertFalse(store.appendDelta(bytes + Data([1]), at: start, to: 1))
+        XCTAssertTrue(store.appendDelta(bytes, at: start, to: 1))
+        XCTAssertEqual(store.visibleOutput(for: 1).utf8.count, bytes.count)
+        XCTAssertEqual(store.positions[1], start.advanced(by: bytes.count))
+        store.replaceSnapshot(Data("fresh".utf8), for: 1)
+        XCTAssertEqual(store.visibleOutput(for: 1), "fresh")
+        XCTAssertNil(store.positions[1])
+    }
+
+    func testBoundedHistoryPrefersSelectionAndExpires() {
+        var store = RemoteTerminalOutputStore()
+        let tabs = (1...12).map { tab(UInt32($0)) }
+        for item in tabs { store.append(Data("test".utf8), to: item.tabID) }
+        store.setGrid(Data([42]), for: 1)
+        let archive = store.archive(tabs: tabs, active: 1)
+        XCTAssertEqual(archive.entries.first?.grid, Data([42]))
+        store.setGrid(Data(repeating: 1, count: TerminalArchive.gridLimit + 1), for: 1)
+        XCTAssertNil(store.grid)
+        store.restore(archive)
+        XCTAssertEqual(store.grid?.data, Data([42]))
+        store.replaceSnapshot(Data(), for: 1)
+        XCTAssertNil(store.grid)
+        XCTAssertEqual(archive.entries.count, 8)
+        XCTAssertEqual(archive.entries.first?.tab.tabID, 1)
+        XCTAssertTrue(archive.retained(.off, now: Date()).entries.isEmpty)
+        XCTAssertTrue(archive.retained(.hour, now: Date().addingTimeInterval(3601)).entries.isEmpty)
+        XCTAssertEqual(archive.retained(.day, now: Date().addingTimeInterval(3601)).entries.count, 8)
+    }
+
+    func testHistoryFileRejectsWrongPeerCorruptionAndClearsQueuedWrites() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let key = Data(repeating: 7, count: 32)
+        let file = TerminalHistoryFile(deviceKey: key, peer: "A", url: url)
+        defer { file.clear() }
+        var store = RemoteTerminalOutputStore()
+        store.append(Data("private transcript".utf8), to: 1)
+        let archive = store.archive(tabs: [tab(1)], active: 1)
+        try file.write(archive)
+        XCTAssertNil(try Data(contentsOf: url).range(of: Data("private transcript".utf8)))
+        XCTAssertEqual(try file.read(.hour).entries.first?.text, "private transcript")
+        XCTAssertThrowsError(try TerminalHistoryFile(deviceKey: key, peer: "B", url: url).read(.hour))
+        try Data([0]).write(to: url)
+        XCTAssertNil(file.load(.hour))
+        file.save(archive)
+        file.clear()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    func testPositionedEnvelopeAndCompatibleSubscription() throws {
+        let id = try XCTUnwrap(UUID(uuidString: "00112233-4455-6677-8899-aabbccddeeff"))
+        let cursor = TerminalCursor(stream: id, offset: 42)
+        var data = Data([1]) + withUnsafeBytes(of: id.uuid) { Data($0) }
+        data += Data([42, 0, 0, 0, 0, 0, 0, 0])
+        data += Data("abc".utf8)
+        let packet = try XCTUnwrap(PositionedTerminalBytes(data))
+        XCTAssertTrue(packet.delta)
+        XCTAssertEqual(packet.cursor, cursor)
+        XCTAssertEqual(packet.bytes, Data("abc".utf8))
+        XCTAssertNil(PositionedTerminalBytes(Data(data.prefix(24))))
+        XCTAssertNil(TerminalCursor(stream: id, offset: .max).advanced(by: 1))
+        let request = TerminalSubscription(tab: 1, viewport: nil, subscribe: true, resume: cursor)
+        let encoded = try JSONEncoder().encode(request)
+        XCTAssertEqual(try JSONDecoder().decode(RemoteTabSwitchPayload.self, from: encoded).tabID, 1)
+        struct Request: Decodable { let resume: TerminalCursor }
+        XCTAssertEqual(try JSONDecoder().decode(Request.self, from: encoded).resume, cursor)
+        let ready = try JSONEncoder().encode(TerminalReady(sessionID: "abc"))
+        XCTAssertEqual(try JSONDecoder().decode(RemoteSessionReadyPayload.self, from: ready).sessionID, "abc")
+    }
+
     func testAppendJoinsUTF8ScalarSplitAcrossOutputFramesAndFlushes() {
         var store = RemoteTerminalOutputStore()
         store.append(Data([0xC3]), to: 7)

@@ -107,7 +107,6 @@ static TELEMETRY: RwLock<Option<Arc<dyn TelemetrySource>>> = RwLock::new(None);
 static HISTORY: RwLock<Option<Arc<dyn HistorySource>>> = RwLock::new(None);
 
 /// Plug in the telemetry store (Telemetry port).
-#[allow(dead_code)]
 pub fn set_telemetry(source: Arc<dyn TelemetrySource>) {
     *TELEMETRY.write().unwrap_or_else(|e| e.into_inner()) = Some(source);
 }

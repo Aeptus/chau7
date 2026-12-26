@@ -7,6 +7,95 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed the iOS simulator linker search path for Rust archives containing both Apple Silicon and Intel slices.
+
+- Fixed the SwiftFormat check for the remote frame helpers and their wire-format tests. Encoded frame bytes are unchanged.
+
+- Proxy builds trim checkout paths and use UTC commit time by default so the same revision can be rebuilt byte for byte.
+
+- Xcode now reuses the terminal archive across unchanged builds and isolates device and simulator configurations.
+
+- Embedded terminal builds now use literal message filters for smaller binaries. The default SDK still accepts regular expressions in `RUST_LOG`.
+
+- Desktop delivery tests now keep their fake CLI immutable and isolate reply settings per test directory.
+
+- Reduced Rust development and test compilation time by restoring Cargo’s default development optimization level. Debug builds may run slower. Release settings are unchanged.
+
+- Reduced proxy allocation for requests and non-streaming responses with known lengths. Chunked and large payloads continue to forward in full.
+
+- Proxy routing avoids redundant header reads. HTTP and WebSocket forwarding now filter mixed-case correlation headers consistently.
+
+- Daily statistics use the existing timestamp index. Recent-call reads preserve nullable counters with fewer temporary allocations.
+
+- The relay counts live replay entries while expiring them and shares the same pruning logic with push registrations.
+
+- The proxy skips rate calculations when notifications are disabled and avoids decoding Anthropic deltas that cannot contain accounting fields.
+
+- Live generation rate and usage accounting now share one stream buffer. Large completion events still contribute usage.
+
+- The proxy extracts the model and task preview together and avoids building object trees for entire request histories.
+
+- Narrow terminal views now fold rows in the existing snapshot buffer, reducing memory use while rendering remote sessions.
+
+- Desktop log and history cleanup skips irrelevant escape patterns and reuses the text buffer.
+
+- Remote frames use a single header write and unaligned little-endian reads. Decoding also supports frame slices with a nonzero start index.
+
+- SQLite call tracking now reuses prepared insert statements and shares the bindings for common fields.
+
+- The proxy now checks project rules without copying every cached rule. Returned triggers are isolated from the cache.
+
+- Task starts, replacements and pending calls commit together. Failed renames and dismissals leave the previous state available for retry. Late calls keep their original task across tab reuse.
+- Manual starts refresh project activity. A new session after completion can start a candidate. Task summaries and assessments use the same totals and look up tasks by ID directly.
+- The proxy repairs partial upgrades and reports schema failures, corrupt event rows and invalid timestamps. HTTP diagnostics omit provider response bodies.
+- Provider metadata and project rule caches have size limits and share concurrent lookups. Clearing metadata prevents stale refills. The analytics queue reserves space for retries and reports overload at ten batches.
+- The relay validates restored sockets and handles bearer token spacing consistently. Local development settings document both switches for unauthenticated access.
+- The relay releases unused streams, bounds internal payload reads and reuses records from expiry checks. Push deliveries share one APNs token lookup per notification.
+- Desktop notifications can read the legacy session index across Python SQLite builds. Remote pairing tests now verify saved state and unavailable machine identity on Linux.
+- Removed unused desktop helpers, restricted two helpers to tests and restored unused code warnings in seven modules.
+
+- Worker builds report bundle size and enforce separate budgets for the relay and issue intake.
+
+- On iPhone, evicting buffered telemetry also clears its retry count.
+
+- Task naming reuses a compiled expression to reduce work on each prompt.
+
+- Direct proxy event and recent call reads enforce the existing 200-row page limit.
+
+- The proxy reassigns pending calls in one database operation when a task is confirmed or dismissed.
+
+- Proxy shutdown releases idle analytics connections and WebSocket setup respects request cancellation.
+
+- Manual and timed task confirmations now follow the same activation rules.
+
+- Concurrent viewer share claims select one owner. Task readers now receive independent snapshots.
+
+- The proxy records task completion and assessment together. Failed writes can be retried.
+
+- Repeating a task assessment now leaves the original completion time and outcome intact.
+
+- Separated GitHub delivery from issue intake while preserving rate limit handling.
+
+- The relay normalizes pending state ordering and notification defaults once at intake.
+
+- The relay checks share registry responses before connecting a viewer and rejects malformed registration payloads.
+
+- Removed raw provider and token verification errors from relay and issue intake logs.
+
+- Enabled unused-variable checks for the relay and narrowed internal notification and viewer exports.
+
+- Kept relay authentication and flow control helpers private to their modules.
+
+- Updated the desktop process monitoring inventory to match the active close warning.
+
+- Removed unused desktop process-count, debug-session and trace helpers. The close warning still uses the observed process tree.
+
+- Removed unused proxy declarations and an unused remote notification type. Existing message formats are unchanged.
+
+- iPhone keeps the last terminal view through reconnects. Settings → Terminal History enables encrypted offline reading for up to eight sessions. Saved output stays read-only until the Mac confirms the terminal.
+
+- The Mac can send only the terminal bytes an iPhone missed during a brief disconnect. Older phones still receive full snapshots. Closing a terminal or stopping the agent releases its replay buffer.
+
 - When a Codex tab has no session ID, the updater identifies the tab and explains how to handle a pending MCP launch.
 
 - The macOS updater can verify Codex histories in explicitly approved linked day folders and require specific panes to have unique, resumable conversations.

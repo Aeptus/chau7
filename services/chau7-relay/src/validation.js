@@ -48,6 +48,15 @@ function clampRequiredString(value, max) {
   return clamped ?? '';
 }
 
+/** Release a body that this handler owns but will not consume. */
+export async function discardBody(message) {
+  try {
+    await message.body?.cancel();
+  } catch {
+    console.warn('Unused body cancellation failed');
+  }
+}
+
 /**
  * Read a JSON body with a hard byte cap and graceful error handling.
  *
@@ -58,6 +67,7 @@ export async function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
   if (declared) {
     const length = Number(declared);
     if (Number.isFinite(length) && length > maxBytes) {
+      await discardBody(request);
       return { ok: false, status: 413, message: 'Payload too large' };
     }
   }
@@ -250,19 +260,17 @@ export function sanitizePendingState(payload) {
 export function validatePendingState(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload))
     return { ok: false, message: 'Invalid pending state' };
-  if (payload.session_epoch != null || payload.state_version != null) {
-    if (
-      typeof payload.session_epoch !== 'string' ||
-      !/^[A-Za-z0-9_-]{1,128}$/.test(payload.session_epoch) ||
-      !isUnsignedInteger(payload.state_version)
-    ) {
-      return {
-        ok: false,
-        message: 'Pending state requires a bounded session_epoch and exact unsigned state_version'
-      };
-    }
+  const value = sanitizePendingState(payload);
+  if (
+    (payload.session_epoch != null || payload.state_version != null) &&
+    value.session_epoch === undefined
+  ) {
+    return {
+      ok: false,
+      message: 'Pending state requires a bounded session_epoch and exact unsigned state_version'
+    };
   }
-  return { ok: true, value: sanitizePendingState(payload) };
+  return { ok: true, value };
 }
 
 /**
@@ -355,4 +363,12 @@ export function validatePushNotify(payload) {
     value.identity_key = identityKey;
   }
   return { ok: true, value };
+}
+
+/** @param {unknown} value @returns {string | null} */
+export function shareDeviceId(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !('device_id' in value)) {
+    return null;
+  }
+  return typeof value.device_id === 'string' && value.device_id.length ? value.device_id : null;
 }

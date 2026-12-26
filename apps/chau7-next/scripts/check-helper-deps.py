@@ -6,10 +6,22 @@ import tomllib
 from pathlib import Path
 
 
+def check_profiles(cargo):
+    # Tests inherit dev. A wildcard override optimizes the full dependency
+    # graph even when workspace crates themselves use Cargo's fast default.
+    for name in ("dev", "test"):
+        profile = cargo.get("profile", {}).get(name, {})
+        dependencies = profile.get("package", {}).get("*", {})
+        if profile.get("opt-level", 0) != 0 or dependencies.get("opt-level", 0) != 0:
+            sys.exit(f"Cargo.toml: avoid blanket optimization in profile.{name}")
+
+
 def check_layers(root):
+    cargo = tomllib.loads((root / "Cargo.toml").read_text())
+    check_profiles(cargo)
     # The only legal workspace edges point from an executable to core.
     # This stricter rule also precludes cycles, even behind target cfgs.
-    workspace = tomllib.loads((root / "Cargo.toml").read_text())["workspace"]
+    workspace = cargo["workspace"]
     members = {}
     for member in workspace["members"]:
         manifest = tomllib.loads((root / member / "Cargo.toml").read_text())
@@ -46,6 +58,16 @@ def check_controls(root):
             r"\.w\(px\(38\.0\)\)\s*\.h\(px\(22\.0\)\)\s*\.rounded_full\(\)", path.read_text()
         ):
             sys.exit(f"{path}: reuse the shared switch track")
+
+
+def check_delivery_fixture(root):
+    app = root / "crates/chau7_next"
+    runner = app / "src/monitoring/aethyme_delivery.rs"
+    if re.search(r"\bwrite\s*\(\s*&?(?:\w+\.)*runner\.executable\b", runner.read_text()):
+        sys.exit(f"{runner}: do not rewrite a delivery test executable")
+    fixture = app / "tests/fixtures/fake-aethyme.sh"
+    if not fixture.is_file() or not (fixture.stat().st_mode & 0o111):
+        sys.exit(f"{fixture}: missing executable delivery fixture")
 
 
 def check_bundle_tools(root):
@@ -99,6 +121,7 @@ def check_retired_optimizer(root):
 if __name__ == "__main__":
     root = Path(__file__).resolve().parents[1]
     check_layers(root)
+    check_delivery_fixture(root)
     check_controls(root)
     check_retired_optimizer(root)
     check_bundle_tools(root)

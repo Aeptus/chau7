@@ -1861,3 +1861,24 @@ final class RemoteTerminalDraftsTests: XCTestCase {
         XCTAssertEqual(drafts[2], "second")
     }
 }
+
+final class TelemetryRetryBufferTests: XCTestCase {
+    func testEvictionAndPairingResetKeepOnlyCurrentRetries() {
+        var queue = TelemetryRetryBuffer(maxEvents: 2)
+        func event(_ peer: String) -> RemoteClientTelemetryEvent {
+            RemoteClientTelemetryEvent(deviceID: peer, appVersion: "1", eventType: .connectRequested)
+        }
+        queue.append(event("first"), attempts: 2)
+        queue.append(event("first"), attempts: 1)
+        queue.append(event("first"), attempts: 0)
+        XCTAssertEqual(queue.drain().map { $0.1 }, [1, 0])
+        queue.append(event("first"), attempts: 2)
+        queue.removeAll()
+        XCTAssertTrue(queue.isEmpty)
+        queue.append(event("second"), attempts: 0)
+        let batch = queue.drain()
+        XCTAssertEqual(batch.compactMap { $0.0.deviceID }, ["second"])
+        XCTAssertEqual(batch.map { $0.1 }, [0])
+        XCTAssertTrue(queue.drain().isEmpty)
+    }
+}

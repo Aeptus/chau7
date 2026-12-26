@@ -257,15 +257,6 @@ impl Workspace {
         self.entries.get(&id)?.panes.read(cx).focused_session(cx)
     }
 
-    /// The selected tab's session (Changed Files, Lag tab).
-    pub fn selected_debug_session(
-        &self,
-        cx: &App,
-    ) -> Option<gpui::Entity<crate::terminal::session::TerminalSession>> {
-        let id = self.state.selected()?;
-        self.entries.get(&id)?.panes.read(cx).focused_session(cx)
-    }
-
     /// Forget the lag timelines of all tabs, or of the selected tab.
     pub fn clear_lag_timelines(&self, only_selected: bool, cx: &App) {
         let selected = self.state.selected();

@@ -20,6 +20,7 @@ import {
   resolveChangedFilesFromPrepush,
   resolveFallbackBase,
   sha256,
+  shouldForceFullPrepush,
   spawnCapture,
   stableJson,
 } from "./helpers.mjs";
@@ -27,7 +28,6 @@ import {
   LOCKFILE_INPUTS,
   acceptedAttestation,
   buildCacheKey,
-  cacheDisabled,
   initCache,
   outputLogPath,
   pruneOldLogs,
@@ -50,7 +50,8 @@ function parseArgs(argv) {
   };
 
   for (const arg of argv) {
-    if (arg === "--json") options.json = true;
+    if (arg === "--plan") options.plan = true;
+    else if (arg === "--json") options.json = true;
     else if (arg === "--debug-cache") options.debugCache = true;
     else if (arg === "--full") options.full = true;
     else if (arg.startsWith("--mode=")) options.mode = arg.slice("--mode=".length);
@@ -141,22 +142,28 @@ async function buildContext(options, stdin) {
     stagedFiles = discoverStagedFiles(root);
     changedFiles = stagedFiles;
   } else if (mode === "prepush" || mode === "prepush-full") {
-    const resolved = stdin.trim()
-      ? resolveChangedFilesFromPrepush(stdin, root)
-      : { files: [], updates: [], ranges: [] };
-    changedFiles = resolved.files;
-    prepushUpdates = resolved.updates;
-    prepushRanges = resolved.ranges;
-
-    if (!changedFiles.length) {
-      const base = resolveFallbackBase(root);
-      changedFiles = base ? changedFilesBetween(base, "HEAD", root) : [];
-      if (base) prepushRanges.push({ base, head: "HEAD", update: null });
+    if (options.plan || process.env.CHAU7_PR_BASE !== undefined) {
+      const base = process.env.CHAU7_PR_BASE;
+      if (!/^[a-f0-9]{40}$/.test(base ?? "") || process.env.GITHUB_SHA !== headSha) {
+        throw new Error("PR selection requires the event base SHA and a matching checked-out GITHUB_SHA");
+      }
+      changedFiles = changedFilesBetween(base, headSha, root);
+      prepushRanges.push({ base, head: headSha });
+      // Nested quality commands (including tests in disposable repositories) are local.
+      delete process.env.CHAU7_PR_BASE;
+    } else {
+      const resolved = resolveChangedFilesFromPrepush(stdin, root);
+      changedFiles = resolved.files;
+      prepushUpdates = resolved.updates;
+      prepushRanges = resolved.ranges;
+      if (!changedFiles.length) {
+        const base = resolveFallbackBase(root);
+        changedFiles = base ? changedFilesBetween(base, "HEAD", root) : [];
+        if (base) prepushRanges.push({ base, head: "HEAD", update: null });
+      }
     }
 
-    const highImpact = await import("./helpers.mjs").then((helpers) =>
-      helpers.shouldForceFullPrepush({ explicitFull: options.full || mode === "prepush-full", changedFiles }),
-    );
+    const highImpact = shouldForceFullPrepush({ explicitFull: options.full || mode === "prepush-full", changedFiles });
     if (highImpact.full) {
       mode = "prepush-full";
       fullReasons = highImpact.reasons;
@@ -297,9 +304,12 @@ async function executeGate(gate, baseContext, printer, options, timestamp) {
     result = { status: "failed", summary: error.stack || error.message };
   }
 
-  const key = gate.cacheable && !cacheDisabled() ? buildCacheKey(gate, context) : "";
-  if (result.status === "passed") {
-    writeCacheEntry(gate, context, result, key);
+  if (result.status === "passed" && cacheInfo.key) {
+    if (buildCacheKey(gate, context) !== cacheInfo.key) {
+      result = { status: "failed", summary: "Gate inputs changed during execution. Rerun on a stable checkout." };
+    } else {
+      writeCacheEntry(gate, context, result, cacheInfo.key);
+    }
   }
 
   let logFile = "";
@@ -378,6 +388,28 @@ export async function runQuality(argv = process.argv.slice(2), stdin = readStdin
     if (skipped.length && options.debugCache) {
       for (const entry of skipped) printer.write(`  skipped ${entry.gate.id}: ${entry.reason}`);
     }
+  }
+
+  if (options.plan) {
+    if (options.mode !== "prepush" || !process.env.GITHUB_OUTPUT) throw new Error("Expected PR prepush plan with GITHUB_OUTPUT");
+    const ids = selected.map((gate) => gate.id);
+    const [{ base, head }] = context.prepushRanges;
+    printer.write(`PR ${base}..${head} selected ${ids.join(", ")}`);
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, [
+      `simulator=${ids.includes("ios-app-tests")}`,
+      `native=${ids.some((id) => id.startsWith("rust-terminal-") || id.startsWith("ios-app-") || id === "full-local-ci")}`,
+      `proxy=${context.changedFiles.some(file => file.startsWith("services/chau7-proxy/") ||
+        [".github/workflows/ci.yml", "mise.toml", "services/chau7-remote/go.mod"].includes(file))}`,
+      `full=${context.full}`,
+      `gates=${ids.join(",")}`,
+      "",
+    ].join("\n"));
+    return { ok: true, selected: ids };
+  }
+  if (process.env.CHAU7_PR_GATES !== undefined) {
+    const expected = process.env.CHAU7_PR_GATES;
+    delete process.env.CHAU7_PR_GATES;
+    if (selected.map((gate) => gate.id).join(",") !== expected) throw new Error("PR gate selection changed after setup");
   }
 
   const results = [];

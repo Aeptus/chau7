@@ -823,7 +823,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn shell_starts_in_the_given_directory_with_arguments() {
-        let dir = std::env::temp_dir();
+        let fixture = tempfile::tempdir().unwrap();
+        let dir = fixture.path().canonicalize().unwrap();
         let term = Chau7Terminal::new_with_args_env_in_dir(
             40,
             5,
@@ -844,8 +845,6 @@ mod tests {
         }
         let text = String::from_utf8_lossy(&output);
         assert!(text.contains("marker"), "{text}");
-        let canonical = dir.canonicalize().unwrap_or(dir.clone());
-        let file_name = canonical.file_name().unwrap().to_string_lossy().to_string();
-        assert!(text.contains(&file_name), "{text}");
+        assert_eq!(text.lines().next(), dir.to_str(), "{text}");
     }
 }

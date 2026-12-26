@@ -119,3 +119,95 @@ test("core reachability follows the widget and excludes test-only cycles", () =>
   assert.match(failures.join(), /Legacy.swift/);
   assert.match(failures.join(), /Obsolete.swift/);
 });
+
+test("terminal replay requires a bounded same-stream suffix", () => {
+  const valid = readTransit();
+  assert.deepEqual(auditTransit(valid), []);
+  for (const token of ["200_000", "s.end.stream == cursor.stream", "checked_sub(cursor.offset)"]) {
+    assert.match(auditTransit({ ...valid, replay: valid.replay.replace(token, "") }).join(), /bound replay/);
+  }
+});
+
+test("offline terminal previews stay protected and read-only", () => {
+  const valid = readTransit();
+  for (const [file, token] of [
+    ["client", "historyFile(for: oldValue).clear()"],
+    ["client", "confirmedTerminalID == tabID"],
+    ["history", "AES.GCM.seal("],
+    ["history", ".completeFileProtection"],
+    ["replay", "0x04"],
+  ]) {
+    assert.match(auditTransit({ ...valid, [file]: valid[file].replace(token, "") }).join(), /protect offline history/);
+  }
+});
+
+test("test callers cannot keep an isolated view or a disconnected UI cycle alive", () => {
+  const sources = {
+    "Chau7RemoteApp/Home.swift": "@main\nstruct Home: App { var body: some Scene { WindowGroup { First() } } }",
+    "Chau7RemoteApp/First.swift": "struct First: View { var body: some View { Second() } }",
+    "Chau7RemoteApp/Second.swift": "struct Second: View { var body: some View { First() } }",
+    "Chau7RemoteApp/Old.swift": "struct Old: View { var body: some View { EmptyView() } }",
+    "Chau7RemoteAppTests/LegacyTests.swift": "let old = Old()\nlet first = First()",
+  };
+  assert.match(check("", { sources }).join(), /unreferenced Old/);
+  delete sources["Chau7RemoteApp/Old.swift"];
+  assert.deepEqual(check("", { sources }), []);
+  delete sources["Chau7RemoteApp/Home.swift"];
+  const failures = check("", { sources });
+  assert.equal(failures.length, 2);
+  for (const file of ["First", "Second"]) {
+    assert.ok(failures.includes("Chau7RemoteApp/" + file + ".swift has no app or widget consumer"));
+  }
+});
+
+test("a same-named Swift type and test-only lookup cannot mask a missing image consumer", () => {
+  const images = ["ActivityLogo"];
+  const sources = {
+    "Chau7RemoteWidget/Activity.swift": "struct ActivityLogo {}",
+    "Chau7RemoteAppTests/ActivityTests.swift": 'let logo = Image("ActivityLogo")',
+  };
+  assert.deepEqual(check("", { images, sources }), ["unused image ActivityLogo"]);
+  for (const lookup of ['UIImage(named: "ActivityLogo")', "Image(.activityLogo)"]) {
+    assert.deepEqual(check("let logo = " + lookup, { images }), []);
+  }
+});
+
+test("telemetry retries cannot outlive queue eviction or a pairing change", () => {
+  const file = "Chau7RemoteApp/RemoteClient.swift";
+  const source = inputs.sources[file];
+  for (const broken of [
+    source.replace("telemetryBuffer.removeAll()", ""),
+    source + "\nprivate var telemetrySendAttempts: [String: Int] = [:]",
+  ]) {
+    assert.match(audit({ ...inputs, sources: { ...inputs.sources, [file]: broken } }).join(), /bound telemetry/);
+  }
+});
+
+test("Swift references survive URLs and interpolation but literal labels cannot keep views alive", () => {
+  const sources = { "Chau7RemoteApp/Live.swift": "struct Live: View { var body: some View { EmptyView() } }" };
+  for (const use of ['let url = "https://example.com"; let v = Live()', 'let text = "https://x/\\(describe(Live(), "ok"))"']) {
+    assert.deepEqual(check("", { sources: { ...sources, "Chau7RemoteApp/App.swift": use } }), []);
+  }
+  for (const literal of ['"Live"', '"\\\\(Live())"', '#"Live"#']) {
+    const failures = check("", { sources: { ...sources, "Chau7RemoteApp/App.swift": "let title = " + literal } });
+    assert.match(failures.join(), /unreferenced Live/);
+  }
+  assert.match(check('private func label() {}\nlet text = "label"').join(), /unreferenced label/);
+  assert.deepEqual(check('private func label() -> String { "ok" }\nlet text = "\\(label())"'), []);
+});
+
+test("exported SwiftPM APIs retain their dependencies without hiding internal orphans", () => {
+  const core = {
+    "API.swift": "public struct Exported { private let helper = Helper() }",
+    "Helper.swift": "struct Helper {}",
+    "Unused.swift": "/* public struct Example {} */\nstruct Unused {}",
+  };
+  assert.deepEqual(check('let label = "Unused"', { core }), ["Chau7Core/Unused.swift has no app or widget consumer"]);
+});
+
+test("the Xcode input list tracks every terminal source", () => {
+  const { rustSources, rustInputs } = inputs;
+  const fixture = { rustInputs, rustSources };
+  assert.match(check("", { ...fixture, rustSources: [...rustSources, "new.rs"] }).join(), /Missing Rust build input .*new.rs/);
+  assert.match(check("", { ...fixture, rustSources: rustSources.slice(1) }).join(), /Unexpected Rust build input/);
+});

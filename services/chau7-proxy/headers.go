@@ -70,16 +70,11 @@ func ExtractCorrelationHeaders(r *http.Request) *CorrelationHeaders {
 // StripCorrelationHeaders removes X-Chau7-* headers before forwarding to upstream
 // These headers are internal to Chau7 and should not be sent to providers
 func StripCorrelationHeaders(header http.Header) {
-	header.Del(HeaderSession)
-	header.Del(HeaderTab)
-	header.Del(HeaderProject)
-	header.Del(HeaderTask)
-	header.Del(HeaderTaskName)
-	header.Del(HeaderNewTask)
-	header.Del(HeaderDismissCandidate)
-	header.Del(HeaderTenant)
-	header.Del(HeaderOrg)
-	header.Del(HeaderUser)
+	for key := range header {
+		if IsCorrelationHeader(http.CanonicalHeaderKey(key)) {
+			delete(header, key)
+		}
+	}
 }
 
 // IsCorrelationHeader returns true if the header name is a Chau7 correlation header
