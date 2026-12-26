@@ -2,6 +2,7 @@
 // runtime tests still own types, dynamic dispatch and scheduling.
 import fs from "node:fs";
 import path from "node:path";
+import { resolveRelative } from "./quality/check-exports.mjs";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -29,6 +30,7 @@ export function readSources() {
 
 export function audit(sources) {
   const failures = [];
+  const modules = new Set(Object.keys(sources));
   const visited = new Set();
   const active = new Set();
   function visit(file) {
@@ -39,8 +41,7 @@ export function audit(sources) {
     if (visited.has(file)) return;
     active.add(file);
     for (const [, spec] of sources[file].matchAll(/(?:\bfrom\s+|\bimport\s*(?:\(\s*)?)['"](\.[^'"]+)['"]/g)) {
-      const target = path.posix.join(path.posix.dirname(file), spec);
-      const child = [target, target + ".ts", target + ".js"].find(key => Object.hasOwn(sources, key));
+      const child = resolveRelative(modules, file, spec);
       if (child) visit(child);
     }
     active.delete(file);
@@ -180,8 +181,13 @@ export function audit(sources) {
         }
       }
       for (const [, module] of text.matchAll(/(?:\bfrom\s+|\bimport\s*(?:\(\s*)?)['"]([^'"]+)['"]/g)) {
-        if (!module.startsWith(".") || (module.startsWith("..") &&
-            !(file === "services/chau7-issues/src/worker.js" && /^\.\.\/\.\.\/chau7-relay\/src\/(auth|token)\.js$/.test(module)))) {
+        const root = file.slice(0, file.indexOf("/src/") + 5);
+        const target = path.posix.join(path.posix.dirname(file), module);
+        const local = /^\.\.?\//.test(module) && target.startsWith(root) &&
+          !/^worker(?:\.[jt]s)?$/.test(target.slice(root.length));
+        const shared = file === "services/chau7-issues/src/worker.js" &&
+          /^\.\.\/\.\.\/chau7-relay\/src\/(auth|token)\.js$/.test(module);
+        if (!local && !shared) {
           fail(file, "unexpected worker import " + module);
         }
       }

@@ -255,3 +255,8 @@ The 34 original merges #497–530 are present in first-parent history. The first
 
 - A · services/chau7-proxy/task.go:427,461 redundantly tests successful aggregate reads for nil. db.go:659–675,859–875 always return a populated aggregate on success including zero-row queries. Share the application of metrics after error handling. Preserve optional analytics, legacy storage and missing snapshot branches. Relay pending expiry and viewer fields still have legitimate absence cases.
 - B–D · The nil-guard check failed on the previous assessment and passed after the change in 92 ms. All 25 service and build checks and focused race-enabled assessment, current-task and baseline tests passed. Review confirmed errors still propagate during assessment and leave a logged snapshot fallback during read-only queries.
+
+### Wave 2 · #14
+
+- A · scripts/audit-non-app.mjs:38,180 misses cycles via directory index modules, rejects valid parent imports inside a Worker and allows escapes spelled with ./../. No direct SQL in Go endpoint files or direct network in checked Swift views. Planner design uses one relative resolver for both Worker graphs. Normalize each target inside its own src root. Only issue worker.js may cross into the two published-in-tree auth and token helpers. Forbid adapters importing a Worker entry. Preserve routing and transport interfaces.
+- B–D · New nested import fixture failed first. The revised service check passed in 96 ms, 28 service, export and bundle checks passed, as did iOS preflight and relay typecheck. Confirmed no application changes and no new cycles.

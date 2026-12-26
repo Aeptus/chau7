@@ -181,3 +181,18 @@ test("assessment consumes aggregate values after handling query errors", () => {
   const guard = "if metrics != nil { task.applyMetrics(*metrics) }";
   assert.match(audit({ [file]: code.replace("task.applyMetrics(*metrics)", guard) }).join(), /successful task aggregates/);
 });
+
+test("normalized Worker imports stay inside their layer and follow directory indexes", () => {
+  const root = "services/chau7-relay/src/";
+  const files = {
+    [root + "root.ts"]: "import './nested'",
+    [root + "nested/index.ts"]: "import '../util'",
+    [root + "util.ts"]: "export const x = 1"
+  };
+  assert.deepEqual(audit(files), []);
+  files[root + "util.ts"] = "import './root'";
+  assert.match(audit(files).join(), /circular/);
+  for (const specifier of ["./../test/example", "./worker", "./worker.ts"]) {
+    assert.match(audit({ [root + "util.ts"]: "import '" + specifier + "'" }).join(), /unexpected worker import/);
+  }
+});
