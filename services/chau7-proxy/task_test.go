@@ -728,3 +728,10 @@ func TestConcurrentAssessmentAndDetachedSnapshots(t *testing.T) {
 		t.Fatal("timestamp aliased")
 	}
 }
+
+func BenchmarkExtractVerbPhrase(b *testing.B) {
+	b.ReportAllocs()
+	for b.Loop() {
+		extractVerbPhrase("Fix the login bug and update the regression tests")
+	}
+}

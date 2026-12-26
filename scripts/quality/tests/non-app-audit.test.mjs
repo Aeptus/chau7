@@ -154,3 +154,9 @@ test("query projection gate distinguishes aggregates from wildcard rows", () => 
   assert.match(review("select e.* from events e").join(), /project/);
   assert.deepEqual(review("SELECT COUNT(*) FROM events"), []);
 });
+
+test("task expressions compile at package scope", () => {
+  const review = text => audit({ "services/chau7-proxy/task.go": text });
+  assert.match(review("  re := regexp.MustCompile(pattern)").join(), /compile task/);
+  assert.deepEqual(review('var re = regexp.MustCompile("task")'), []);
+});

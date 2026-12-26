@@ -681,28 +681,18 @@ func deriveTaskName(promptPreview, override string) string {
 	return name
 }
 
-// extractVerbPhrase tries to find a verb phrase at the start of the prompt
+var taskVerbPattern = regexp.MustCompile(`^(fix|add|create|implement|update|refactor|remove|delete|debug|test|write|build|deploy|configure|setup|install|migrate|convert|optimize|improve|review|analyze|check|verify)\s+[\w\s]{2,50}`)
+
+// extractVerbPhrase tries to find a verb phrase at the start of the prompt.
 func extractVerbPhrase(prompt string) string {
-	// Common task verbs
-	verbPatterns := []string{
-		`^(fix|add|create|implement|update|refactor|remove|delete|debug|test|write|build|deploy|configure|setup|install|migrate|convert|optimize|improve|review|analyze|check|verify)`,
-	}
-
 	prompt = strings.TrimSpace(strings.ToLower(prompt))
-
-	for _, pattern := range verbPatterns {
-		re := regexp.MustCompile(pattern + `\s+[\w\s]{2,50}`)
-		match := re.FindString(prompt)
-		if match != "" {
-			// Capitalize first letter
-			match = strings.TrimSpace(match)
-			runes := []rune(match)
-			runes[0] = unicode.ToUpper(runes[0])
-			return string(runes)
-		}
+	match := strings.TrimSpace(taskVerbPattern.FindString(prompt))
+	if match == "" {
+		return ""
 	}
-
-	return ""
+	runes := []rune(match)
+	runes[0] = unicode.ToUpper(runes[0])
+	return string(runes)
 }
 
 // calculateConfidence returns a confidence score for a trigger
