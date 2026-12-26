@@ -362,3 +362,21 @@ func TestNewMockupClient_AllowsHTTPSPathPrefix(t *testing.T) {
 		t.Fatalf("Got baseURL %q", client.baseURL)
 	}
 }
+
+func TestMockupCloseStopsAdmission(t *testing.T) {
+	client, err := NewMockupClient("https://example.com", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := client.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := client.SendEvent(&MockupEvent{}); err == nil {
+		t.Fatal("queued after shutdown")
+	}
+	if client.Stats()["queued_events"] != 0 {
+		t.Fatal("event retained after shutdown")
+	}
+}
