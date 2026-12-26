@@ -94,6 +94,8 @@ export function audit(sources) {
         fail(file, "publish task names after persistence");
       if (/reportTaskError\("[^"]+", tm\.db\.(?:InsertTask|UpdateTask|updateCallTasks)\(/.test(text))
         fail(file, "persist task transitions before publishing");
+      if (/\bfor\b[^{}\n]*\brange\s+tm\.tasks\s*\{/.test(text))
+        fail(file, "index task ID lookups");
       const detection = text.match(/func \(tm \*TaskManager\) detectTrigger\([^]*?\n\}/)?.[0] ?? "";
       if (/tm\.tasks\[tabID\]\s*==\s*nil/.test(detection))
         fail(file, "distinguish terminal tasks from active tasks");

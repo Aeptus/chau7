@@ -926,3 +926,51 @@ func TestLateCallsKeepTheirOriginalCandidate(t *testing.T) {
 		t.Fatalf("expected 11 original calls, got %d: %v", count, err)
 	}
 }
+
+func BenchmarkTaskLookupMiss(b *testing.B) {
+	tm := NewTaskManager(nil, nil, time.Minute, time.Hour)
+	defer tm.Close()
+	for i := range 10000 {
+		id := strconv.Itoa(i)
+		tm.tabByTask[id] = id
+		tm.tasks[id] = &Task{ID: id, TabID: id, State: TaskStateActive}
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := tm.AssessTask("absent", false, ""); err != ErrTaskNotFound {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestTaskIndexFollowsReplacementAndCompletion(t *testing.T) {
+	db := testDB(t)
+	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
+	t.Cleanup(tm.Close)
+	first, err := tm.StartTask("", "first", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tm.AssessTask(first.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := tm.UpdateTaskName(first.ID, "completed"); err != nil {
+		t.Fatal(err)
+	}
+	if current := tm.GetCurrentTask(""); current.Name != "completed" || current.State != TaskStateCompleted {
+		t.Fatal("stale snapshot")
+	}
+	second, err := tm.StartTask("", "second", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tm.UpdateTaskName(first.ID, "stale"); err != ErrTaskNotFound {
+		t.Fatal("old ID still resolves")
+	}
+	if err := tm.AssessTask("missing", false, ""); err != ErrTaskNotFound {
+		t.Fatal("unknown ID resolved to empty tab")
+	}
+	if len(tm.tabByTask) != 1 || tm.GetCurrentTask("").ID != second.ID {
+		t.Fatal("index grew after replacement")
+	}
+}
