@@ -979,3 +979,38 @@ func TestNextRepoOverridesPreserveSharedLocalAndDisableFallsBack(t *testing.T) {
 		t.Fatal("invalid override must not read original")
 	}
 }
+
+func TestRepoRuleRetriesInvalidDocuments(t *testing.T) {
+	repo := t.TempDir()
+	path := filepath.Join(repo, ".chau7", "injection.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("broken"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	inj := NewInjector(filepath.Join(repo, "global.json"))
+	if got := inj.loadRepoRule(repo); got != nil {
+		t.Fatal("invalid rule became active")
+	}
+	if err := os.WriteFile(path, []byte(`{"repository":"repo","content":"fixed"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := inj.loadRepoRule(repo); got == nil || got.Content != "fixed" {
+		t.Fatal("failed parse concealed a valid replacement")
+	}
+}
+
+func TestRepoRuleNegativeEntriesStayBounded(t *testing.T) {
+	root := t.TempDir()
+	inj := NewInjector(filepath.Join(root, "global.json"))
+	inj.repoCache = newBoundedCache[repoRuleEntry](2, injectionCacheTTL)
+	for _, name := range []string{"a", "b", "c", "d"} {
+		if got := inj.loadRepoRule(filepath.Join(root, name)); got != nil {
+			t.Fatal("missing rule loaded")
+		}
+	}
+	if len(inj.repoCache.entries) != 2 {
+		t.Fatal("incorrect negative cache size")
+	}
+}
