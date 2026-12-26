@@ -39,6 +39,7 @@ import {
   nextPhonePolicy,
   resolveAuthMode
 } from './auth.js';
+import { readAttachment, type SocketAttachment, type ViewerEntry } from './socket-attachment';
 import { ViewerRouter, shareRegistryName } from './viewer.js';
 
 interface PushRegistration {
@@ -106,21 +107,6 @@ const SHARE_OWNER_KEY = 'viewer_share_owner';
 const MAX_SEEN_NONCES = 2000;
 
 type Role = 'mac' | 'ios';
-
-interface ViewerEntry {
-  code: string;
-  viewerId: string | null;
-  closed: boolean;
-}
-
-interface SocketAttachment {
-  deviceId?: string;
-  keyId?: string;
-  role?: string;
-  /** Present when the phone connected with a per-phone (v4) credential. */
-  phoneId?: string;
-  viewer?: ViewerEntry;
-}
 
 export class SessionDO {
   private readonly state: DurableObjectState;
@@ -241,25 +227,18 @@ export class SessionDO {
   }
 
   private socketIsAuthorized(ws: WebSocket): boolean {
-    try {
-      const metadata = ws.deserializeAttachment() as {
-        deviceId?: string;
-        keyId?: string;
-        role?: string;
-      } | null;
-      if (
-        metadata &&
-        isCredentialAdmissionAllowed(
-          resolveAuthMode(this.env),
-          metadata.deviceId,
-          metadata.keyId,
-          metadata.role
-        )
+    const metadata = readAttachment(ws);
+    if (
+      metadata &&
+      metadata.role !== 'viewer' &&
+      isCredentialAdmissionAllowed(
+        resolveAuthMode(this.env),
+        metadata.deviceId,
+        metadata.keyId,
+        metadata.role
       )
-        return true;
-    } catch {
-      /* Missing or malformed legacy attachments fail closed. */
-    }
+    )
+      return true;
     try {
       ws.close(1008, 'Relay credential expired or revoked');
     } catch {
@@ -384,7 +363,9 @@ export class SessionDO {
     if (nonceFailure) return nonceFailure;
     const body = await readJsonBody(request);
     if (!body.ok) return new Response(body.message, { status: body.status });
-    const phones = (body.value as { phones?: unknown } | null)?.phones;
+    const value: unknown = body.value;
+    const phones =
+      value && typeof value === 'object' && 'phones' in value ? value.phones : undefined;
     const { policy, removed } = await this.state.storage.transaction(async (storage) => {
       const stored = await storage.get<PhonePolicy>(PHONE_POLICY_KEY);
       const next = nextPhonePolicy(stored, phones);
@@ -399,9 +380,10 @@ export class SessionDO {
     // When a phone was just removed, a socket opened with a pairing-window
     // credential may be that phone's, so only listed phones stay connected.
     for (const ws of this.state.getWebSockets('ios')) {
-      const phoneId = (ws.deserializeAttachment() as SocketAttachment | null)?.phoneId;
+      const metadata = readAttachment(ws);
+      const phoneId = metadata?.role === 'ios' ? metadata.phoneId : undefined;
       const listed = phoneId !== undefined && policy.phones.includes(phoneId);
-      if (removed ? !listed : !isPhoneAdmitted(policy, phoneId)) {
+      if (metadata?.role !== 'ios' || (removed ? !listed : !isPhoneAdmitted(policy, phoneId))) {
         try {
           ws.close(1008, 'Phone no longer admitted');
         } catch {
@@ -464,12 +446,8 @@ export class SessionDO {
     const store = {
       list: () => this.state.getWebSockets('viewer'),
       get: (socket: WebSocket): ViewerEntry | null => {
-        try {
-          const attachment = socket.deserializeAttachment() as SocketAttachment | null;
-          return attachment?.viewer ?? null;
-        } catch {
-          return null;
-        }
+        const attachment = readAttachment(socket);
+        return attachment?.role === 'viewer' ? attachment.viewer : null;
       },
       set: (socket: WebSocket, entry: ViewerEntry) => {
         socket.serializeAttachment({ role: 'viewer', viewer: entry } satisfies SocketAttachment);
@@ -529,12 +507,8 @@ export class SessionDO {
   /** The Mac's device id (from its socket attachment). */
   private macDeviceId(): string | undefined {
     for (const mac of this.state.getWebSockets('mac')) {
-      try {
-        const attachment = mac.deserializeAttachment() as SocketAttachment | null;
-        if (attachment?.deviceId) return attachment.deviceId;
-      } catch {
-        // Ignore malformed attachments.
-      }
+      const attachment = readAttachment(mac);
+      if (attachment?.role === 'mac') return attachment.deviceId;
     }
     return undefined;
   }

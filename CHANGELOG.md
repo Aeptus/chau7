@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The relay checks restored WebSocket metadata before authorizing devices, updating phone access or routing viewers.
+
 - Clarified both settings required to opt into unauthenticated relay access in local development.
 
 - Desktop notifications can read the legacy session index on Python builds that require explicit SQLite URI handling.
