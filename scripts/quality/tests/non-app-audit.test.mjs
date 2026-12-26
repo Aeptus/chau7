@@ -134,3 +134,9 @@ test("candidate creation and formatting have one owner", () => {
   assert.match(audit({ "services/chau7-proxy/task.go": "CandidateID: candidate.ID,\n".repeat(2) }).join(), /activation/);
   assert.match(audit({ "services/chau7-relay/src/a.js": "new Intl.NumberFormat()" }).join(), /formatters/);
 });
+
+test("proxy resource ownership includes cancellation and idle cleanup", () => {
+  assert.match(audit({ "services/chau7-proxy/proxy.go": "tls.Dial(addr)" }).join(), /cancellable/);
+  const file = "services/chau7-proxy/mockup.go";
+  assert.match(audit({ [file]: readSources()[file].replace("CloseIdleConnections()", "") }).join(), /flusher/);
+});

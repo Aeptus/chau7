@@ -18,10 +18,10 @@ Check an audit only after discovery, a demonstrated fast gate, remediation in 3�
 - [x] #1 State machines and lifecycle flags (Red)
 - [x] #7 Error swallowing and silent failures (Green)
 - [x] #8 Races and concurrency hazards (Red)
-- [ ] #9 Duplicate business logic and semantic drift (Red)
+- [x] #9 Duplicate business logic and semantic drift (Red)
 
 ## Wave 4 · Latency, CPU and memory
-- [ ] #2 Memory leaks and resource cleanup (Yellow)
+- [x] #2 Memory leaks and resource cleanup (Yellow)
 - [ ] #3 Data fetching and sequential I/O (Yellow)
 - [ ] #6 Over-fetching and payload bloat (Green)
 - [ ] #10 CPU hotspots and render thrashing (Yellow)
@@ -165,3 +165,15 @@ B–D · Static rule rejected ignored writes in 66 ms. Full proxy tests and stat
 A · services/chau7-proxy/task.go:479–503 mutates shared metrics under RLock, exposes live task and candidate pointers, and returns manager-owned start results at 319 and 527. High data race risk. Planner design returns detached snapshots including timestamps and pending ID slices under lock. Existing assessment lock and guarded SQL commit own writes. Test ten concurrent assess calls and reader isolation. Relay src/session.ts:596–610 reads and claims ownership without an explicit transaction. Move compare, put and delete inside one retryable storage callback, preserving response statuses and avoiding external I/O inside transaction. iOS existing guard checks late pending fetches and locked submissions.
 
 B–D · Both hazards rejected in 146 ms. Full proxy tests, 137 Node tests, four viewer integrations, formatting and typecheck passed. Ten goroutines produced one assessment. Ten parallel share requests produced one winner and nine conflicts. Diff review preserved internal locked mutation and kept network calls outside the transaction.
+
+## #9 · Duplicate domain policy
+
+A · services/chau7-proxy/task.go:287–321 and 610–638 duplicate task creation, call reassignment, replacement, persistence and notification. Medium drift risk. Planner design shares activateCandidateLocked(tabID, candidate, startMethod, now). The caller owns validation, mutex and timer rescheduling so the deadline loop schedules once. Preserve distinct triggers and start methods. No ad hoc Worker Intl formatters found. Keep existing jscpd provenance policy.
+
+B–D · Gate caught duplicate creation in 86 ms. Proxy and static tests passed. Pinned jscpd at 60 tokens measured 1.15% against 2%. One activation timestamp now marks both replacement and start. Caller retains lock and scheduling. The focused assessment test also passed under the race detector.
+
+## #2 · Resource lifetime — services/chau7-proxy
+
+A · mockup.go:85–105,340–350 accepts events after the flusher exits and leaves idle HTTP connections open. Medium risk of retained events. Serialize cancellation with admission, reject late sends and close idle connections after the final flush. Existing ticker stop, task timer Close and response body defers retained. proxy.go:535 uses an unbounded TLS dial before hijack. Bound only setup and honor incoming cancellation, without limiting established streams.
+
+B–D · Gate rejected both sites in 105 ms. Proxy and fixture tests passed including repeat Close and rejected post-close sends. Lock is released before waiting, final flush preserved. TLS setup limited to 30 seconds with no established tunnel deadline.
