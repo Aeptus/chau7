@@ -98,12 +98,6 @@ pub fn command_end(session: u64, exit_code: Option<i32>) {
     feed(session, text.as_bytes(), FrameEventType::CommandEnd);
 }
 
-/// A marker frame (a label the user adds while recording).
-#[allow(dead_code)]
-pub fn marker(session: u64, label: &str) {
-    feed(session, label.as_bytes(), FrameEventType::Marker);
-}
-
 /// Finished recordings, newest first.
 pub fn list() -> Vec<SessionRecordingMeta> {
     with(|r| {
