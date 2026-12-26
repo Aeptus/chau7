@@ -40,18 +40,17 @@ pub(super) fn load(path: &Path) -> SavedState {
     }
 }
 
-pub(super) fn save(path: &Path, bookmarks: &[Query], history: &[Query]) {
+pub(super) fn save(path: &Path, bookmarks: &[Query], history: &[Query]) -> std::io::Result<()> {
     let value = serde_json::json!({
         "version": 1,
         "bookmarks": bookmarks.iter().map(encode).collect::<Vec<_>>(),
         "history": history.iter().map(encode).collect::<Vec<_>>(),
     });
-    let Ok(bytes) = serde_json::to_vec(&value) else {
-        return;
-    };
-    if bytes.len() <= 256 * 1024 && !path.is_symlink() {
-        let _ = chau7_next_core::atomic_file::write(path, &bytes);
+    let bytes = serde_json::to_vec(&value)?;
+    if bytes.len() > 256 * 1024 || path.is_symlink() {
+        return Err(std::io::Error::other("unsafe reading-room state file"));
     }
+    chau7_next_core::atomic_file::write(path, &bytes)
 }
 
 fn encode(query: &Query) -> serde_json::Value {
@@ -132,11 +131,27 @@ mod tests {
             &file,
             std::slice::from_ref(&query),
             std::slice::from_ref(&query),
-        );
+        )
+        .unwrap();
         let state = load(&file);
         assert_eq!(state.bookmarks.len(), 1);
         assert_eq!(state.bookmarks[0], query);
         assert_eq!(state.history, vec![query]);
+        save(&file, &state.bookmarks, &[]).unwrap();
+        let cleared = load(&file);
+        assert_eq!(cleared.bookmarks, state.bookmarks);
+        assert!(cleared.history.is_empty());
+        assert!(
+            save(&dir, &[], &[]).is_err(),
+            "a directory cannot be replaced"
+        );
+        #[cfg(unix)]
+        {
+            let link = dir.join("link");
+            std::os::unix::fs::symlink(&file, &link).unwrap();
+            assert!(save(&link, &[], &[]).is_err());
+            assert_eq!(load(&file).bookmarks, state.bookmarks);
+        }
         std::fs::write(
             &file,
             br#"{"version":1,"bookmarks":[{"operation":"shell","text":"bad"},{"operation":"read","text":"ok","revision":"r","cursor":0}]}"#,

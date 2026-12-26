@@ -29,6 +29,7 @@ pub(super) struct ReadingRoom {
     forward: Vec<Query>,
     bookmarks: Vec<Query>,
     state_path: std::path::PathBuf,
+    storage_warning: Option<&'static str>,
     filter: Option<(String, String)>,
     review_selection: Vec<String>,
     review_preview: Option<String>,
@@ -62,6 +63,7 @@ impl ReadingRoom {
             forward: Vec::new(),
             bookmarks: saved.bookmarks,
             state_path,
+            storage_warning: None,
             filter: None,
             review_selection: Vec::new(),
             review_preview: None,
@@ -77,7 +79,37 @@ impl ReadingRoom {
             self.bookmarks.remove(0);
         }
         self.bookmarks.push(query);
-        persistence::save(&self.state_path, &self.bookmarks, &self.history);
+        self.persist();
+    }
+
+    fn persist(&mut self) {
+        self.storage_warning = persistence::save(&self.state_path, &self.bookmarks, &self.history)
+            .err()
+            .map(|_| "Could not save reading history and bookmarks to disk.");
+    }
+
+    fn clear_history(&mut self) {
+        if persistence::save(&self.state_path, &self.bookmarks, &[]).is_err() {
+            self.storage_warning = Some("Could not clear reading history. Try again.");
+            return;
+        }
+        // A page load resets the current page. Cancel it before its completion
+        // can record the old query. A draft delivery keeps its page and may finish.
+        if self.page.is_none() {
+            self.stop();
+        }
+        self.history.clear();
+        self.forward.clear();
+        self.storage_warning = None;
+    }
+
+    fn clear_bookmarks(&mut self) {
+        if persistence::save(&self.state_path, &[], &self.history).is_err() {
+            self.storage_warning = Some("Could not clear bookmarks. Try again.");
+            return;
+        }
+        self.bookmarks.clear();
+        self.storage_warning = None;
     }
 
     pub(super) fn stop(&mut self) {
@@ -138,7 +170,7 @@ impl HelpView {
                             }
                             room.history.push(saved);
                         }
-                        persistence::save(&room.state_path, &room.bookmarks, &room.history);
+                        room.persist();
                         room.page = Some(page);
                     }
                     Err(error) => room.error = Some(error),
