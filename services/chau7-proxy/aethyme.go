@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sync"
+	"slices"
 	"time"
 )
 
@@ -50,19 +50,13 @@ type AethymeClient struct {
 	cache      *aethymeCache
 }
 
-// aethymeCache provides local caching for Aethyme responses
 type aethymeCache struct {
-	mu            sync.RWMutex
-	contextPacks  map[string]*cachedItem[*ContextPack]
-	skillPacks    map[string]*cachedItem[*SkillPack]
-	scorecards    map[string]*cachedItem[*RepoScorecard]
-	cacheDuration time.Duration
+	contextPacks *boundedCache[ContextPack]
+	skillPacks   *boundedCache[SkillPack]
+	scorecards   *boundedCache[RepoScorecard]
 }
 
-type cachedItem[T any] struct {
-	value     T
-	expiresAt time.Time
-}
+const metadataTTL = 5 * time.Minute
 
 // NewAethymeClient creates a new Aethyme API client
 func NewAethymeClient(baseURL, apiKey string) (*AethymeClient, error) {
@@ -80,150 +74,66 @@ func NewAethymeClient(baseURL, apiKey string) (*AethymeClient, error) {
 		apiKey:     apiKey,
 		httpClient: newRestrictedHTTPClient(10 * time.Second),
 		cache: &aethymeCache{
-			contextPacks:  make(map[string]*cachedItem[*ContextPack]),
-			skillPacks:    make(map[string]*cachedItem[*SkillPack]),
-			scorecards:    make(map[string]*cachedItem[*RepoScorecard]),
-			cacheDuration: 5 * time.Minute,
+			contextPacks: newBoundedCache[ContextPack](metadataCacheLimit, metadataTTL),
+			skillPacks:   newBoundedCache[SkillPack](metadataCacheLimit, metadataTTL),
+			scorecards:   newBoundedCache[RepoScorecard](metadataCacheLimit, metadataTTL),
 		},
 	}, nil
 }
 
-// GetContextPack retrieves context pack metadata by ID
+func readMetadata[T any](c *AethymeClient, cache *boundedCache[T], id, endpoint string) (*T, error) {
+	item, err := cache.get(id, func() (*T, error) {
+		url := buildServiceURL(c.baseURL, fmt.Sprintf(endpoint, id))
+		resp, err := c.doRequest("GET", url)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, nil
+		}
+		if resp.StatusCode != http.StatusOK {
+			return nil, fmt.Errorf("aethyme: unexpected status %d", resp.StatusCode)
+		}
+		var result T
+		if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+			return nil, fmt.Errorf("aethyme: failed to decode response: %w", err)
+		}
+		return &result, nil
+	})
+	if item == nil || err != nil {
+		return nil, err
+	}
+	detached := *item
+	return &detached, nil
+}
+
+// GetContextPack retrieves context pack metadata by ID.
 func (c *AethymeClient) GetContextPack(packID string) (*ContextPack, error) {
 	if c == nil || packID == "" {
 		return nil, nil
 	}
-
-	// Check cache first
-	c.cache.mu.RLock()
-	if cached, ok := c.cache.contextPacks[packID]; ok && time.Now().Before(cached.expiresAt) {
-		c.cache.mu.RUnlock()
-		return cached.value, nil
-	}
-	c.cache.mu.RUnlock()
-
-	// Fetch from API
-	url := buildServiceURL(c.baseURL, fmt.Sprintf("/api/v1/context-packs/%s", packID))
-	resp, err := c.doRequest("GET", url)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, nil
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("aethyme: unexpected status %d", resp.StatusCode)
-	}
-
-	var pack ContextPack
-	if err := json.NewDecoder(resp.Body).Decode(&pack); err != nil {
-		return nil, fmt.Errorf("aethyme: failed to decode response: %w", err)
-	}
-
-	// Cache the result
-	c.cache.mu.Lock()
-	c.cache.contextPacks[packID] = &cachedItem[*ContextPack]{
-		value:     &pack,
-		expiresAt: time.Now().Add(c.cache.cacheDuration),
-	}
-	c.cache.mu.Unlock()
-
-	return &pack, nil
+	return readMetadata(c, c.cache.contextPacks, packID, "/api/v1/context-packs/%s")
 }
 
-// GetSkillPack retrieves skill pack metadata by ID
+// GetSkillPack retrieves skill pack metadata by ID.
 func (c *AethymeClient) GetSkillPack(packID string) (*SkillPack, error) {
 	if c == nil || packID == "" {
 		return nil, nil
 	}
-
-	// Check cache first
-	c.cache.mu.RLock()
-	if cached, ok := c.cache.skillPacks[packID]; ok && time.Now().Before(cached.expiresAt) {
-		c.cache.mu.RUnlock()
-		return cached.value, nil
+	pack, err := readMetadata(c, c.cache.skillPacks, packID, "/api/v1/skill-packs/%s")
+	if pack != nil {
+		pack.Skills = slices.Clone(pack.Skills)
 	}
-	c.cache.mu.RUnlock()
-
-	// Fetch from API
-	url := buildServiceURL(c.baseURL, fmt.Sprintf("/api/v1/skill-packs/%s", packID))
-	resp, err := c.doRequest("GET", url)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, nil
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("aethyme: unexpected status %d", resp.StatusCode)
-	}
-
-	var pack SkillPack
-	if err := json.NewDecoder(resp.Body).Decode(&pack); err != nil {
-		return nil, fmt.Errorf("aethyme: failed to decode response: %w", err)
-	}
-
-	// Cache the result
-	c.cache.mu.Lock()
-	c.cache.skillPacks[packID] = &cachedItem[*SkillPack]{
-		value:     &pack,
-		expiresAt: time.Now().Add(c.cache.cacheDuration),
-	}
-	c.cache.mu.Unlock()
-
-	return &pack, nil
+	return pack, err
 }
 
-// GetRepoScorecard retrieves the scorecard for a repository
+// GetRepoScorecard retrieves a repository scorecard.
 func (c *AethymeClient) GetRepoScorecard(repoID string) (*RepoScorecard, error) {
 	if c == nil || repoID == "" {
 		return nil, nil
 	}
-
-	// Check cache first
-	c.cache.mu.RLock()
-	if cached, ok := c.cache.scorecards[repoID]; ok && time.Now().Before(cached.expiresAt) {
-		c.cache.mu.RUnlock()
-		return cached.value, nil
-	}
-	c.cache.mu.RUnlock()
-
-	// Fetch from API
-	url := buildServiceURL(c.baseURL, fmt.Sprintf("/api/v1/repos/%s/scorecard", repoID))
-	resp, err := c.doRequest("GET", url)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, nil
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("aethyme: unexpected status %d", resp.StatusCode)
-	}
-
-	var scorecard RepoScorecard
-	if err := json.NewDecoder(resp.Body).Decode(&scorecard); err != nil {
-		return nil, fmt.Errorf("aethyme: failed to decode response: %w", err)
-	}
-
-	// Cache the result
-	c.cache.mu.Lock()
-	c.cache.scorecards[repoID] = &cachedItem[*RepoScorecard]{
-		value:     &scorecard,
-		expiresAt: time.Now().Add(c.cache.cacheDuration),
-	}
-	c.cache.mu.Unlock()
-
-	return &scorecard, nil
+	return readMetadata(c, c.cache.scorecards, repoID, "/api/v1/repos/%s/scorecard")
 }
 
 // doRequest performs an HTTP request with authentication
@@ -267,10 +177,7 @@ func (c *AethymeClient) ClearCache() {
 		return
 	}
 
-	c.cache.mu.Lock()
-	defer c.cache.mu.Unlock()
-
-	c.cache.contextPacks = make(map[string]*cachedItem[*ContextPack])
-	c.cache.skillPacks = make(map[string]*cachedItem[*SkillPack])
-	c.cache.scorecards = make(map[string]*cachedItem[*RepoScorecard])
+	c.cache.contextPacks.clear()
+	c.cache.skillPacks.clear()
+	c.cache.scorecards.clear()
 }

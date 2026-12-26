@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -255,5 +256,66 @@ func TestNewAethymeClient_AllowsHTTPSPathPrefix(t *testing.T) {
 	}
 	if client.baseURL != "https://api.example.com/aethyme" {
 		t.Fatalf("Got baseURL %q", client.baseURL)
+	}
+}
+
+func TestMetadataIsSealedPerClient(t *testing.T) {
+	var reads atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		reads.Add(1)
+		_ = json.NewEncoder(w).Encode(SkillPack{ID: "shared", Skills: []string{r.Header.Get("Authorization")}})
+	}))
+	defer server.Close()
+	for _, key := range []string{"first", "second"} {
+		client, err := NewAethymeClient(server.URL, key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, err := client.GetSkillPack("shared")
+		if err != nil {
+			t.Fatal(err)
+		}
+		first.ID, first.Skills[0] = "changed", "changed"
+		again, err := client.GetSkillPack("shared")
+		if err != nil || again.ID != "shared" || again.Skills[0] != "Bearer "+key {
+			t.Fatalf("shared caller data %+v %v", again, err)
+		}
+	}
+	if reads.Load() != 2 {
+		t.Fatalf("expected one read per client, got %d", reads.Load())
+	}
+}
+
+func TestMetadataClearDuringLoad(t *testing.T) {
+	var reads atomic.Int32
+	started, release := make(chan struct{}), make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		call := reads.Add(1)
+		if call == 1 {
+			close(started)
+			<-release
+		}
+		_ = json.NewEncoder(w).Encode(ContextPack{ID: "one", TokenCount: int(call)})
+	}))
+	defer server.Close()
+	client, err := NewAethymeClient(server.URL, "key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() { _, err := client.GetContextPack("one"); result <- err }()
+	<-started
+	client.ClearCache()
+	fresh, err := client.GetContextPack("one")
+	close(release)
+	if firstErr := <-result; firstErr != nil {
+		t.Fatal(firstErr)
+	}
+	if err != nil || fresh.TokenCount != 2 {
+		t.Fatalf("fresh read %+v %v", fresh, err)
+	}
+	again, err := client.GetContextPack("one")
+	if err != nil || again.TokenCount != 2 || reads.Load() != 2 {
+		t.Fatalf("stale refill %+v %v", again, err)
 	}
 }
