@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  shareDeviceId,
   readJsonBody,
   sanitizePendingState,
   validatePushNotify,
@@ -175,4 +176,11 @@ test('validatePushRegister normalizes environment and auth flag', () => {
   });
   assert.equal(bad.value.push_environment, undefined);
   assert.equal(bad.value.notifications_authorized, false);
+});
+
+test('share registry requires a nonempty string before routing', () => {
+  for (const value of [null, 1, [], {}, { device_id: 1 }, { device_id: '' }]) {
+    assert.equal(shareDeviceId(value), null);
+  }
+  assert.equal(shareDeviceId({ device_id: 'mac-1' }), 'mac-1');
 });

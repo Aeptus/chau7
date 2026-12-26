@@ -18,6 +18,7 @@
  * rate limits, and strict payload validation.
  */
 import {
+  shareDeviceId,
   readJsonBody,
   validatePendingState,
   validatePushNotify,
@@ -582,25 +583,26 @@ export class SessionDO {
     if (request.method !== 'POST') {
       return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'POST' } });
     }
-    let body: { device_id?: unknown };
+    let body: unknown;
     try {
-      body = (await request.json()) as { device_id?: unknown };
+      body = await request.json();
     } catch {
       return new Response('Invalid JSON', { status: 400 });
     }
-    if (typeof body.device_id !== 'string' || !body.device_id) {
+    const deviceId = shareDeviceId(body);
+    if (!deviceId) {
       return new Response('Missing device_id', { status: 400 });
     }
     const current = await this.state.storage.get<string>(SHARE_DEVICE_KEY);
     if (operation === 'register') {
-      if (current && current !== body.device_id) {
+      if (current && current !== deviceId) {
         return new Response('Share code in use', { status: 409 });
       }
-      await this.state.storage.put(SHARE_DEVICE_KEY, body.device_id);
+      await this.state.storage.put(SHARE_DEVICE_KEY, deviceId);
       return new Response(null, { status: 204 });
     }
     if (operation === 'unregister') {
-      if (current === body.device_id) {
+      if (current === deviceId) {
         await this.state.storage.delete(SHARE_DEVICE_KEY);
       }
       return new Response(null, { status: 204 });
