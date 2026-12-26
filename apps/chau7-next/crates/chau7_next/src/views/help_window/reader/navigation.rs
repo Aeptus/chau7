@@ -6,18 +6,34 @@ impl HelpView {
         action: &'static str,
         cx: &mut Context<Self>,
     ) {
-        let text = self.search.read(cx).value().trim().to_owned();
+        let text = if action == "search" {
+            self.search.read(cx).value().trim().to_owned()
+        } else {
+            String::new()
+        };
         let Some(room) = self.room.as_mut() else {
             return;
         };
         let query = match action {
+            "clear-history" => {
+                room.clear_history();
+                cx.notify();
+                return;
+            }
+            "clear-saved" => {
+                room.clear_bookmarks();
+                cx.notify();
+                return;
+            }
             "cancel" => {
                 room.reset();
                 cx.notify();
                 return;
             }
             "back" => {
-                if room.history.len() > 1 {
+                if room.page.is_none() {
+                    room.history.last().cloned()
+                } else if room.history.len() > 1 {
                     if let Some(current) = room.history.pop() {
                         room.forward.push(current);
                     }
@@ -40,6 +56,7 @@ impl HelpView {
             "saved" => room.bookmarks.last().cloned(),
             "search"
                 if text == "next"
+                    || text == "forward"
                     || text == "back"
                     || text == "health"
                     || text == "telemetry"
@@ -49,6 +66,7 @@ impl HelpView {
                 let command = match text.as_str() {
                     "close" => "cancel",
                     "back" => "back",
+                    "forward" => "forward",
                     "next" => "next",
                     "health" => "health",
                     "telemetry" => "telemetry",
@@ -93,6 +111,9 @@ impl HelpView {
         let Some(room) = &self.room else {
             return bar;
         };
+        if let Some(message) = room.storage_warning {
+            bar = bar.child(message);
+        }
         for (command, label, enabled) in [
             ("search", "Library", true),
             (
@@ -101,6 +122,12 @@ impl HelpView {
                 room.history.len() > usize::from(room.page.is_some()),
             ),
             ("saved", "Saved", !room.bookmarks.is_empty()),
+            ("clear-saved", "Clear saved", !room.bookmarks.is_empty()),
+            (
+                "clear-history",
+                "Clear history",
+                !room.history.is_empty() || !room.forward.is_empty(),
+            ),
             ("forward", "Forward", !room.forward.is_empty()),
             (
                 "next",
@@ -108,7 +135,7 @@ impl HelpView {
                 room.page.as_ref().is_some_and(|p| p.next.is_some()),
             ),
             ("health", "Health", true),
-            ("telemetry", "Timing", true),
+            ("telemetry", "Timing & quality", true),
             (
                 "cancel",
                 "Close",
@@ -130,7 +157,11 @@ impl HelpView {
             bar = bar.child(
                 button(
                     SharedString::from(format!("library-bookmark-{index}")),
-                    format!("Saved {} · {}", index + 1, query.text),
+                    format!(
+                        "Saved {} · {}",
+                        index + 1,
+                        query.text.chars().take(36).collect::<String>()
+                    ),
                     chrome,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| this.load_page(query.clone(), cx))),

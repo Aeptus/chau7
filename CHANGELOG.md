@@ -7,7 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- With the optional Aethyme library enabled, press Return in Help to search public evidence, check its revision, and open related material. Copy a public citation link into Help to reopen its pinned revision. Back and Forward revisit recent queries. Saved queries and reading history persist between launches. Timing reports separate Aethyme, resource, repository and CI waits. Repeated searches reuse one read-only connection. Opening another page of the same search takes one request and still checks the revision. Type `open 1` or `why 1` to read or explain a numbered result. Help labels evidence that needs source verification. Bundled topics remain available offline.
+- Help → Timing & quality shows an optional offline Playground comparison from Aethyme. Precision, recall, grounding and safety include paired counts, missing values and uncertainty when available.
+
+- In Help, select public citations to preview a review request and copy it or insert it into a confirmed, idle agent tab. Chau7 rechecks the catalogue and destination before inserting a draft. You decide when to submit it.
+- The optional Aethyme library remembers up to 24 bookmarks and 24 recent pages per repository. Use Back, Forward, or Clear history. If a clear fails, Help keeps the entries visible so you can retry. Paste a public link to reopen its pinned revision. Timing reports separate Aethyme, resource, repository and CI waits. Bundled Help remains available offline.
 
 - iPhone keeps the last terminal view through reconnects. Settings → Terminal History enables encrypted offline reading for up to eight sessions. Saved output stays read-only until the Mac confirms the terminal.
 

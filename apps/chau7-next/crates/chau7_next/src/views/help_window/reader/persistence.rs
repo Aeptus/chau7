@@ -9,15 +9,23 @@ pub(super) struct SavedState {
     pub history: Vec<Query>,
 }
 
-pub(super) fn path(root: &chau7_next_core::data_root::DataRoot) -> PathBuf {
-    root.config_dir().join("reading-room.json")
+pub(super) fn path(config: &Path, root: &Path) -> PathBuf {
+    use std::hash::{Hash, Hasher};
+    let mut key = std::hash::DefaultHasher::new();
+    root.hash(&mut key);
+    config.join(format!("reading-room-{:016x}.json", key.finish()))
 }
 
 pub(super) fn load(path: &Path) -> SavedState {
+    if path.is_symlink()
+        || !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= 256 * 1024)
+    {
+        return SavedState::default();
+    }
     let Ok(bytes) = std::fs::read(path) else {
         return SavedState::default();
     };
-    if bytes.len() > 64 * 1024 {
+    if bytes.len() > 256 * 1024 {
         return SavedState::default();
     }
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
@@ -32,23 +40,17 @@ pub(super) fn load(path: &Path) -> SavedState {
     }
 }
 
-pub(super) fn save(path: &Path, bookmarks: &[Query], history: &[Query]) {
+pub(super) fn save(path: &Path, bookmarks: &[Query], history: &[Query]) -> std::io::Result<()> {
     let value = serde_json::json!({
         "version": 1,
         "bookmarks": bookmarks.iter().map(encode).collect::<Vec<_>>(),
         "history": history.iter().map(encode).collect::<Vec<_>>(),
     });
-    let Ok(bytes) = serde_json::to_vec(&value) else {
-        return;
-    };
-    if let Some(parent) = path.parent()
-        && std::fs::create_dir_all(parent).is_ok()
-    {
-        let temporary = path.with_extension("json.tmp");
-        if std::fs::write(&temporary, bytes).is_ok() {
-            let _ = std::fs::rename(temporary, path);
-        }
+    let bytes = serde_json::to_vec(&value)?;
+    if bytes.len() > 256 * 1024 || path.is_symlink() {
+        return Err(std::io::Error::other("unsafe reading-room state file"));
     }
+    chau7_next_core::atomic_file::write(path, &bytes)
 }
 
 fn encode(query: &Query) -> serde_json::Value {
@@ -83,7 +85,11 @@ fn queries(value: Option<&serde_json::Value>) -> Vec<Query> {
             if text.len() > 2048 {
                 return None;
             }
-            let revision = row.get("revision")?.as_str().map(str::to_owned);
+            let pin = row.get("revision")?.as_str()?;
+            if pin.is_empty() || pin.len() > 256 || pin.chars().any(char::is_control) {
+                return None;
+            }
+            let revision = Some(pin.to_owned());
             let cursor = row
                 .get("cursor")
                 .and_then(serde_json::Value::as_u64)
@@ -113,7 +119,8 @@ mod tests {
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
         let dir = scratch.join(format!("reader-test-{}", uuid::Uuid::new_v4()));
-        let file = dir.join("reading-room.json");
+        let file = path(&dir, Path::new("/first"));
+        assert_ne!(file, path(&dir, Path::new("/second")));
         let query = Query {
             operation: "read",
             text: "record-1".into(),
@@ -124,11 +131,27 @@ mod tests {
             &file,
             std::slice::from_ref(&query),
             std::slice::from_ref(&query),
-        );
+        )
+        .unwrap();
         let state = load(&file);
         assert_eq!(state.bookmarks.len(), 1);
         assert_eq!(state.bookmarks[0], query);
         assert_eq!(state.history, vec![query]);
+        save(&file, &state.bookmarks, &[]).unwrap();
+        let cleared = load(&file);
+        assert_eq!(cleared.bookmarks, state.bookmarks);
+        assert!(cleared.history.is_empty());
+        assert!(
+            save(&dir, &[], &[]).is_err(),
+            "a directory cannot be replaced"
+        );
+        #[cfg(unix)]
+        {
+            let link = dir.join("link");
+            std::os::unix::fs::symlink(&file, &link).unwrap();
+            assert!(save(&link, &[], &[]).is_err());
+            assert_eq!(load(&file).bookmarks, state.bookmarks);
+        }
         std::fs::write(
             &file,
             br#"{"version":1,"bookmarks":[{"operation":"shell","text":"bad"},{"operation":"read","text":"ok","revision":"r","cursor":0}]}"#,
