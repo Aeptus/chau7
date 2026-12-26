@@ -3,6 +3,8 @@ package main
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"fmt"
+	"log"
 	"regexp"
 	"strings"
 	"sync"
@@ -231,7 +233,7 @@ func (tm *TaskManager) createCandidateLocked(tabID string, headers *CorrelationH
 	tm.scheduleGraceCheckLocked()
 
 	// Emit task_candidate event
-	_ = tm.ipc.NotifyTaskCandidate(candidate)
+	reportTaskError("NotifyTaskCandidate", tm.ipc.NotifyTaskCandidate(candidate))
 
 	return candidate
 }
@@ -263,10 +265,10 @@ func (tm *TaskManager) createTaskLocked(tabID string, headers *CorrelationHeader
 	tm.tasks[tabID] = task
 
 	// Save to database
-	_ = tm.db.InsertTask(task)
+	reportTaskError("InsertTask", tm.db.InsertTask(task))
 
 	// Emit task_started event
-	_ = tm.ipc.NotifyTaskStarted(task)
+	reportTaskError("NotifyTaskStarted", tm.ipc.NotifyTaskStarted(task))
 
 	return task
 }
@@ -297,7 +299,7 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 
 	// Update any pending calls to point to this task
 	for _, callID := range candidate.PendingCallIDs {
-		_ = tm.db.UpdateCallTaskID(callID, task.ID)
+		reportTaskError("UpdateCallTaskID", tm.db.UpdateCallTaskID(callID, task.ID))
 	}
 
 	// Complete any existing task
@@ -309,10 +311,10 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 	tm.scheduleGraceCheckLocked()
 
 	// Save to database
-	_ = tm.db.InsertTask(task)
+	reportTaskError("InsertTask", tm.db.InsertTask(task))
 
 	// Emit task_started event
-	_ = tm.ipc.NotifyTaskStarted(task)
+	reportTaskError("NotifyTaskStarted", tm.ipc.NotifyTaskStarted(task))
 
 	return task, nil
 }
@@ -328,12 +330,12 @@ func (tm *TaskManager) dismissCandidateLocked(tabID, candidateID, method string)
 	reassigned := len(candidate.PendingCallIDs)
 	if prevTask := tm.tasks[tabID]; prevTask != nil && prevTask.State == TaskStateActive {
 		for _, callID := range candidate.PendingCallIDs {
-			_ = tm.db.UpdateCallTaskID(callID, prevTask.ID)
+			reportTaskError("UpdateCallTaskID", tm.db.UpdateCallTaskID(callID, prevTask.ID))
 		}
 	}
 
 	// Emit dismissed event
-	_ = tm.ipc.NotifyTaskCandidateDismissed(candidate, method)
+	reportTaskError("NotifyTaskCandidateDismissed", tm.ipc.NotifyTaskCandidateDismissed(candidate, method))
 
 	delete(tm.candidates, tabID)
 	tm.scheduleGraceCheckLocked()
@@ -375,7 +377,14 @@ func (task *Task) finish(to TaskState, at time.Time) error {
 func (tm *TaskManager) abandonActiveLocked(tabID string, now time.Time) {
 	// Replacing a tab that already finished requires no transition.
 	if task := tm.tasks[tabID]; task != nil && task.finish(TaskStateAbandoned, now) == nil {
-		_ = tm.db.UpdateTask(task)
+		reportTaskError("UpdateTask", tm.db.UpdateTask(task))
+	}
+}
+
+// Secondary deliveries must not re-run a committed mutation on failure.
+func reportTaskError(operation string, err error) {
+	if err != nil {
+		log.Printf("task operation=%s error_type=%T", operation, err)
 	}
 }
 
@@ -401,12 +410,17 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 	if task.State == TaskStateCompleted {
 		return nil
 	}
+	next := *task
+	task = &next
 	if err := task.finish(TaskStateCompleted, now); err != nil {
 		return err
 	}
 
 	// Get task metrics from database
-	metrics, _ := tm.db.GetTaskMetrics(taskID)
+	metrics, err := tm.db.GetTaskMetrics(taskID)
+	if err != nil {
+		return fmt.Errorf("read task metrics: %w", err)
+	}
 	if metrics != nil {
 		task.TotalAPICalls = metrics.TotalCalls
 		task.TotalTokens = metrics.TotalTokens
@@ -426,12 +440,17 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 	}
 
 	// v1.2: Get baseline metrics and save with assessment
-	baselineMetrics, _ := tm.db.GetTaskBaselineMetrics(taskID)
-	_ = tm.db.InsertTaskAssessmentWithBaseline(assessment, baselineMetrics)
-	_ = tm.db.UpdateTask(task)
+	baselineMetrics, err := tm.db.GetTaskBaselineMetrics(taskID)
+	if err != nil {
+		return fmt.Errorf("read task baseline: %w", err)
+	}
+	if err := tm.db.saveAssessment(assessment, baselineMetrics); err != nil {
+		return fmt.Errorf("save task assessment: %w", err)
+	}
+	tm.tasks[task.TabID] = task
 
 	// Emit assessment event via IPC
-	_ = tm.ipc.NotifyTaskAssessmentWithBaseline(task, assessment, baselineMetrics)
+	reportTaskError("NotifyTaskAssessmentWithBaseline", tm.ipc.NotifyTaskAssessmentWithBaseline(task, assessment, baselineMetrics))
 
 	// v1.2: Forward to Mockup analytics
 	if tm.mockup != nil {
@@ -450,7 +469,7 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 			TabID:     task.TabID,
 			Project:   task.ProjectPath,
 		}
-		_ = tm.mockup.SendTaskAssessmentEvent(assessment, task, baseline, headers)
+		reportTaskError("SendTaskAssessmentEvent", tm.mockup.SendTaskAssessmentEvent(assessment, task, baseline, headers))
 	}
 
 	return nil
@@ -464,7 +483,8 @@ func (tm *TaskManager) GetCurrentTask(tabID string) *Task {
 	task := tm.tasks[tabID]
 	if task != nil && task.State == TaskStateActive {
 		// Update metrics
-		metrics, _ := tm.db.GetTaskMetrics(task.ID)
+		metrics, err := tm.db.GetTaskMetrics(task.ID)
+		reportTaskError("GetTaskMetrics", err)
 		if metrics != nil {
 			task.TotalAPICalls = metrics.TotalCalls
 			task.TotalTokens = metrics.TotalTokens
@@ -580,7 +600,7 @@ func (tm *TaskManager) checkGracePeriods() {
 
 			// Update pending calls
 			for _, callID := range candidate.PendingCallIDs {
-				_ = tm.db.UpdateCallTaskID(callID, task.ID)
+				reportTaskError("UpdateCallTaskID", tm.db.UpdateCallTaskID(callID, task.ID))
 			}
 
 			// Complete existing task
@@ -590,8 +610,8 @@ func (tm *TaskManager) checkGracePeriods() {
 			delete(tm.candidates, tabID)
 
 			// Save and notify
-			_ = tm.db.InsertTask(task)
-			_ = tm.ipc.NotifyTaskStarted(task)
+			reportTaskError("InsertTask", tm.db.InsertTask(task))
+			reportTaskError("NotifyTaskStarted", tm.ipc.NotifyTaskStarted(task))
 		}
 	}
 	tm.scheduleGraceCheckLocked()

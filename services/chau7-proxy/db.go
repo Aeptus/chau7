@@ -858,8 +858,8 @@ type TaskBaselineMetrics struct {
 	BaselineCallCount   int
 }
 
-// InsertTaskAssessmentWithBaseline records a task assessment with baseline data
-func (d *Database) InsertTaskAssessmentWithBaseline(assessment *TaskAssessment, baseline *TaskBaselineMetrics) error {
+// saveAssessment publishes both database changes or neither.
+func (d *Database) saveAssessment(assessment *TaskAssessment, baseline *TaskBaselineMetrics) error {
 	approved := 0
 	if assessment.Approved {
 		approved = 1
@@ -874,7 +874,16 @@ func (d *Database) InsertTaskAssessmentWithBaseline(assessment *TaskAssessment, 
 		baselineMethod = &method
 	}
 
-	_, err := d.db.Exec(`
+	tx, err := d.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := tx.Rollback(); err != nil && err != sql.ErrTxDone {
+			reportTaskError("RollbackAssessment", err)
+		}
+	}()
+	_, err = tx.Exec(`
 		INSERT INTO task_assessments (
 			task_id, approved, note, total_api_calls,
 			total_tokens, total_cost_usd, duration_seconds, assessed_at,
@@ -893,5 +902,19 @@ func (d *Database) InsertTaskAssessmentWithBaseline(assessment *TaskAssessment, 
 		tokensSaved,
 		baselineMethod,
 	)
-	return err
+	if err != nil {
+		return err
+	}
+	result, err := tx.Exec("UPDATE tasks SET state = ?, completed_at = ? WHERE id = ? AND state = ?", string(TaskStateCompleted), assessment.AssessedAt.UTC().Format(time.RFC3339), assessment.TaskID, string(TaskStateActive))
+	if err != nil {
+		return err
+	}
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows != 1 {
+		return sql.ErrNoRows
+	}
+	return tx.Commit()
 }

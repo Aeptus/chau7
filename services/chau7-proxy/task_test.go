@@ -659,3 +659,30 @@ func TestTaskTerminalTransitions(t *testing.T) {
 		}
 	}
 }
+
+func TestAssessmentRollbackAndRetry(t *testing.T) {
+	db := testDB(t)
+	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
+	t.Cleanup(tm.Close)
+	id, _ := tm.ProcessAPICall(&CorrelationHeaders{TabID: "one", SessionID: "s", NewTask: true}, "task")
+	if _, err := db.db.Exec("CREATE TRIGGER reject_update BEFORE UPDATE ON tasks BEGIN SELECT RAISE(ABORT, 'private database detail'); END"); err != nil {
+		t.Fatal(err)
+	}
+	err := tm.AssessTask(id, true, "ok")
+	if err == nil || taskErrorMessage(err) != "task operation failed" {
+		t.Fatal("expected sanitized persistence failure")
+	}
+	if task := tm.GetCurrentTask("one"); task.State != TaskStateActive || task.CompletedAt != nil {
+		t.Fatal("failed write changed state")
+	}
+	var count int
+	if err := db.db.QueryRow("SELECT COUNT(*) FROM task_assessments").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("partial assessment: %d %v", count, err)
+	}
+	if _, err := db.db.Exec("DROP TRIGGER reject_update"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tm.AssessTask(id, true, "ok"); err != nil {
+		t.Fatal(err)
+	}
+}
