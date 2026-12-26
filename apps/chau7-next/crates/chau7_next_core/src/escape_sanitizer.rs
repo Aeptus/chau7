@@ -1,47 +1,24 @@
 //! Remove terminal escape sequences from text for logs and history.
 //!
 //! Ports `apps/chau7-macos/Sources/Chau7Core/EscapeSequenceSanitizer.swift`.
-//!
-//! `RustEscapeSanitizer.swift` is not a second implementation: it is a
-//! `dlopen` shim that looks up `chau7_escape_sanitize` in `libchau7_parse` and
-//! falls back to the Swift code when the symbol is missing. In this checkout
-//! `rust/chau7_parse/src/lib.rs` is an empty stub, so the symbol does not exist
-//! and the Swift patterns below are the only logic. This module ports those.
 
 use regex::Regex;
-use std::sync::OnceLock;
+use std::borrow::Cow;
+use std::sync::LazyLock;
 
-struct Patterns {
-    /// OSC: ESC ] ... (BEL | ESC \)
-    osc: Regex,
-    /// OSC without the ESC prefix
-    bare_osc: Regex,
-    /// CSI: ESC [ params final_byte
-    csi: Regex,
-    /// CSI without the ESC prefix
-    bare_csi: Regex,
-    /// Bracketed paste markers
-    paste: Regex,
-    bare_paste: Regex,
-    /// ESC + one character that is not `[` or `]`
-    simple_esc: Regex,
-}
-
-fn patterns() -> &'static Patterns {
-    static PATTERNS: OnceLock<Patterns> = OnceLock::new();
-    PATTERNS.get_or_init(|| {
-        let compile = |p: &str| Regex::new(p).expect("valid escape pattern");
-        Patterns {
-            osc: compile(r"\x{1b}\][^\x{07}\x{1b}]*(?:\x{07}|\x{1b}\\)?"),
-            bare_osc: compile(r"\][0-9;]*[^\x{07}\x{1b}]*(?:\x{07})?"),
-            csi: compile(r"\x{1b}\[[0-9;?]*[@-~]"),
-            bare_csi: compile(r"\[[0-9;?]*[A-Za-z]"),
-            paste: compile(r"\x{1b}\[20[01]~"),
-            bare_paste: compile(r"\[20[01]~"),
-            simple_esc: compile(r"\x{1b}[^\[\]]"),
-        }
-    })
-}
+// Order matters: stripping an earlier sequence can expose a later one.
+static PATTERNS: LazyLock<[(char, Regex); 7]> = LazyLock::new(|| {
+    [
+        (']', r"\x{1b}\][^\x{07}\x{1b}]*(?:\x{07}|\x{1b}\\)?"), // OSC
+        (']', r"\][0-9;]*[^\x{07}\x{1b}]*(?:\x{07})?"),         // bare OSC
+        ('[', r"\x{1b}\[[0-9;?]*[@-~]"),                        // CSI
+        ('[', r"\[[0-9;?]*[A-Za-z]"),                           // bare CSI
+        ('~', r"\x{1b}\[20[01]~"),                              // bracketed paste
+        ('~', r"\[20[01]~"),                                    // bare paste
+        ('\x1b', r"\x{1b}[^\[\]]"),                             // simple ESC
+    ]
+    .map(|(marker, pattern)| (marker, Regex::new(pattern).expect("valid escape pattern")))
+});
 
 /// `CharacterSet.whitespaces`: Unicode category Zs plus tab.
 pub(crate) fn is_foundation_whitespace(c: char) -> bool {
@@ -77,46 +54,33 @@ pub(crate) fn trim_whitespaces_and_newlines(text: &str) -> &str {
 /// characters (newline, carriage return and tab are kept), then collapse runs
 /// of spaces and trim.
 pub fn sanitize(text: &str) -> String {
-    let p = patterns();
-    // Order matters: most specific first.
-    let mut result = p.osc.replace_all(text, "").into_owned();
-    for re in [
-        &p.bare_osc,
-        &p.csi,
-        &p.bare_csi,
-        &p.paste,
-        &p.bare_paste,
-        &p.simple_esc,
-    ] {
-        result = re.replace_all(&result, "").into_owned();
-    }
-
-    let filtered: String = result
-        .chars()
-        .filter(|&c| {
-            let v = c as u32;
-            if v == 0x0A || v == 0x0D || v == 0x09 {
-                return true;
+    let mut result = Cow::Borrowed(text);
+    if text.contains(['\x1b', '[', ']']) {
+        for (marker, re) in PATTERNS.iter() {
+            if result.contains(*marker)
+                && let Cow::Owned(replaced) = re.replace_all(&result, "")
+            {
+                result = Cow::Owned(replaced);
             }
-            !(v < 0x20 || v == 0x7F)
-        })
-        .collect();
-
-    let mut collapsed = String::with_capacity(filtered.len());
-    let mut last_was_space = false;
-    for ch in filtered.chars() {
-        if ch == ' ' {
-            if !last_was_space {
-                collapsed.push(ch);
-            }
-            last_was_space = true;
-        } else {
-            collapsed.push(ch);
-            last_was_space = false;
         }
     }
 
-    trim_whitespaces(&collapsed).to_string()
+    let mut clean = result.into_owned();
+    let mut space = false;
+    clean.retain(|c| {
+        if c.is_ascii_control() && !matches!(c, '\n' | '\r' | '\t') {
+            return false;
+        }
+        let repeated = space && c == ' ';
+        space = c == ' ';
+        !repeated
+    });
+    let trimmed = trim_whitespaces(&clean);
+    if trimmed.len() == clean.len() {
+        clean
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 /// Default length limit for [`sanitize_for_logging`].
@@ -234,6 +198,12 @@ mod tests {
     #[test]
     fn sanitize_removes_del() {
         assert_eq!(s("hel\u{7f}lo"), "hello");
+    }
+
+    #[test]
+    fn sanitize_control_gaps_and_adjacent_sequences() {
+        assert_eq!(s("\x00\tα  \x07  β \x7f\u{a0}"), "α β");
+        assert_eq!(s("a[3\x1b]title\x071mb\x1b[0m c"), "ab c");
     }
 
     #[test]

@@ -343,3 +343,12 @@ The second pass covers all 15 topics in sequence from f1eb96a. The earlier merge
 | Duplication and secrets | jscpd 1.14% with 60 tokens and 2% limit. Gitleaks ran with redaction over the audit range |
 
 The new static rules are targeted source checks with negative fixtures. They cannot establish full reachability, detect every scheduling error or certify all dependencies and inputs. The yellow passes cover the named modules. No full Apple simulator, Xcode or macOS app run was available. The remote tests use the repository identity fixture for persistence and still require an actual machine identity in production. No live provider delivery or production deployment was performed. The broker was unavailable. Local Git, compiler and test results do not constitute a hosted CI run for the second pass.
+
+## Performance follow-up on fd748d4
+
+Focused measurements compare the code after the second audit with the same input on the same host. Wall clock results cover local operations only.
+
+- `services/chau7-proxy/inject.go:155` copied the rule list and repeatedly normalized triggers. Readers now hold an immutable snapshot. The new isolation test originally failed on both allocations and trigger mutations. The race suite passed after the change.
+- `services/chau7-proxy/db.go:132,679,782` repeated bindings across three writes. Reuse prepared statements with distinct column lists. A migration fixture checks omitted defaults, NULLs, zero values and request IDs.
+- `apps/chau7-ios/Chau7Core/Sources/Chau7Core/RemoteFrame.swift:57` appended individual header bytes. The fixed-size read and write preserve offsets, unsigned lengths and wire bytes. Linux Swift 6 typechecking and 25 frame/grid tests passed. Xcode verification remains outstanding.
+- `apps/chau7-next/crates/chau7_next_core/src/escape_sanitizer.rs:79` allocated on every regex pass. Borrow unchanged text, run relevant patterns in order, and combine control removal and space collapse. The optimized and original outputs matched across 32,768 generated cases. The new regression covers adjacent escapes and space separated by control characters.
