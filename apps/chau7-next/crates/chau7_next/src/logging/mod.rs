@@ -76,8 +76,6 @@ struct State {
     /// Level for every other crate.
     other_level: log::LevelFilter,
     echo: bool,
-    #[allow(dead_code)]
-    trace: bool,
     structured: AtomicBool,
     categories: RwLock<BTreeSet<LogCategory>>,
     feed: Mutex<VecDeque<String>>,
@@ -286,12 +284,6 @@ pub fn current_memory_mb() -> Option<f64> {
     crate::platform::process::own_resident_bytes().map(|b| b as f64 / 1024.0 / 1024.0)
 }
 
-/// Whether TRACE lines are written (`Log.isTraceEnabled`).
-#[allow(dead_code)]
-pub fn trace_enabled() -> bool {
-    STATE.get().is_some_and(|s| s.trace)
-}
-
 /// Start logging: install the logger, open the file and fill the live feed
 /// with the end of the existing log.
 pub fn init(root: &DataRoot) {
@@ -324,7 +316,6 @@ pub fn init(root: &DataRoot) {
         terminal_engine_level,
         other_level,
         echo,
-        trace: env.trace,
         structured: AtomicBool::new(false),
         categories: RwLock::new(LogCategory::ALL.into_iter().collect()),
         feed: Mutex::new(feed),
