@@ -160,3 +160,11 @@ test("task expressions compile at package scope", () => {
   assert.match(review("  re := regexp.MustCompile(pattern)").join(), /compile task/);
   assert.deepEqual(review('var re = regexp.MustCompile("task")'), []);
 });
+
+test("Worker dependency budget covers peers and optional packages", () => {
+  for (const field of ["optionalDependencies", "peerDependencies"]) {
+    const pkg = JSON.stringify({ private: true, [field]: { moment: "1" } });
+    assert.match(audit({ "services/chau7-issues/package.json": pkg }).join(), /dependency budget/);
+  }
+  assert.match(audit({ "services/chau7-relay/src/nested/component.ts": "import('lodash')" }).join(), /unexpected worker import/);
+});

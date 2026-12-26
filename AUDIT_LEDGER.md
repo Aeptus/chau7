@@ -231,3 +231,11 @@ The 34 original merges #497–530 are present in first-parent history. The first
 
 - B–D · The disconnected Worker fixture failed before the graph change. The gate passed in 124 ms and both Worker reachability fixtures passed. Only static relative paths and literal dynamic imports are resolved. Worker bindings, routes and data flow are unchanged.
 - B–D · Four new Swift and Go fixtures failed before patching. All 20 native preflight fixtures passed. Go completed in 97 ms and iOS in 195 ms. The Go preflight handles self-recursion in single-line free function declarations and implicitly used Close methods. Shared Go names, Swift extensions with inferred receivers and computed imports still require manual review. No runtime changes.
+
+- A · Under apps/chau7-next/crates/chau7_next/src, live methods still suppress dead_code at ai/events_out.rs:31, pane.rs:1392, notifications/mod.rs:315, monitoring_status.rs:45, remote/mod.rs:382, data_explorer.rs:109 and mcp/sources.rs:110. Remove the suppressions to restore compiler feedback. Keep the documented LOG-008 and LOG-010 logging controls, MON-004 and conditional platform hooks.
+- B–D · Desktop gate caught both dead wrappers, then all seven live suppressions in 290 ms before removal. Clean rerun took 641 ms. The two test helpers now compile only for tests. The Linux app binary and test checks, format and 29 targeted recording tests passed. A repeat binary check exposed one unused import, now qualified in the test helper. Review confirmed the persisted Marker tag, app bindings and metadata writes are intact.
+
+### Wave 1 · #13
+
+- A · scripts/audit-non-app.mjs:12,159 scans only top-level Worker sources and regular dependencies. Optional dependencies, peers and nested imports could escape review. Extend the existing zero-runtime-dependency gate. Both manifests use dev tools only. Found no heavy Worker imports or web SPA. Keep Go SQLite, OS, WebSocket and crypto packages and native rendering engines. Chau7Core has no SwiftPM runtime dependencies.
+- B–D · The optional-package fixture failed before the patch. 23 service and bundle checks passed afterwards, including oversized split chunks. The service gate ran in 52 ms. Both formatting checks and dry runs passed at 78,352 / 90,112 relay bytes and 27,775 / 32,768 issue bytes. No dependency or runtime changes.
