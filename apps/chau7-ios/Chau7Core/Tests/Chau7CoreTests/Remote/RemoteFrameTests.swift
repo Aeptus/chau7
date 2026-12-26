@@ -3,8 +3,14 @@ import XCTest
 
 final class RemoteFrameTests: XCTestCase {
     func testFixedHeaderWireBytes() throws {
-        let frame = RemoteFrame(type: 0x20, flags: 3, reserved: 4, tabID: 0x0102_0304,
-                                seq: 0x1020_3040_5060_7080, payload: Data([0xAA]))
+        let frame = RemoteFrame(
+            type: 0x20,
+            flags: 3,
+            reserved: 4,
+            tabID: 0x0102_0304,
+            seq: 0x1020_3040_5060_7080,
+            payload: Data([0xAA])
+        )
         let prefix: [UInt8] = [1, 0x20, 3, 4, 4, 3, 2, 1, 0x80, 0x70, 0x60, 0x50, 0x40, 0x30, 0x20, 0x10]
         let bytes = Data(prefix + [1, 0, 0, 0, 0xAA])
         XCTAssertEqual(frame.encode(), bytes)
