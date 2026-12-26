@@ -165,7 +165,7 @@ export function audit(sources) {
       }
     }
     if (/^services\/.+\/src\//.test(file)) {
-      if (/\.json\(\)\s*\)?\s+as\b|\bas unknown as\b|@ts-(?:ignore|nocheck)|:\s*any\b|\w!\./.test(text.replace(/^\s*\*.*$/gm, ""))) {
+      if (/(?:\.json\(\)|\.deserializeAttachment\(\)|body\.value)\s*\)?\s+as\b|\bas unknown as\b|@ts-(?:ignore|nocheck)|:\s*any\b|\w!\./.test(text.replace(/^\s*\*.*$/gm, ""))) {
         fail(file, "narrow unknown input before use");
       }
       if (/\bIntl\.|\.toLocaleDateString\(/.test(text) && !file.includes("/lib/formatters/"))
