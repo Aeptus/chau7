@@ -67,7 +67,7 @@ for (const fixture of cases) {
     // regression. Only the requested targets are installed in this fixture.
     writeTool("rustup", `#!/bin/bash\nprintf 'rustup:%s\\n' "$PWD" >> "$TEST_COMMAND_LOG"\nprintf '%s\\n' "$TEST_INSTALLED_TARGETS"\nsleep 0.02\nprintf '%s\\n' fixture-unrelated-target\n`);
     writeTool("cargo", `#!/bin/bash\nprintf 'cargo:%s\\n' "$PWD" >> "$TEST_COMMAND_LOG"\n[[ " $* " == *" --locked "* && " $* " == *" --no-default-features "* && "$CARGO_NET_OFFLINE" == true ]] || exit 31\nmode=debug\nif [[ " $* " == *" --release "* ]]; then mode=release; fi\nwhile [[ "$1" != --target ]]; do shift; done\nprintf '%s\\n' "$2" >> "$TEST_TARGET_LOG"\nmkdir -p "$CARGO_TARGET_DIR/$2/$mode"\necho archive > "$CARGO_TARGET_DIR/$2/$mode/libchau7_terminal.a"\n`);
-    writeTool("lipo", `#!/bin/bash\nprintf '%s\\n' "$@" > "$TEST_LIPO_LOG"\nwhile [[ "$1" != -output ]]; do shift; done\necho archive > "$2"\nif [[ "$TEST_FAIL_LIPO" == 1 ]]; then exit 38; fi\n`);
+    writeTool("lipo", `#!/bin/bash\nif [[ "$2" == -verify_arch ]]; then [[ "$3" == arm64 ]] && exit 0 || exit 3; fi\nprintf '%s\\n' "$@" > "$TEST_LIPO_LOG"\nwhile [[ "$1" != -output ]]; do shift; done\necho archive > "$2"\nif [[ "$TEST_FAIL_LIPO" == 1 ]]; then exit 38; fi\n`);
     for (const name of ["cargo", "rustup"]) {
       fs.writeFileSync(path.join(shadowBin, name), "#!/bin/bash\necho unexpected PATH wrapper >&2\nexit 97\n", { mode: 0o755 });
     }
@@ -88,6 +88,7 @@ for (const fixture of cases) {
       };
       // An inherited Xcode ARCHS must not turn the standalone default case into
       // an accidental native-only build.
+      delete env.CHAU7_IOS_ARCHIVES;
       delete env.SCRIPT_OUTPUT_FILE_0;
       if (fixture.xcode) env.SCRIPT_OUTPUT_FILE_0 = library;
       delete env.CARGO_HOME;
@@ -121,6 +122,22 @@ for (const fixture of cases) {
           "-output", temporary,
         ], "lipo must receive exactly the selected slices, including a single native slice");
         if (fixture.archs === "arm64" && !fixture.cargoHome) {
+          const cache = path.join(root, "Archive cache");
+          const cachedEnv = { ...env, CHAU7_IOS_ARCHIVES: cache, SDK_NAME: "iphonesimulator26.5" };
+          const cached = path.join(cache, "iphonesimulator26.5", "20.0", "aarch64-apple-ios-sim.a");
+          fs.mkdirSync(path.dirname(cached), { recursive: true });
+          fs.writeFileSync(cached, "thin archive");
+          const run = changes => spawnSync("/bin/bash", [script], { env: { ...cachedEnv, ...changes }, timeout: 10000 });
+          assert.equal(run({}).status, 0);
+          assert.deepEqual(readLines(targetLog), fixture.targets, "exact hit must avoid cargo build");
+          assert.equal(readLines(lipoLog)[1], cached);
+          for (const change of [{ SDK_NAME: "iphonesimulator26.6" }, { IPHONEOS_DEPLOYMENT_TARGET: "19.0" },
+            { CONFIGURATION: "Release" }, { RUSTFLAGS: "-C opt-level=1" }]) {
+            assert.equal(run(change).status, 0);
+          }
+          fs.truncateSync(cached);
+          assert.equal(run({}).status, 0);
+          assert.equal(readLines(targetLog).length, 6, "different and empty archives must rebuild");
           fs.utimesSync(library, 100, 100);
           const unchanged = spawnSync("/bin/bash", [script], { env, timeout: 10_000 });
           assert.equal(unchanged.status, 0);
@@ -143,3 +160,14 @@ for (const fixture of cases) {
     }
   });
 }
+
+
+test("the full simulator build links the same two slices as generic builds", async () => {
+  const { gates } = await import("../registry.mjs");
+  const gate = gates.find(candidate => candidate.id === "ios-app-tests");
+  const result = await gate.run({ exec: async (cmd, args) => {
+    assert.ok(args.includes("ONLY_ACTIVE_ARCH=NO"));
+    return { status: "passed" };
+  } });
+  assert.equal(result.status, "passed");
+});

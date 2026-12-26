@@ -22,7 +22,7 @@ const rustEnv = ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "RUSTUP_TOOLCHAIN", "CA
 const nativeInputs = ["apps/chau7-ios", "mise.toml", "crates/chau7_terminal", "crates/Cargo.toml",
   "crates/Cargo.lock", "crates/rust-toolchain.toml", "crates/chau7_md/Cargo.toml"];
 const nativeTools = [...rustTools, ["xcodebuild", "-version"], ["xcrun", "--sdk", "iphonesimulator", "--show-sdk-version"]];
-const nativeEnv = [...rustEnv, "SDKROOT", "DEVELOPER_DIR", "ARCHS", "IPHONEOS_DEPLOYMENT_TARGET",
+const nativeEnv = [...rustEnv, "CHAU7_IOS_ARCHIVES", "SDKROOT", "DEVELOPER_DIR", "ARCHS", "IPHONEOS_DEPLOYMENT_TARGET",
   "CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS", "CARGO_TARGET_X86_64_APPLE_IOS_RUSTFLAGS"];
 
 const sharedRustInput = file => file.startsWith("crates/");
@@ -54,6 +54,11 @@ async function frozenCargo(context, command, flags) {
   const options = { cwd: "crates", env: { CARGO_NET_OFFLINE: "true" } };
   const targets = command === "test" ? await rustTestTargets(context, options) : ["--workspace"];
   return context.exec("cargo", [command, "--frozen", ...targets, ...flags], options);
+}
+
+function xcodeCacheSettings() {
+  const dir = process.env.CHAU7_IOS_ARCHIVES;
+  return dir ? ["CHAU7_IOS_ARCHIVES=" + dir] : [];
 }
 
 function xcodeOptions() {
@@ -867,6 +872,7 @@ export const gates = [
         "-configuration", "Debug",
         "build",
         "CODE_SIGNING_ALLOWED=NO",
+        ...xcodeCacheSettings(),
       ], xcodeOptions()),
   },
   {
@@ -888,7 +894,9 @@ export const gates = [
         "-scheme", "Chau7RemoteApp",
         "-destination", process.env.CHAU7_IOS_TEST_DESTINATION || "platform=iOS Simulator,name=iPhone 17 Pro",
         "test",
+        "ONLY_ACTIVE_ARCH=NO",
         "CODE_SIGNING_ALLOWED=NO",
+        ...xcodeCacheSettings(),
       ], xcodeOptions()),
   },
   {
