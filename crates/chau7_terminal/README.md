@@ -42,7 +42,19 @@ cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
 
-Chau7 (`apps/chau7-next`) depends on this crate by path and sets `CHAU7_TERMINAL_SKIP_CBINDGEN` so its builds never rewrite `include/chau7_terminal.h`. The iOS build script (`apps/chau7-ios/Scripts/build-rust-terminal-ios.sh`) builds `libchau7_terminal.a` for each iOS target and regenerates the header.
+The default `generate-header` feature writes a C header to Cargo's private
+`OUT_DIR`. The desktop app disables this feature when linking the Rust library.
+The iOS build also disables generation and builds `libchau7_terminal.a` for
+each target. Swift calls the C ABI directly.
+
+Run the following from the top-level `crates/` directory to verify the header,
+including on a warm build. If the file differs, the test prints commands to
+review the diff and copy the generated file after approval of the API change.
+
+```bash
+cargo fetch --locked
+CARGO_NET_OFFLINE=true cargo test --frozen -p chau7_terminal --test header
+```
 
 ## Dependencies
 
