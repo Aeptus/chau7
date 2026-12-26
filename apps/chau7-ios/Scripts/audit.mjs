@@ -27,7 +27,10 @@ export function readInputs() {
   for (const file of fs.readdirSync(library, { recursive: true })) {
     if (file.endsWith(".swift")) core[file] = fs.readFileSync(path.join(library, file), "utf8");
   }
-  return { sources, images, resources, project, settings, core };
+  const rust = path.resolve(root, "../../crates/chau7_terminal/src");
+  const rustInputs = fs.readFileSync(path.join(root, "Scripts/rust-terminal.xcfilelist"), "utf8").trim().split(/\r?\n/);
+  const rustSources = fs.readdirSync(rust, { recursive: true }).filter(file => file.endsWith(".rs"));
+  return { sources, images, resources, project, settings, core, rustInputs, rustSources };
 }
 
 // Only executable tokens count as references. Track interpolation depth so
@@ -108,8 +111,20 @@ function unreachableFiles(sources, core) {
 
 // Restrict source-only reachability to explicit Swift references. Public
 // package symbols, Objective-C callbacks and stored ABI fields need an index.
-export function audit({ sources, images, resources, project, settings = [], core = {} }) {
+export function audit({ sources, images, resources, project, settings = [], core = {}, rustInputs, rustSources }) {
   const failures = [];
+  if (rustInputs) {
+    const required = [
+      "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "chau7_md/Cargo.toml",
+      "chau7_terminal/Cargo.toml", "chau7_terminal/build.rs",
+      ...rustSources.map(file => "chau7_terminal/src/" + file),
+    ];
+    const declared = new Set(rustInputs);
+    for (const file of required) {
+      if (!declared.delete("$(PROJECT_DIR)/../../../crates/" + file)) failures.push("Missing Rust build input " + file);
+    }
+    for (const file of declared) failures.push("Unexpected Rust build input " + file);
+  }
   const production = {};
   const assetReferences = new Set();
   for (const plist of settings) {

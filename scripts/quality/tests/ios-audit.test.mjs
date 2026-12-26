@@ -204,3 +204,10 @@ test("exported SwiftPM APIs retain their dependencies without hiding internal or
   };
   assert.deepEqual(check('let label = "Unused"', { core }), ["Chau7Core/Unused.swift has no app or widget consumer"]);
 });
+
+test("the Xcode input list tracks every terminal source", () => {
+  const { rustSources, rustInputs } = inputs;
+  const fixture = { rustInputs, rustSources };
+  assert.match(check("", { ...fixture, rustSources: [...rustSources, "new.rs"] }).join(), /Missing Rust build input .*new.rs/);
+  assert.match(check("", { ...fixture, rustSources: rustSources.slice(1) }).join(), /Unexpected Rust build input/);
+});
