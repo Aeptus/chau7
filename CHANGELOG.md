@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Xcode now reuses the terminal archive across unchanged builds and isolates device and simulator configurations.
 
+- Embedded terminal builds now use literal message filters for smaller binaries. The default SDK still accepts regular expressions in `RUST_LOG`.
+
 - Desktop delivery tests now keep their fake CLI immutable and isolate reply settings per test directory.
 
 - Reduced Rust development and test compilation time by restoring Cargo’s default development optimization level. Debug builds may run slower. Release settings are unchanged.
