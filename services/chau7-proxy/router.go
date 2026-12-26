@@ -38,12 +38,17 @@ var ProviderConfigs = map[Provider]ProviderConfig{
 	},
 }
 
+func isAnthropicPath(path string) bool {
+	return strings.HasPrefix(path, "/v1/messages") || strings.HasPrefix(path, "/v1/complete")
+}
+
+func isGeminiGeneration(path string) bool {
+	return strings.Contains(path, "generateContent") || strings.Contains(path, "streamGenerateContent")
+}
+
 func isOpenAIPath(path string) bool {
-	return strings.HasPrefix(path, "/v1/chat/completions") ||
-		strings.HasPrefix(path, "/v1/completions") ||
-		strings.HasPrefix(path, "/v1/embeddings") ||
-		strings.HasPrefix(path, "/v1/responses") ||
-		strings.HasPrefix(path, "/chat/completions") ||
+	path = strings.TrimPrefix(path, "/v1")
+	return strings.HasPrefix(path, "/chat/completions") ||
 		strings.HasPrefix(path, "/completions") ||
 		strings.HasPrefix(path, "/embeddings") ||
 		strings.HasPrefix(path, "/responses")
@@ -71,77 +76,33 @@ func IsTokenBillableEndpoint(provider Provider, path string) bool {
 
 	switch provider {
 	case ProviderAnthropic:
-		return strings.HasPrefix(path, "/v1/messages") || strings.HasPrefix(path, "/v1/complete")
+		return isAnthropicPath(path)
 	case ProviderOpenAI:
 		return isOpenAIPath(path)
 	case ProviderGemini:
-		// streamGenerateContent capitalizes the G, so one lowercase substring
-		// check silently misses every streaming call. Mirror DetectProvider.
-		return strings.Contains(path, "generateContent") ||
-			strings.Contains(path, "streamGenerateContent")
+		return isGeminiGeneration(path)
 	default:
 		return false
 	}
 }
 
-// DetectProvider determines which LLM provider the request is targeting
-// based on the request path and headers.
-//
-// Detection logic:
-// 1. Path-based detection (most reliable)
-// 2. Header-based detection (fallback)
+// DetectProvider prioritizes recognized paths over header hints.
 func DetectProvider(r *http.Request) Provider {
 	path := r.URL.Path
-
-	// Anthropic endpoints
-	// - /v1/messages (main chat endpoint)
-	// - /v1/complete (legacy completion)
-	if strings.HasPrefix(path, "/v1/messages") {
-		// Check for Anthropic-specific headers to disambiguate from OpenAI
-		if r.Header.Get("anthropic-version") != "" || r.Header.Get("x-api-key") != "" {
-			return ProviderAnthropic
-		}
-		// Could be OpenAI /v1/messages in future, but currently this is Anthropic
+	switch {
+	case isAnthropicPath(path):
 		return ProviderAnthropic
-	}
-
-	if strings.HasPrefix(path, "/v1/complete") {
+	case isOpenAIPath(path):
+		return ProviderOpenAI
+	case strings.Contains(path, "/models/") && (isGeminiGeneration(path) || strings.Contains(path, "countTokens")):
+		return ProviderGemini
+	case r.Header.Get("X-Api-Key") != "" && r.Header.Get("Anthropic-Version") != "":
 		return ProviderAnthropic
-	}
-
-	// OpenAI endpoints
-	// - /v1/chat/completions (chat)
-	// - /v1/completions (legacy)
-	// - /v1/embeddings
-	// - /v1/responses (Codex CLI uses this)
-	if isOpenAIPath(path) {
+	case r.Header.Get("X-Goog-Api-Key") != "":
+		return ProviderGemini
+	default:
 		return ProviderOpenAI
 	}
-
-	// Gemini endpoints
-	// - /v1beta/models/*/generateContent
-	// - /v1beta/models/*/streamGenerateContent
-	// - /v1/models/*/generateContent
-	// - /v1/models/*/countTokens
-	if strings.Contains(path, "/models/") {
-		if strings.Contains(path, "generateContent") ||
-			strings.Contains(path, "streamGenerateContent") ||
-			strings.Contains(path, "countTokens") {
-			return ProviderGemini
-		}
-	}
-
-	// Fallback: try to detect from headers
-	if r.Header.Get("x-api-key") != "" && r.Header.Get("anthropic-version") != "" {
-		return ProviderAnthropic
-	}
-
-	if r.Header.Get("x-goog-api-key") != "" {
-		return ProviderGemini
-	}
-
-	// Default to OpenAI as it's the most common
-	return ProviderOpenAI
 }
 
 // GetUpstreamURL constructs the full upstream URL for a request.
@@ -155,46 +116,25 @@ func GetUpstreamURL(provider Provider, r *http.Request) string {
 
 	path := r.URL.Path
 
-	// Subscription-based Codex uses chatgpt.com, not api.openai.com.
-	// Detect by checking the Authorization header: API keys start with "sk-",
-	// while ChatGPT access tokens are opaque bearer tokens whose format may vary.
-	if provider == ProviderOpenAI && isSubscriptionAuth(r) {
-		// Rewrite /v1/<endpoint> → /backend-api/codex/<endpoint>
-		trimmed := strings.TrimPrefix(path, "/v1")
-		url := "https://chatgpt.com/backend-api/codex" + trimmed
-		if r.URL.RawQuery != "" {
-			url += "?" + r.URL.RawQuery
+	base := cfg.BaseURL
+	if provider == ProviderOpenAI {
+		if isSubscriptionAuth(r) {
+			base = "https://chatgpt.com/backend-api/codex"
+			path = strings.TrimPrefix(path, "/v1")
+		} else if !strings.HasPrefix(path, "/v1/") {
+			path = "/v1" + path
 		}
-		return url
 	}
-
-	if provider == ProviderOpenAI && !strings.HasPrefix(path, "/v1/") {
-		path = "/v1" + path
-	}
-
-	url := cfg.BaseURL + path
 	if r.URL.RawQuery != "" {
-		url += "?" + r.URL.RawQuery
+		return base + path + "?" + r.URL.RawQuery
 	}
-
-	return url
+	return base + path
 }
 
-// isSubscriptionAuth returns true if the request uses a ChatGPT subscription
-// access token rather than an API key. API keys start with "sk-"; ChatGPT
-// access tokens are opaque and must not be classified by a JWT-only prefix.
+// Subscription tokens are opaque. Only the sk- prefix identifies API keys.
 func isSubscriptionAuth(r *http.Request) bool {
-	auth := r.Header.Get("Authorization")
-	if auth == "" {
-		return false
-	}
-	token := strings.TrimPrefix(auth, "Bearer ")
-	if token == auth {
-		return false // no "Bearer " prefix
-	}
-	// API keys start with "sk-"; all other bearer-token formats use the
-	// subscription backend.
-	return !strings.HasPrefix(token, "sk-")
+	token, bearer := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return bearer && !strings.HasPrefix(token, "sk-")
 }
 
 // IsStreamingRequest checks if the request expects a streaming response

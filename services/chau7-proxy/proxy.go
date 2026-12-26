@@ -132,7 +132,7 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Copy headers, but strip X-Chau7-* headers before forwarding
-	copyHeadersFiltered(r.Header, upstream.Header)
+	copyHeaders(r.Header, upstream.Header, true)
 
 	// Forward the request
 	resp, err := p.client.Do(upstream) // #nosec G704 -- GetUpstreamURL fixes the origin to the configured provider table or chatgpt.com; incoming path/query cannot select a host
@@ -144,7 +144,7 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = resp.Body.Close() }()
 
 	// Copy response headers
-	copyHeaders(resp.Header, w.Header())
+	copyHeaders(resp.Header, w.Header(), false)
 	w.WriteHeader(resp.StatusCode)
 
 	// Stream response while capturing metadata. The observer only counts
@@ -397,50 +397,24 @@ func (p *ProxyHandler) recordAttribution(projectPath string) {
 	}
 }
 
-// copyHeaders copies headers from src to dst
-// This preserves all headers including authentication
-func copyHeaders(src, dst http.Header) {
-	for key, values := range src {
-		// Skip hop-by-hop headers
-		if isHopByHopHeader(key) {
+// Copy end-to-end headers. Only upstream requests strip local correlation.
+func copyHeaders(src, dst http.Header, stripCorrelation bool) {
+	for name, values := range src {
+		key := http.CanonicalHeaderKey(name)
+		if len(values) == 0 || isHopByHopHeader(key) || (stripCorrelation && IsCorrelationHeader(key)) {
 			continue
 		}
-		for _, v := range values {
-			dst.Add(key, v)
-		}
+		dst[key] = append(dst[key], values...)
 	}
 }
 
-// copyHeadersFiltered copies headers but strips X-Chau7-* correlation headers
-func copyHeadersFiltered(src, dst http.Header) {
-	for key, values := range src {
-		// Skip hop-by-hop headers
-		if isHopByHopHeader(key) {
-			continue
-		}
-		// Skip Chau7 correlation headers
-		if IsCorrelationHeader(key) {
-			continue
-		}
-		for _, v := range values {
-			dst.Add(key, v)
-		}
-	}
-}
-
-// isHopByHopHeader returns true for headers that should not be forwarded
 func isHopByHopHeader(header string) bool {
-	hopByHop := map[string]bool{
-		"Connection":          true,
-		"Keep-Alive":          true,
-		"Proxy-Authenticate":  true,
-		"Proxy-Authorization": true,
-		"Te":                  true,
-		"Trailers":            true,
-		"Transfer-Encoding":   true,
-		"Upgrade":             true,
+	switch header {
+	case "Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization",
+		"Te", "Trailers", "Transfer-Encoding", "Upgrade":
+		return true
 	}
-	return hopByHop[header]
+	return false
 }
 
 // Project the two fields used during forwarding in one pass. In particular,
