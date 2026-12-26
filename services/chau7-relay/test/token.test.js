@@ -167,13 +167,17 @@ test('rejects a tampered signature', async () => {
     { deviceId: DEVICE, role: 'mac', scope: 'connect', secret: HMAC_KEY },
     NOW
   );
-  const tampered = token.slice(0, -2) + (token.endsWith('A') ? 'BB' : 'AA');
+  // Mutate the decoded signature so the fixture always changes a byte.
+  const signature = base64urlToBytes(parseToken(token).signature);
+  signature[0] ^= 1;
+  const tampered = token.slice(0, token.lastIndexOf('.') + 1) + bytesToBase64url(signature);
   const result = await verifyToken(
     tampered,
     { deviceId: DEVICE, role: 'mac', scope: 'connect', secret: HMAC_KEY },
     NOW
   );
   assert.equal(result.ok, false);
+  assert.equal(result.reason, 'bad_signature');
 });
 
 test('parseToken extracts structure or returns null', async () => {
