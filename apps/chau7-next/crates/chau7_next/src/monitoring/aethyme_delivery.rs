@@ -653,7 +653,6 @@ impl Runner {
 mod tests {
     use super::*;
     use serde_json::json;
-    use std::os::unix::fs::PermissionsExt;
     struct Fixture {
         root: PathBuf,
         runner: Runner,
@@ -667,7 +666,8 @@ mod tests {
             ));
             std::fs::create_dir_all(&root).unwrap();
             let mut runner = Runner::new(Arc::new(AtomicBool::new(false)));
-            runner.executable = root.join("fake-aethyme");
+            runner.executable =
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake-aethyme.sh");
             let target = Target {
                 tab_id: uuid::Uuid::new_v4(),
                 ai_session_id: "own-native-session".into(),
@@ -692,46 +692,22 @@ mod tests {
                 serde_json::to_vec(&watches).unwrap(),
             )
             .unwrap();
-            let script = if unsupported {
-                "#!/bin/sh\nprintf 'schema upgrade required' >&2\nexit 2\n"
-            } else {
-                r#"#!/bin/sh
-[ "$GH_PROMPT_DISABLED:$GIT_TERMINAL_PROMPT:$NO_COLOR" = '1:0:1' ] || exit 91
-printf '%s\n' "$*" >> calls
-case "$3:$4:$5" in
-  watch:pr:list) cat watches.json ;;
-  watch:pr:poll) printf '{}' ;;
-  deliveries:claim:--adapter) if [ -e claimed ]; then cat empty.json; else touch claimed; cat claim.json; fi ;;
-  deliveries:complete:--id) printf '{}' ;;
-  *) exit 92 ;;
-esac
-"#
-            };
-            std::fs::write(&runner.executable, script).unwrap();
-            std::fs::set_permissions(&runner.executable, std::fs::Permissions::from_mode(0o700))
-                .unwrap();
+            if unsupported {
+                std::fs::write(root.join("unsupported"), b"").unwrap();
+            }
             Self {
                 root,
                 runner,
                 target,
             }
         }
-        fn uncertain_ack(&mut self, incomplete: bool) {
-            let script = std::fs::read_to_string(&self.runner.executable).unwrap();
-            let command = if incomplete {
-                "head -c 4194305 /dev/zero"
+        fn uncertain_ack(&self, incomplete: bool) {
+            let mode = if incomplete {
+                "overflow-ack"
             } else {
-                "exit 3"
+                "fail-ack"
             };
-            let replacement = format!(
-                "deliveries:complete:--id) if [ -e ack-confirmed ]; then printf '{{}}'; else {command}; fi ;;"
-            );
-            assert!(script.contains("deliveries:complete:--id) printf '{}' ;;"));
-            std::fs::write(
-                &self.runner.executable,
-                script.replace("deliveries:complete:--id) printf '{}' ;;", &replacement),
-            )
-            .unwrap();
+            std::fs::write(self.root.join(mode), b"").unwrap();
         }
         fn edit_claim(&self, edit: impl FnOnce(&mut serde_json::Value)) {
             let path = self.root.join("claim.json");
@@ -964,11 +940,7 @@ esac
     #[test]
     fn actual_output_limit_stops_delivery_and_repeated_captures_back_off() {
         let mut fixture = Fixture::new("chau7-next:", None, false);
-        std::fs::write(
-            &fixture.runner.executable,
-            "#!/bin/sh\nprintf '%s\n' attempt >> attempts\nhead -c 4194305 /dev/zero\n",
-        )
-        .unwrap();
+        std::fs::write(fixture.root.join("overflow-list"), b"").unwrap();
         for expected in [1, 2] {
             fixture.runner.retry.backoff = None;
             fixture
@@ -1003,9 +975,7 @@ esac
     #[test]
     fn successful_list_and_poll_do_not_reset_an_incomplete_claim_outage() {
         let mut fixture = Fixture::new("chau7-next:", None, false);
-        let script = std::fs::read_to_string(&fixture.runner.executable).unwrap();
-        let script = script.replace("case \"$3:$4:$5\" in\n", "if [ \"$3:$4\" = 'deliveries:claim' ]; then\nprintf '%s\n' attempt >> attempts\nhead -c 4194305 /dev/zero\nexit 0\nfi\ncase \"$3:$4:$5\" in\n");
-        std::fs::write(&fixture.runner.executable, script).unwrap();
+        std::fs::write(fixture.root.join("overflow-claim"), b"").unwrap();
         for expected in [1, 2] {
             fixture.runner.retry.backoff = None;
             fixture
@@ -1201,6 +1171,7 @@ esac
             });
             let other = Fixture::new("chau7-next:", None, false);
             if variant == "root" {
+                other.uncertain_ack(false);
                 std::fs::copy(f.root.join("claim.json"), other.root.join("claim.json")).unwrap();
             } else {
                 f.edit_claim(|v| match variant {
