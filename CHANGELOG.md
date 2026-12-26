@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed the SwiftFormat check for the remote frame helpers and their wire-format tests. Encoded frame bytes are unchanged.
 
+- With the optional Aethyme library enabled, press Return in Help to search public evidence, check its revision, and open related material. Copy a public citation link into Help to reopen its pinned revision. Timing reports separate Aethyme, resource, repository and CI waits. Bundled topics remain available offline.
+
 - Proxy builds trim checkout paths and use UTC commit time by default so the same revision can be rebuilt byte for byte.
 
 - Xcode now reuses the terminal archive across unchanged builds and isolates device and simulator configurations.

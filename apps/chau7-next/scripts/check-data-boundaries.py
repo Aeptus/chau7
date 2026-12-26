@@ -32,6 +32,21 @@ for path in [app / "settings_window/colors.rs", app / "settings_window/summary.r
             "use AppearanceSettings for opacity bounds and percentages",
         )
     )
+# Help reads public projections over the CLI. Keep storage and authority in Aethyme.
+for path in [
+    core / "library.rs",
+    *sorted((core / "library").rglob("*.rs")),
+    *sorted((app / "views/help_window").rglob("*.rs")),
+    app / "views/help_window.rs",
+]:
+    if path.name != "tests.rs":
+        rules.append(
+            (
+                path,
+                r"--allow-write|rusqlite\b|\.aethyme/(?:graph|logs|cache|broker\.db)",
+                "library readers must use the read-only Aethyme service",
+            )
+        )
 for path, pattern, message in rules:
     relative = path.relative_to(crates)
     text = re.sub(r"(?m)^[ \t]*//.*$", "", path.read_text())
