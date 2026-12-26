@@ -686,3 +686,45 @@ func TestAssessmentRollbackAndRetry(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestConcurrentAssessmentAndDetachedSnapshots(t *testing.T) {
+	db := testDB(t)
+	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
+	t.Cleanup(tm.Close)
+	started, err := tm.StartTask("one", "original", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started.Name = "mutated"
+	if tm.GetCurrentTask("one").Name == "mutated" {
+		t.Fatal("start leaked live pointer")
+	}
+	results := make(chan error, 10)
+	start := make(chan struct{})
+	for range 10 {
+		go func() {
+			<-start
+			snapshot := tm.GetCurrentTask("one")
+			snapshot.Name = "reader"
+			results <- tm.AssessTask(started.ID, true, "ok")
+		}()
+	}
+	close(start)
+	for range 10 {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	var count int
+	if err := db.db.QueryRow("SELECT COUNT(*) FROM task_assessments WHERE task_id=?", started.ID).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("assessments: %d %v", count, err)
+	}
+	current := tm.GetCurrentTask("one")
+	if current.Name == "reader" || current.CompletedAt == nil {
+		t.Fatal("invalid task snapshot")
+	}
+	*current.CompletedAt = time.Time{}
+	if tm.GetCurrentTask("one").CompletedAt.IsZero() {
+		t.Fatal("timestamp aliased")
+	}
+}
