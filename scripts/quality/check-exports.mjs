@@ -1,26 +1,52 @@
 import fs from "node:fs";
 import path from "node:path";
 
-// Private modules only. Include cross-worker imports and test consumers.
-// Leave namespace and dynamic imports to manual review.
+const entry = /^services\/chau7-(?:issues|relay)\/src\/worker\.[jt]s$/;
+const modulePath = /^services\/chau7-(?:issues|relay)\/src\/.*\.[jt]s$/;
+const relative = /\b(?:import|export)\s*(?:type\s+)?(?:\w+\s*,\s*)?(\{[^}]*\}|\*[^'";]*|\w+)\s*from\s*['"](\.[^'"]+)['"]|\bimport\s*(\(\s*)?['"](\.[^'"]+)['"]/g;
+
+function resolve(sources, file, specifier) {
+  const target = path.posix.join(path.posix.dirname(file), specifier);
+  return ["", ".ts", ".js", "/index.ts", "/index.js"]
+    .map(suffix => target + suffix).find(key => sources.has(key));
+}
+
+// Tests can consume named helpers, but cannot mount a production module.
+// Leave namespace and literal dynamic imports to manual export review.
 export function unusedExports(sources) {
   const imports = new Map();
   const opaque = new Set();
+  const edges = new Map();
+  const reachable = new Set();
   for (const [file, text] of sources) {
-    for (const [, bindings, specifier, dynamic] of text.matchAll(/\b(?:import|export)\s*(\{[^}]*\}|\*[^'";]*)\s*from\s*['"](\.[^'"]+)['"]|\bimport\(\s*['"](\.[^'"]+)['"]\s*\)/g)) {
-      if (dynamic) { opaque.add(path.join(path.dirname(file), dynamic)); continue; }
-      const target = path.join(path.dirname(file), specifier);
-      const key = sources.has(target) ? target : target + ".ts";
-      if (bindings.startsWith("*")) opaque.add(key);
+    if (entry.test(file)) reachable.add(file);
+    const children = new Set();
+    edges.set(file, children);
+    for (const [, bindings, specifier, dynamic, bare] of text.replace(/^\s*\/\/.*$/gm, "").matchAll(relative)) {
+      const key = resolve(sources, file, specifier ?? bare);
+      if (!key) continue;
+      children.add(key);
+      if (dynamic || bindings?.startsWith("*")) opaque.add(key);
+      if (!bindings?.startsWith("{")) continue;
       if (!imports.has(key)) imports.set(key, new Set());
       for (const item of bindings.slice(1, -1).split(",")) {
         imports.get(key).add(item.trim().replace(/^type\s+/, "").split(/\s+/)[0]);
       }
     }
   }
+  for (const file of reachable) {
+    for (const child of edges.get(file)) reachable.add(child);
+  }
   const failures = [];
   for (const [file, text] of sources) {
-    if (!/^(scripts\/quality\/[^/]+\.mjs|services\/chau7-relay\/src\/(?!worker\.)[^/]+\.[jt]s)$/.test(file) || opaque.has(file)) continue;
+    if (modulePath.test(file)) {
+      if (entry.test(file) || file.endsWith(".d.ts")) continue;
+      if (reachable.size && !reachable.has(file)) {
+        failures.push(file + ":1 unreachable Worker module");
+        continue;
+      }
+    } else if (!/^scripts\/quality\/[^/]+\.mjs$/.test(file)) continue;
+    if (opaque.has(file)) continue;
     for (const match of text.matchAll(/^export (?:async )?(?:function|class|const) (\w+)/gm)) {
       if (!imports.get(file)?.has(match[1])) failures.push(file + ":" + text.slice(0, match.index).split("\n").length + " unused export " + match[1]);
     }
