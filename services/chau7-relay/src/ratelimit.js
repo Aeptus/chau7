@@ -41,7 +41,7 @@ export class TokenBucket {
  * Per-route limits. Generous for a single paired device's normal traffic,
  * tight enough to blunt automated abuse.
  */
-export const RATE_LIMITS = Object.freeze({
+const RATE_LIMITS = Object.freeze({
   connect: { capacity: 15, refillPerSecond: 0.5 }, // ~30/min sustained, burst 15
   push: { capacity: 20, refillPerSecond: 1 }, // ~60/min sustained, burst 20
   pending: { capacity: 40, refillPerSecond: 2 }, // ~120/min sustained, burst 40
