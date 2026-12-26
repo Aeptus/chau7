@@ -103,17 +103,26 @@ func TestStreamingProxyPreservesFragmentedBytesAndUsage(t *testing.T) {
 	}
 }
 
+func streamIPC(t testing.TB) *IPCNotifier {
+	t.Helper()
+	ipc := NewIPCNotifier("")
+	t.Cleanup(func() {
+		if err := ipc.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return ipc
+}
+
 func TestStreamingRateFragmentsPreserveUnicodeCounts(t *testing.T) {
 	frame := "event: content_block_delta\r\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"世界🙂\"}}\r\n\r\n"
 	input := []byte(strings.Repeat(frame, 10) + "data: malformed\ndata: [DONE]\n")
 	for _, size := range []int{1, 7, 32768} {
-		ipc := NewIPCNotifier("")
-		rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: ipc}
+		rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: streamIPC(t)}
 		observer := &streamingMetadataObserver{provider: ProviderAnthropic, rate: rate}
 		for offset := 0; offset < len(input); offset += size {
 			_, _ = observer.Write(input[offset:min(offset+size, len(input))])
 		}
-		_ = ipc.Close()
 		if rate.textRunes != 30 {
 			t.Fatalf("chunk size %d counted %d text runes, want 30", size, rate.textRunes)
 		}
@@ -121,9 +130,7 @@ func TestStreamingRateFragmentsPreserveUnicodeCounts(t *testing.T) {
 }
 
 func TestOversizedDeltaStillAccountsAndResumesProgress(t *testing.T) {
-	ipc := NewIPCNotifier("")
-	defer ipc.Close()
-	rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: ipc}
+	rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: streamIPC(t)}
 	observer := &streamingMetadataObserver{provider: ProviderAnthropic, rate: rate}
 	const prefix = `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"`
 	_, _ = observer.Write([]byte(prefix + strings.Repeat("x", maxPendingSSELineBytes)))
@@ -134,9 +141,7 @@ func TestOversizedDeltaStillAccountsAndResumesProgress(t *testing.T) {
 }
 
 func TestStreamProgressAndAccountingAreIndependent(t *testing.T) {
-	ipc := NewIPCNotifier("")
-	defer ipc.Close()
-	rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: ipc}
+	rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: streamIPC(t)}
 	observer := streamingMetadataObserver{provider: ProviderAnthropic, rate: rate}
 	for _, event := range []string{
 		`{"type":"content_block_delta","delta":{"type":"text_delta","text":"hello"},"usage":{"output_tokens":5}}`,

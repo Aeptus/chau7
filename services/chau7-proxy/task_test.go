@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -25,8 +26,8 @@ func testDB(t *testing.T) *Database {
 func testDBAt(t *testing.T, path string) *Database {
 	t.Helper()
 	emptyDatabase.Do(func() {
-		seed := filepath.Join(t.TempDir(), "empty.db")
-		db, err := NewDatabase(seed)
+		dir := t.TempDir()
+		db, err := NewDatabase(filepath.Join(dir, "empty.db"))
 		if err != nil {
 			emptyDatabase.err = err
 			return
@@ -35,7 +36,7 @@ func testDBAt(t *testing.T, path string) *Database {
 			emptyDatabase.err = err
 			return
 		}
-		emptyDatabase.contents, emptyDatabase.err = os.ReadFile(seed)
+		emptyDatabase.contents, emptyDatabase.err = fs.ReadFile(os.DirFS(dir), "empty.db")
 	})
 	if emptyDatabase.err != nil {
 		t.Fatal(emptyDatabase.err)
@@ -664,11 +665,18 @@ func TestTaskManager_DeadlineTimer(t *testing.T) {
 	candidate := tm.createCandidateLocked("dismissed", &CorrelationHeaders{TabID: "dismissed"}, TriggerNewSession, "test")
 	candidate.GracePeriodEnd = time.Now().Add(time.Millisecond)
 	tm.scheduleGraceCheckLocked()
-	tm.dismissCandidateLocked("dismissed", candidate.ID, "test")
-	if tm.graceTimer != nil {
+	dismissed, _, err := tm.dismissCandidateLocked("dismissed", candidate.ID, "test")
+	armed := tm.graceTimer != nil
+	tm.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !dismissed {
+		t.Fatal("expected the pending candidate to be dismissed")
+	}
+	if armed {
 		t.Error("last dismissal left a timer armed")
 	}
-	tm.mu.Unlock()
 	tm.Close()
 	tm.checkGracePeriods() // A callback already queued before Close must be inert.
 	tm.mu.RLock()

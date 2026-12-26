@@ -29,8 +29,7 @@ func BenchmarkProxyStreaming(b *testing.B) {
 				b.Fatal(err)
 			}
 			b.Cleanup(func() { _ = db.Close() })
-			ipc := NewIPCNotifier("")
-			b.Cleanup(func() { _ = ipc.Close() })
+			ipc := streamIPC(b)
 			tasks := NewTaskManager(db, ipc, time.Hour, time.Hour)
 			b.Cleanup(tasks.Close)
 			proxy := NewProxyHandler(&Config{}, db, ipc, tasks, nil, nil, nil)
@@ -66,8 +65,7 @@ func (*discardStreamResponse) Flush()                        {}
 
 // Keep progress calculation in the workload without timing socket delivery.
 func BenchmarkStreamProgress(b *testing.B) {
-	ipc := NewIPCNotifier("")
-	defer ipc.Close()
+	ipc := streamIPC(b)
 	for _, size := range []int{8, 1024} {
 		line := `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"` + strings.Repeat("x", size) + "\"}}\n\n"
 		payload := []byte(strings.Repeat(line, 1024) + "data: {\"usage\":{\"output_tokens\":42}}\n")
