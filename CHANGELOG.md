@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The proxy bounds provider metadata caches, combines concurrent lookups and keeps stale responses out after a cache clear.
+
 - The proxy looks up tasks by ID directly during assessments and renames.
 
 - The relay bounds share-registry and push-provider payloads before decoding them.
