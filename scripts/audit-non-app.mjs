@@ -86,6 +86,8 @@ export function audit(sources) {
         fail(file, "share candidate activation");
       if (/for\s+[^{}]*range\s+\w+\.PendingCallIDs\s*\{[^}]*tm\.db\./.test(text))
         fail(file, "batch pending call writes");
+      if (/^\s+\w+\s*:=\s*regexp\.(?:Must)?Compile\(/m.test(text))
+        fail(file, "compile task patterns once");
       const readers = text.slice(text.indexOf("func (tm *TaskManager) GetCurrentTask"), text.indexOf("// StartTask starts"));
       if (/return tm\.candidates\[|task := tm\.tasks\[tabID\]\s*\n\s*if task != nil && task\.State/.test(readers))
         fail(file, "detach reader snapshots under the lock");
