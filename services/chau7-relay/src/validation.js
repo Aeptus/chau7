@@ -48,6 +48,15 @@ function clampRequiredString(value, max) {
   return clamped ?? '';
 }
 
+/** Release a body that this handler owns but will not consume. */
+export async function discardBody(message) {
+  try {
+    await message.body?.cancel();
+  } catch {
+    console.warn('Unused body cancellation failed');
+  }
+}
+
 /**
  * Read a JSON body with a hard byte cap and graceful error handling.
  *
@@ -58,6 +67,7 @@ export async function readJsonBody(request, maxBytes = MAX_BODY_BYTES) {
   if (declared) {
     const length = Number(declared);
     if (Number.isFinite(length) && length > maxBytes) {
+      await discardBody(request);
       return { ok: false, status: 413, message: 'Payload too large' };
     }
   }

@@ -18,6 +18,7 @@
  * rate limits, and strict payload validation.
  */
 import {
+  discardBody,
   shareDeviceId,
   readJsonBody,
   validatePendingState,
@@ -527,12 +528,14 @@ export class SessionDO {
     }
     try {
       const stub = namespace.get(namespace.idFromName(shareRegistryName(code)));
-      await stub.fetch(
+      const response = await stub.fetch(
         new Request(`https://internal/share/${operation}`, {
           method: 'POST',
           body: JSON.stringify({ device_id: deviceId })
         })
       );
+      await discardBody(response);
+      if (!response.ok) console.warn('Share registry update rejected', response.status);
     } catch {
       console.error('share registry error');
     }
@@ -961,6 +964,8 @@ export class SessionDO {
       console.warn(
         `APNs push failed: status=${response.status} permanent=${shouldRemoveRegistration(response.status, reason)}`
       );
+    } else {
+      await discardBody(response);
     }
     return { status: response.status, reason };
   }
@@ -971,6 +976,7 @@ export class SessionDO {
       new Request('https://apns-token-broker/token', { method: 'POST' })
     );
     if (!response.ok) {
+      await discardBody(response);
       throw new Error(`broker_status_${response.status}`);
     }
     const payload: unknown = await response.json();
@@ -989,9 +995,11 @@ export class SessionDO {
   private async reportProviderTokenRateLimit(teamID: string, keyID: string): Promise<void> {
     const brokerID = this.env.APNS_TOKEN_BROKER.idFromName(`${teamID}:${keyID}`);
     try {
-      await this.env.APNS_TOKEN_BROKER.get(brokerID).fetch(
+      const response = await this.env.APNS_TOKEN_BROKER.get(brokerID).fetch(
         new Request('https://apns-token-broker/provider-update-rate-limited', { method: 'POST' })
       );
+      await discardBody(response);
+      if (!response.ok) console.warn('APNs provider-token backoff rejected', response.status);
     } catch {
       console.warn('APNs provider-token backoff report failed');
     }

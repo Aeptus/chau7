@@ -184,3 +184,16 @@ test('share registry requires a nonempty string before routing', () => {
   }
   assert.equal(shareDeviceId({ device_id: 'mac-1' }), 'mac-1');
 });
+
+test('declared oversize bodies are cancelled before reading and preserve 413', async () => {
+  let cancellations = 0;
+  const body = new ReadableStream({
+    cancel() {
+      cancellations++;
+    }
+  });
+  const result = await readJsonBody({ body, headers: new Headers({ 'Content-Length': '5' }) }, 4);
+  assert.equal(result.status, 413);
+  assert.equal(cancellations, 1);
+  assert.equal(body.locked, false);
+});
