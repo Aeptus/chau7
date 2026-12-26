@@ -735,3 +735,32 @@ func BenchmarkExtractVerbPhrase(b *testing.B) {
 		extractVerbPhrase("Fix the login bug and update the regression tests")
 	}
 }
+
+func TestManualStartReplacesTriggerHistory(t *testing.T) {
+	db := testDB(t)
+	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
+	t.Cleanup(tm.Close)
+	headers := &CorrelationHeaders{TabID: "one", SessionID: "first", Project: "/first"}
+	if _, err := tm.ProcessAPICall(headers, "first"); err != nil {
+		t.Fatal(err)
+	}
+	headers.NewTask, headers.Project = true, "/second"
+	id, err := tm.ProcessAPICall(headers, "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers.NewTask = false
+	if next, err := tm.ProcessAPICall(headers, "follow up"); err != nil || next != id {
+		t.Fatalf("follow-up started a new task %q instead of %q, err %v", next, id, err)
+	}
+	if err := tm.AssessTask(id, true, "done"); err != nil {
+		t.Fatal(err)
+	}
+	headers.SessionID = "next"
+	if next, err := tm.ProcessAPICall(headers, "next session"); err != nil || !isCandidate(next) {
+		t.Fatalf("new session did not start a candidate %q, err %v", next, err)
+	}
+	if candidate := tm.GetCandidate("one"); candidate == nil || candidate.Trigger != TriggerNewSession {
+		t.Fatalf("wrong trigger %+v", candidate)
+	}
+}

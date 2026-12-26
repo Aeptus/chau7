@@ -86,6 +86,9 @@ export function audit(sources) {
     if (file.endsWith("/proxy.go") && /\btls\.Dial\(/.test(text))
       fail(file, "use a cancellable TLS dial");
     if (file.endsWith("/task.go")) {
+      const detection = text.match(/func \(tm \*TaskManager\) detectTrigger\([^]*?\n\}/)?.[0] ?? "";
+      if (/tm\.tasks\[tabID\]\s*==\s*nil/.test(detection))
+        fail(file, "distinguish terminal tasks from active tasks");
       const assessment = text.match(/func \(tm \*TaskManager\) AssessTask\([^]*?\n\}/)?.[0] ?? "";
       if (/\b(?:metrics|baselineMetrics)\s*!=\s*nil/.test(assessment))
         fail(file, "consume successful task aggregates directly");

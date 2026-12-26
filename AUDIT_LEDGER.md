@@ -260,3 +260,16 @@ The 34 original merges #497–530 are present in first-parent history. The first
 
 - A · scripts/audit-non-app.mjs:38,180 misses cycles via directory index modules, rejects valid parent imports inside a Worker and allows escapes spelled with ./../. No direct SQL in Go endpoint files or direct network in checked Swift views. Planner design uses one relative resolver for both Worker graphs. Normalize each target inside its own src root. Only issue worker.js may cross into the two published-in-tree auth and token helpers. Forbid adapters importing a Worker entry. Preserve routing and transport interfaces.
 - B–D · New nested import fixture failed first. The revised service check passed in 96 ms, 28 service, export and bundle checks passed, as did iOS preflight and relay typecheck. Confirmed no application changes and no new cycles.
+
+### Wave 3 · #1
+
+- A · services/chau7-proxy/task.go:149–166 returns early on a manual header, leaving old project and idle history. Lines 185–193 treat a completed task as active for session detection. Either can misclassify the next call. Planner transition table under the existing manager lock follows.
+
+| From | Event | Result |
+|---|---|---|
+| any | manual start succeeds | active with refreshed session, project and activity |
+| active | same project immediately after start | stay active |
+| completed or absent | changed session | new-session candidate |
+| active | changed session alone | retain existing task |
+| completed | repeat assessment | keep original outcome |
+- B–D · The new manual-start regression failed with a spurious candidate. The detection gate rejected the previous absence check in 76 ms. Focused task, grace, assessment and lifecycle race tests and 26 fixtures passed. Existing state literals, completion timestamps, header names and grace ordering are unchanged.
