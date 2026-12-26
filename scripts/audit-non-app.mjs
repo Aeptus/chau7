@@ -101,6 +101,12 @@ export function audit(sources) {
       }
     }
     if (/^services\/.+\/src\//.test(file)) {
+      if (/\b(?:process|import\.meta)\.env\b/.test(text)) fail(file, "use validated Worker bindings");
+      for (const statement of text.matchAll(/console\.(?:error|warn|log|info)\s*\([^;]+;/g)) {
+        if (/(?:,\s*(?:err|error|e)\b|\$\{(?:String\()?(?:err|error|e)\b)/.test(statement[0])) {
+          fail(file, "avoid raw exception details in logs");
+        }
+      }
       for (const [, module] of text.matchAll(/(?:\bfrom\s+|\bimport\s*(?:\(\s*)?)['"]([^'"]+)['"]/g)) {
         if (!module.startsWith(".") || (module.startsWith("..") &&
             !(file === "services/chau7-issues/src/worker.js" && /^\.\.\/\.\.\/chau7-relay\/src\/(auth|token)\.js$/.test(module)))) {

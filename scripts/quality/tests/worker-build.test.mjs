@@ -15,3 +15,14 @@ test("budget counts split chunks but excludes source maps", t => {
   fs.writeFileSync(path.join(dir, "chunk.js"), "x");
   assert.throws(() => checkBundle(dir, "chau7-issues"), /exceeds/);
 });
+
+test("private build keys and raw Worker errors stay out of artifacts and logs", async t => {
+  const { audit } = await import("../../audit-non-app.mjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "worker-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "worker.js"), "VITE_APNS_PRIVATE_KEY");
+  assert.throws(() => checkBundle(dir, "chau7-relay"), /Private configuration/);
+  const review = text => audit({ "services/chau7-relay/src/example.js": text });
+  assert.equal(review("console.error('operation', error); process.env.SECRET").length, 2);
+  assert.deepEqual(review("console.warn('operation', response.status);"), []);
+});

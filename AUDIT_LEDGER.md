@@ -9,7 +9,7 @@ Check an audit only after discovery, a demonstrated fast gate, remediation in 3�
 - [x] #13 Bundle, dependency and supply-chain bloat (Green)
 
 ## Wave 2 · Trust and architectural boundaries
-- [ ] #11 Configuration hygiene and secret isolation (Green)
+- [x] #11 Configuration hygiene and secret isolation (Green)
 - [ ] #5 Type safety and boundary validation (Green)
 - [ ] #12 Redundant defensive checks (Green)
 - [ ] #14 Architectural layer boundaries (Red)
@@ -114,3 +114,9 @@ A · Worker manifests at services/chau7-{relay,issues}/package.json have only de
 At services/chau7-relay/package.json:12 and services/chau7-issues/package.json:11, Wrangler dry runs lack size enforcement. Medium risk of silent growth. Measured 78,139 and 27,716 bytes respectively. Set raw budgets of 88 and 32 KiB including extra chunks, allowing modest compiler variation. Exclude source maps and Wrangler README.
 
 B–D · Synthetic split chunk failed at 32 KiB + 1 in a 157 ms test run. Both dry runs passed with unchanged sizes. 273 Node tests, 48 integration tests and typecheck passed. Review confirmed dry-run-only commands and isolated temporary output, cleaned even on build failure.
+
+## #11 · Configuration and secret isolation
+
+A · services/chau7-issues/src/worker.js:285,406,457 and services/chau7-relay/src/session.ts:563,949,1023 print untrusted exception details. High disclosure risk. Log the operation alone. scripts/quality/worker-build.mjs:15 lacks a client-prefix scan. Reject private public-prefixed assignments without echoing values. Existing gitleaks gate at registry.mjs:399 and iOS plist scan retained. Proxy config.go:93 and relay auth.js:29 already validate externally supplied configuration. Remote agent.go:405 reads credentials path at initialization. Preserve per-launch native shell environment and build conditions. No process.env or import.meta.env in Worker sources.
+
+B–D · Static check caught six log sites in 100 ms. Synthetic private bundle key failed. Both builds, formatting, typecheck, 130 affected tests and 48 integration tests passed. Review confirmed unchanged response codes and catch control flow. Scope excludes wholesale redesign of native environment access.
