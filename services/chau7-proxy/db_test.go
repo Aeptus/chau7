@@ -13,6 +13,7 @@ import (
 )
 
 func TestDatabase_ProjectTimestampIndexIsRecreatedAndUsed(t *testing.T) {
+	t.Parallel()
 	dbPath := filepath.Join(t.TempDir(), "project-index.db")
 	db, err := NewDatabase(dbPath)
 	if err != nil {
@@ -65,6 +66,7 @@ func TestDatabase_ProjectTimestampIndexIsRecreatedAndUsed(t *testing.T) {
 }
 
 func TestNewDatabase(t *testing.T) {
+	t.Parallel()
 	// Create temp directory for test
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
@@ -103,6 +105,7 @@ func TestNewDatabase_InvalidPath(t *testing.T) {
 }
 
 func TestDatabase_InsertAndRetrieve(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 
 	// Insert a test record
@@ -154,6 +157,7 @@ func TestDatabase_InsertAndRetrieve(t *testing.T) {
 }
 
 func TestDatabase_MultipleRecords(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 
 	// Insert multiple records
@@ -193,6 +197,7 @@ func TestDatabase_MultipleRecords(t *testing.T) {
 }
 
 func TestDatabase_GetDailyStats(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	today := time.Now().UTC()
 	for _, call := range []struct {
@@ -223,6 +228,7 @@ func TestDatabase_GetDailyStats(t *testing.T) {
 }
 
 func TestDailyStatsUsesTimestampIndexAndUTC(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	const day = "2026-01-01"
 	var id, parent, unused int
@@ -250,6 +256,7 @@ func TestDailyStatsUsesTimestampIndexAndUTC(t *testing.T) {
 }
 
 func TestDatabase_EmptyStats(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 
 	// Get stats from empty database
@@ -270,6 +277,7 @@ func TestDatabase_EmptyStats(t *testing.T) {
 }
 
 func TestDatabase_ErrorRecord(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 
 	// Insert error record
@@ -308,6 +316,7 @@ func TestDatabase_ErrorRecord(t *testing.T) {
 }
 
 func TestDatabase_CloseAndReopen(t *testing.T) {
+	t.Parallel()
 	tmpDir := t.TempDir()
 	dbPath := filepath.Join(tmpDir, "test.db")
 
@@ -351,6 +360,7 @@ func TestDatabase_CloseAndReopen(t *testing.T) {
 }
 
 func TestDatabase_ConcurrentWrites(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 
 	const writeCount = 10
@@ -395,6 +405,7 @@ func TestDatabase_ConcurrentWrites(t *testing.T) {
 }
 
 func TestBatchCallReassignment(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	if _, err := db.db.Exec("INSERT INTO api_calls(id,provider,endpoint) VALUES (1,'a','/'),(2,'a','/'),(3,'a','/')"); err != nil {
 		t.Fatal(err)
@@ -416,6 +427,7 @@ func TestBatchCallReassignment(t *testing.T) {
 }
 
 func TestPageBoundsBeforeQuery(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	for _, limit := range []int{-1, 0, 1, 200, 201} {
 		invalid := limit < 0 || limit > 200
@@ -429,6 +441,7 @@ func TestPageBoundsBeforeQuery(t *testing.T) {
 }
 
 func TestRecentCallTimestampFormats(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	if err := db.InsertAPICall(&APICallRecord{Timestamp: want}); err != nil {
@@ -450,6 +463,7 @@ func TestRecentCallTimestampFormats(t *testing.T) {
 }
 
 func TestEventHistoryCorruption(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	if err := db.InsertEvent("valid", []byte("null")); err != nil {
 		t.Fatal(err)
@@ -476,6 +490,7 @@ func TestEventHistoryCorruption(t *testing.T) {
 }
 
 func TestCallInsertVariants(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	// Distinguish an omitted baseline from an explicit NULL.
 	if _, err := db.db.Exec(`

@@ -157,14 +157,11 @@ func TestMockupClient_SendAPICallEvent(t *testing.T) {
 }
 
 func TestMockupClient_BatchFlush(t *testing.T) {
-	flushCount := 0
-	var mu sync.Mutex
-
+	flushed := make(chan struct{})
+	var once sync.Once
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		flushCount++
-		mu.Unlock()
 		w.WriteHeader(http.StatusOK)
+		once.Do(func() { close(flushed) })
 	}))
 	defer server.Close()
 
@@ -177,20 +174,16 @@ func TestMockupClient_BatchFlush(t *testing.T) {
 
 	// Send 10 events
 	for i := 0; i < 10; i++ {
-		_ = client.SendEvent(&MockupEvent{
-			Type:      "test",
-			Timestamp: time.Now(),
-		})
+		if err := client.SendEvent(&MockupEvent{Type: "test", Timestamp: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
 	}
 
-	// Wait for batch flush
-	time.Sleep(100 * time.Millisecond)
-
-	mu.Lock()
-	if flushCount < 1 {
-		t.Errorf("Expected at least 1 flush, got %d", flushCount)
+	select {
+	case <-flushed:
+	case <-time.After(time.Second):
+		t.Fatal("expected a batch flush before the periodic timer")
 	}
-	mu.Unlock()
 }
 
 func TestMockupClient_Stats(t *testing.T) {

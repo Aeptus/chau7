@@ -1,16 +1,49 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 )
 
-// testDB creates a temporary database for testing
+// Copy a closed, checkpointed database instead of rebuilding the entire
+// schema per test. Every copy still opens via NewDatabase with its own WAL.
+var emptyDatabase struct {
+	sync.Once
+	contents []byte
+	err      error
+}
+
 func testDB(t *testing.T) *Database {
 	t.Helper()
-	db, err := NewDatabase(filepath.Join(t.TempDir(), "test.db"))
+	return testDBAt(t, filepath.Join(t.TempDir(), "test.db"))
+}
+
+func testDBAt(t *testing.T, path string) *Database {
+	t.Helper()
+	emptyDatabase.Do(func() {
+		seed := filepath.Join(t.TempDir(), "empty.db")
+		db, err := NewDatabase(seed)
+		if err != nil {
+			emptyDatabase.err = err
+			return
+		}
+		if err := db.Close(); err != nil {
+			emptyDatabase.err = err
+			return
+		}
+		emptyDatabase.contents, emptyDatabase.err = os.ReadFile(seed)
+	})
+	if emptyDatabase.err != nil {
+		t.Fatal(emptyDatabase.err)
+	}
+	if err := os.WriteFile(path, emptyDatabase.contents, 0600); err != nil {
+		t.Fatal(err)
+	}
+	db, err := NewDatabase(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,6 +153,7 @@ func TestCalculateConfidence(t *testing.T) {
 
 // TestTaskManager_ManualTrigger tests that X-Chau7-New-Task bypasses candidate state
 func TestTaskManager_ManualTrigger(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -161,6 +195,7 @@ func TestTaskManager_ManualTrigger(t *testing.T) {
 
 // TestTaskManager_NewSessionTrigger tests that new session creates a candidate
 func TestTaskManager_NewSessionTrigger(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -191,6 +226,7 @@ func TestTaskManager_NewSessionTrigger(t *testing.T) {
 
 // TestTaskManager_IdleGapTrigger tests idle timeout creates a candidate
 func TestTaskManager_IdleGapTrigger(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	// Use very short idle timeout for testing
@@ -233,6 +269,7 @@ func TestTaskManager_IdleGapTrigger(t *testing.T) {
 
 // TestTaskManager_RepoSwitchTrigger tests project change creates a candidate
 func TestTaskManager_RepoSwitchTrigger(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -267,6 +304,7 @@ func TestTaskManager_RepoSwitchTrigger(t *testing.T) {
 
 // TestTaskManager_CandidateConfirmation tests confirming a candidate
 func TestTaskManager_CandidateConfirmation(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -311,6 +349,7 @@ func TestTaskManager_CandidateConfirmation(t *testing.T) {
 
 // TestTaskManager_CandidateDismissal tests dismissing a candidate
 func TestTaskManager_CandidateDismissal(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -348,6 +387,7 @@ func TestTaskManager_CandidateDismissal(t *testing.T) {
 
 // TestTaskManager_DismissNonExistent tests dismissing non-existent candidate
 func TestTaskManager_DismissNonExistent(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -368,6 +408,7 @@ func TestTaskManager_DismissNonExistent(t *testing.T) {
 
 // TestTaskManager_DismissWrongID tests dismissing with wrong candidate ID
 func TestTaskManager_DismissWrongID(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -398,6 +439,7 @@ func TestTaskManager_DismissWrongID(t *testing.T) {
 
 // TestTaskManager_TaskAssessment tests marking a task as success/failure
 func TestTaskManager_TaskAssessment(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -434,6 +476,7 @@ func TestTaskManager_TaskAssessment(t *testing.T) {
 
 // TestTaskManager_AssessNonExistent tests assessing non-existent task
 func TestTaskManager_AssessNonExistent(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -447,6 +490,7 @@ func TestTaskManager_AssessNonExistent(t *testing.T) {
 
 // TestTaskManager_UpdateTaskName tests updating task name
 func TestTaskManager_UpdateTaskName(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -475,6 +519,7 @@ func TestTaskManager_UpdateTaskName(t *testing.T) {
 
 // TestTaskManager_MultipleTabsIndependent tests that tabs have independent state
 func TestTaskManager_MultipleTabsIndependent(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	ipc := testIPC(db)
 	tm := NewTaskManager(db, ipc, 5*time.Second, 30*time.Minute)
@@ -583,6 +628,7 @@ func isCandidate(taskID string) bool {
 // Exercise actual timer delivery, including a newly earlier candidate and
 // cancellation. No test calls checkGracePeriods to manufacture completion.
 func TestTaskManager_DeadlineTimer(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Hour, time.Minute)
 	t.Cleanup(tm.Close)
@@ -633,6 +679,7 @@ func TestTaskManager_DeadlineTimer(t *testing.T) {
 }
 
 func TestTaskManager_CloseCancelsPendingDeadline(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Hour, time.Minute)
 	tm.mu.Lock()
@@ -668,6 +715,7 @@ func TestTaskTerminalTransitions(t *testing.T) {
 }
 
 func TestAssessmentRollbackAndRetry(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
@@ -695,6 +743,7 @@ func TestAssessmentRollbackAndRetry(t *testing.T) {
 }
 
 func TestConcurrentAssessmentAndDetachedSnapshots(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
@@ -744,6 +793,7 @@ func BenchmarkExtractVerbPhrase(b *testing.B) {
 }
 
 func TestManualStartReplacesTriggerHistory(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
@@ -773,6 +823,7 @@ func TestManualStartReplacesTriggerHistory(t *testing.T) {
 }
 
 func TestRenameRollback(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
@@ -792,6 +843,7 @@ func TestRenameRollback(t *testing.T) {
 }
 
 func TestTaskActivationRollsBackBeforePublishing(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
@@ -829,6 +881,7 @@ func TestTaskActivationRollsBackBeforePublishing(t *testing.T) {
 }
 
 func TestFailedReassignmentRetainsCandidate(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
@@ -870,6 +923,7 @@ func TestFailedReassignmentRetainsCandidate(t *testing.T) {
 }
 
 func TestLateCallsKeepTheirOriginalCandidate(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
@@ -941,6 +995,7 @@ func BenchmarkTaskLookupMiss(b *testing.B) {
 }
 
 func TestTaskIndexFollowsReplacementAndCompletion(t *testing.T) {
+	t.Parallel()
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
