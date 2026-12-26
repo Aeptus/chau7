@@ -461,3 +461,24 @@ func TestDatabase_ConcurrentWrites(t *testing.T) {
 		t.Errorf("Expected %d concurrent records, got %d", writeCount, len(records))
 	}
 }
+
+func TestBatchCallReassignment(t *testing.T) {
+	db := testDB(t)
+	if _, err := db.db.Exec("INSERT INTO api_calls(id,provider,endpoint) VALUES (1,'a','/'),(2,'a','/'),(3,'a','/')"); err != nil {
+		t.Fatal(err)
+	}
+	ids := []string{"1", "3", "3", "2 OR 1=1"}
+	for i := 4; i < 1100; i++ {
+		ids = append(ids, fmt.Sprint(i))
+	}
+	if err := db.updateCallTasks(ids, "selected"); err != nil {
+		t.Fatal(err)
+	}
+	var count int
+	if err := db.db.QueryRow("SELECT COUNT(*) FROM api_calls WHERE task_id='selected' AND id IN (1,3)").Scan(&count); err != nil || count != 2 {
+		t.Fatalf("rows %d: %v", count, err)
+	}
+	if err := db.db.QueryRow("SELECT COUNT(*) FROM api_calls WHERE id=2 AND task_id IS NULL").Scan(&count); err != nil || count != 1 {
+		t.Fatal("unrelated call was changed")
+	}
+}

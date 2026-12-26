@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The proxy reassigns pending calls in one database operation when a task is confirmed or dismissed.
+
 - Proxy shutdown releases idle analytics connections and WebSocket setup respects request cancellation.
 
 - Manual and timed task confirmations now follow the same activation rules.
