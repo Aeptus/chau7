@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed the SwiftFormat check for the remote frame helpers and their wire-format tests. Encoded frame bytes are unchanged.
+
 - Proxy builds trim checkout paths and use UTC commit time by default so the same revision can be rebuilt byte for byte.
 
 - Xcode now reuses the terminal archive across unchanged builds and isolates device and simulator configurations.
