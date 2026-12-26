@@ -18,7 +18,7 @@ export function readSources() {
     // The attestation writer is also used to build test fixtures.
     "scripts/quality/tests/cache.test.mjs",
     "services/chau7-relay/package.json", "services/chau7-issues/package.json",
-    "services/chau7-proxy/baseline.go", "services/chau7-proxy/proxy.go", "services/chau7-proxy/db.go",
+    "services/chau7-proxy/task.go", "services/chau7-proxy/baseline.go", "services/chau7-proxy/proxy.go", "services/chau7-proxy/db.go",
     "services/chau7-relay/tsconfig.json",
     "services/chau7-proxy/main.go", "services/chau7-proxy/pricing.go",
     "services/chau7-proxy/ipc.go", "services/chau7-proxy/streaming_rate.go",
@@ -73,6 +73,13 @@ export function audit(sources) {
     }
     if (file === "scripts/quality/runner.mjs" && !text.includes("hashExistingFiles(root, LOCKFILE_INPUTS)")) {
       fail(file, "share lockfile inputs with the result cache");
+    }
+    if (file.endsWith("/task.go")) {
+      if (/\.State\s*=\s*TaskState/.test(text)) fail(file, "use the task transition method");
+      for (const [, body] of text.matchAll(/type \w+ struct\s*\{([^{}]*)\}/g)) {
+        if ((body.match(/\b(?:Is)?(?:Pending|Processing|Completed|Failed|Started|Running)\s+bool\b/g) ?? []).length >= 3)
+          fail(file, "model lifecycle flags as a state");
+      }
     }
     if (file.endsWith("/pricing.go") && /\brange\s+PricingTable\b/.test(text)) {
       fail(file, "resolve versioned rates in deterministic order");
