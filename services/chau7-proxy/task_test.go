@@ -641,3 +641,21 @@ func TestTaskManager_CloseCancelsPendingDeadline(t *testing.T) {
 		t.Fatal("closed manager delivered deadline work")
 	}
 }
+
+func TestTaskTerminalTransitions(t *testing.T) {
+	now := time.Now()
+	for _, target := range []TaskState{TaskStateCompleted, TaskStateAbandoned} {
+		task := Task{State: TaskStateActive}
+		if err := task.finish(target, now); err != nil {
+			t.Fatal(err)
+		}
+		for _, next := range []TaskState{TaskStateActive, TaskStateCompleted, TaskStateAbandoned} {
+			if _, ok := task.finish(next, now.Add(time.Hour)).(*InvalidStateTransitionError); !ok {
+				t.Fatalf("accepted %v -> %v", target, next)
+			}
+			if task.State != target || !task.CompletedAt.Equal(now) {
+				t.Fatal("terminal task changed")
+			}
+		}
+	}
+}

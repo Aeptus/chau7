@@ -241,11 +241,7 @@ func (tm *TaskManager) createTaskLocked(tabID string, headers *CorrelationHeader
 	now := time.Now()
 
 	// Complete any existing task
-	if existingTask := tm.tasks[tabID]; existingTask != nil && existingTask.State == TaskStateActive {
-		existingTask.State = TaskStateAbandoned
-		existingTask.CompletedAt = &now
-		_ = tm.db.UpdateTask(existingTask)
-	}
+	tm.abandonActiveLocked(tabID, now)
 
 	// Clear any pending candidate
 	delete(tm.candidates, tabID)
@@ -306,11 +302,7 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 
 	// Complete any existing task
 	now := time.Now()
-	if existingTask := tm.tasks[tabID]; existingTask != nil && existingTask.State == TaskStateActive {
-		existingTask.State = TaskStateAbandoned
-		existingTask.CompletedAt = &now
-		_ = tm.db.UpdateTask(existingTask)
-	}
+	tm.abandonActiveLocked(tabID, now)
 
 	tm.tasks[tabID] = task
 	delete(tm.candidates, tabID)
@@ -363,6 +355,30 @@ func (tm *TaskManager) DismissCandidate(tabID, candidateID, method string) (bool
 	return true, reassigned
 }
 
+type InvalidStateTransitionError struct {
+	From, To TaskState
+}
+
+func (e *InvalidStateTransitionError) Error() string {
+	return "invalid task transition from " + string(e.From) + " to " + string(e.To)
+}
+
+// finish changes a task and its timestamp as one operation under the manager lock.
+func (task *Task) finish(to TaskState, at time.Time) error {
+	if task.State != TaskStateActive || (to != TaskStateCompleted && to != TaskStateAbandoned) {
+		return &InvalidStateTransitionError{From: task.State, To: to}
+	}
+	task.State, task.CompletedAt = to, &at
+	return nil
+}
+
+func (tm *TaskManager) abandonActiveLocked(tabID string, now time.Time) {
+	// Replacing a tab that already finished requires no transition.
+	if task := tm.tasks[tabID]; task != nil && task.finish(TaskStateAbandoned, now) == nil {
+		_ = tm.db.UpdateTask(task)
+	}
+}
+
 // AssessTask records the outcome of a task
 func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) error {
 	tm.mu.Lock()
@@ -382,8 +398,12 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 	}
 
 	now := time.Now()
-	task.State = TaskStateCompleted
-	task.CompletedAt = &now
+	if task.State == TaskStateCompleted {
+		return nil
+	}
+	if err := task.finish(TaskStateCompleted, now); err != nil {
+		return err
+	}
 
 	// Get task metrics from database
 	metrics, _ := tm.db.GetTaskMetrics(taskID)
@@ -564,11 +584,7 @@ func (tm *TaskManager) checkGracePeriods() {
 			}
 
 			// Complete existing task
-			if existingTask := tm.tasks[tabID]; existingTask != nil && existingTask.State == TaskStateActive {
-				existingTask.State = TaskStateAbandoned
-				existingTask.CompletedAt = &now
-				_ = tm.db.UpdateTask(existingTask)
-			}
+			tm.abandonActiveLocked(tabID, now)
 
 			tm.tasks[tabID] = task
 			delete(tm.candidates, tabID)

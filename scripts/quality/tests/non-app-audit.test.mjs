@@ -108,3 +108,10 @@ test("Worker import graph rejects indirect cycles", () => {
   sources["services/chau7-relay/src/c.js"] = "import './a'";
   assert.match(audit(sources).join(), /circular/);
 });
+
+test("terminal task states must transition together with their timestamps", () => {
+  const review = text => audit({ "services/chau7-proxy/task.go": text });
+  assert.match(review("task.State = TaskStateCompleted").join(), /transition/);
+  assert.match(review("type Job struct { Pending bool; Running bool; Failed bool }").join(), /flags/);
+  assert.deepEqual(review("type Job struct { State TaskState; Enabled bool }"), []);
+});

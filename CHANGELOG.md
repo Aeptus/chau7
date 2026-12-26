@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Repeating a task assessment now leaves the original completion time and outcome intact.
+
 - Separated GitHub delivery from issue intake while preserving rate limit handling.
 
 - The relay normalizes pending state ordering and notification defaults once at intake.
