@@ -356,7 +356,8 @@ never disables credential scanning or other quality gates.
 Run `node scripts/quality/check-merge.mjs 123` to print the eligible head SHA for PR 123.
 Adding `--merge` requests an ordinary GitHub merge pinned to that SHA.
 The check requires successful PR quality checks and a Linux desktop build for
-desktop inputs. It rejects incomplete file lists, unresolved reviews, drafts,
+desktop inputs. Crate changes and edits to the terminal size gate or its workflow
+also require the release budget check. The command rejects incomplete file lists, unresolved reviews, drafts,
 conflicts, pending jobs and failures. A later successful job on the same head
 can supersede a canceled run of that job.
 

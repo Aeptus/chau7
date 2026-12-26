@@ -21,7 +21,7 @@ test("green checks are tied to the exact main-bound PR head", () => {
   }
 });
 test("missing, pending, skipped and failed required jobs block landing", () => {
-  const desktop = { ...pr, files: [{ path: "crates/Cargo.lock" }] };
+  const desktop = { ...pr, files: [{ path: "apps/chau7-next/Cargo.lock" }] };
   assert.throws(() => checkedHead(desktop));
   for (const conclusion of ["FAILURE", "SKIPPED", "CANCELLED", "NEUTRAL", ""]) {
     assert.throws(() => checkedHead({ ...desktop, statusCheckRollup: [quality, { ...linux, conclusion }] }));
@@ -31,4 +31,13 @@ test("missing, pending, skipped and failed required jobs block landing", () => {
   const canceled = check("Linux", "Chau7 Next", "CANCELLED", "2026-01-01T00:00:00Z");
   assert.equal(checkedHead({ ...desktop, statusCheckRollup: [quality, linux, canceled] }), pr.headRefOid);
   assert.throws(() => checkedHead({ ...desktop, statusCheckRollup: [quality, linux, { ...linux, conclusion: "FAILURE" }] }));
+});
+test("terminal budget must run for crate, gate and workflow changes", () => {
+  const size = check("Terminal release budget", "Terminal size");
+  for (const path of ["crates/Cargo.lock", "scripts/quality/check-terminal-size.mjs", ".github/workflows/terminal-budget.yml"]) {
+    const required = path.startsWith("crates/") ? [quality, linux] : [quality];
+    const change = { ...pr, files: [{ path }] };
+    assert.throws(() => checkedHead({ ...change, statusCheckRollup: required }), /Terminal release budget/);
+    assert.equal(checkedHead({ ...change, statusCheckRollup: [...required, size] }), pr.headRefOid);
+  }
 });

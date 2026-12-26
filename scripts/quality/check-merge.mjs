@@ -4,6 +4,8 @@ import path from "node:path";
 
 const desktopInput = /^(apps\/chau7-next\/|crates\/|services\/chau7-(proxy|remote)\/|\.github\/(desktop-check\.sh|desktop\.Dockerfile|workflows\/chau7-next\.yml)$)/;
 
+const sizeInput = /^(crates\/|scripts\/quality\/check-terminal-size\.mjs$|\.github\/workflows\/terminal-budget\.yml$)/;
+
 export function checkedHead(pr) {
   if (pr.state !== "OPEN" || pr.isDraft !== false || pr.baseRefName !== "main" ||
       pr.mergeable !== "MERGEABLE" || !["CLEAN", "UNSTABLE"].includes(pr.mergeStateStatus) ||
@@ -13,6 +15,7 @@ export function checkedHead(pr) {
   if (!pr.files?.length || pr.files.length !== pr.changedFiles) throw new Error("Incomplete file list");
   const required = new Set(["CI/Quality gates"]);
   if (pr.files.some(file => desktopInput.test(file.path))) required.add("Chau7 Next/Linux");
+  if (pr.files.some(file => sizeInput.test(file.path))) required.add("Terminal size/Terminal release budget");
   const checks = pr.statusCheckRollup ?? [];
   const key = job => job.workflowName + "/" + job.name;
   for (const job of checks) {
