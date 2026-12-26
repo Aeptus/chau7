@@ -4,6 +4,8 @@ This repository keeps public-facing documentation close to the code it describes
 
 ## Canonical Docs
 
+- [Behavior sources](behavior-sources.md) links migration IDs, public help, remote contracts and implementation tests.
+
 - [`README.md`](../README.md): public product overview, repo layout, and top-level entry points
 - [`CONTRIBUTING.md`](../CONTRIBUTING.md): contributor workflow, prerequisites, CI, and PR expectations
 - [`SECURITY.md`](../SECURITY.md): vulnerability reporting and security surface documentation
