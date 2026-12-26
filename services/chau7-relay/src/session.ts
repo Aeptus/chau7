@@ -593,21 +593,22 @@ export class SessionDO {
     if (!deviceId) {
       return new Response('Missing device_id', { status: 400 });
     }
-    const current = await this.state.storage.get<string>(SHARE_DEVICE_KEY);
-    if (operation === 'register') {
-      if (current && current !== deviceId) {
-        return new Response('Share code in use', { status: 409 });
-      }
-      await this.state.storage.put(SHARE_DEVICE_KEY, deviceId);
-      return new Response(null, { status: 204 });
+    if (operation !== 'register' && operation !== 'unregister') {
+      return new Response('Not Found', { status: 404 });
     }
-    if (operation === 'unregister') {
-      if (current === deviceId) {
-        await this.state.storage.delete(SHARE_DEVICE_KEY);
+    const accepted = await this.state.storage.transaction(async (storage) => {
+      const current = await storage.get<string>(SHARE_DEVICE_KEY);
+      if (operation === 'register') {
+        if (current && current !== deviceId) return false;
+        await storage.put(SHARE_DEVICE_KEY, deviceId);
+      } else if (current === deviceId) {
+        await storage.delete(SHARE_DEVICE_KEY);
       }
-      return new Response(null, { status: 204 });
-    }
-    return new Response('Not Found', { status: 404 });
+      return true;
+    });
+    return accepted
+      ? new Response(null, { status: 204 })
+      : new Response('Share code in use', { status: 409 });
   }
 
   // --- Replay defense -------------------------------------------------------

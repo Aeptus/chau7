@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -316,7 +317,7 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 	// Emit task_started event
 	reportTaskError("NotifyTaskStarted", tm.ipc.NotifyTaskStarted(task))
 
-	return task, nil
+	return task.snapshot(), nil
 }
 
 // dismissCandidateLocked dismisses a pending candidate (must hold lock)
@@ -475,12 +476,28 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 	return nil
 }
 
+func (task *Task) snapshot() *Task {
+	if task == nil {
+		return nil
+	}
+	result := *task
+	if task.CompletedAt != nil {
+		at := *task.CompletedAt
+		result.CompletedAt = &at
+	}
+	if task.GracePeriodEnd != nil {
+		at := *task.GracePeriodEnd
+		result.GracePeriodEnd = &at
+	}
+	return &result
+}
+
 // GetCurrentTask returns the current task for a tab
 func (tm *TaskManager) GetCurrentTask(tabID string) *Task {
 	tm.mu.RLock()
 	defer tm.mu.RUnlock()
 
-	task := tm.tasks[tabID]
+	task := tm.tasks[tabID].snapshot()
 	if task != nil && task.State == TaskStateActive {
 		// Update metrics
 		metrics, err := tm.db.GetTaskMetrics(task.ID)
@@ -499,7 +516,13 @@ func (tm *TaskManager) GetCandidate(tabID string) *TaskCandidate {
 	tm.mu.RLock()
 	defer tm.mu.RUnlock()
 
-	return tm.candidates[tabID]
+	candidate := tm.candidates[tabID]
+	if candidate == nil {
+		return nil
+	}
+	result := *candidate
+	result.PendingCallIDs = slices.Clone(candidate.PendingCallIDs)
+	return &result
 }
 
 // StartTask starts a new task immediately (manual start)
@@ -524,7 +547,7 @@ func (tm *TaskManager) StartTask(tabID, taskName string, candidateID string) (*T
 	}
 
 	task := tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, taskName)
-	return task, nil
+	return task.snapshot(), nil
 }
 
 // UpdateTaskName updates the name of a task
