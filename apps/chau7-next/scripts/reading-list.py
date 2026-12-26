@@ -139,6 +139,7 @@ def capabilities(source, guide):
             raise ValueError("review AI registry format")
         tools[name[1]] = dict(
             commands=re.findall(r'"([^"]+)"', command[1]),
+            banner=bool(output[1].strip()),
             patterns=len(re.findall(r'"([^"]+)"', output[1])),
             resume=resume[1] == "Some(",
             event=event[1] == "Some(",

@@ -189,6 +189,8 @@ a write or advances the ledger. Verify `correction_preview_discarded` and
 Run `python3 scripts/parity.py --check` and `python3 scripts/reading-list.py`
 from this directory. The latter inspects the committed revision and reports
 the reading list, source checks, per-tool registry capabilities and exclusions.
+Each tool retains the `banner` flag alongside the `patterns` count. Run
+`python3 scripts/test-reading-list.py` to check both JSON formats.
 Use `--selection` to emit a public excerpt selection for an isolated
 `aethyme knowledge curate` preview of that same commit. Check the preview and
 line ranges before publishing any excerpt. The script never publishes.
