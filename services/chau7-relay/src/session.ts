@@ -595,11 +595,11 @@ export class SessionDO {
     const now = Date.now();
     const expiresAt = (parsed.ts + TOKEN_TTL_SECONDS) * 1000;
     const result = await this.state.storage.transaction(async (transaction) => {
-      const { seen } = await this.expireStoredState(transaction, now);
+      const { seen, seenCount } = await this.expireStoredState(transaction, now);
       if (Object.hasOwn(seen, parsed.nonce)) {
         return 'replay';
       }
-      if (Object.keys(seen).length >= MAX_SEEN_NONCES) {
+      if (seenCount >= MAX_SEEN_NONCES) {
         return 'full';
       }
       seen[parsed.nonce] = expiresAt;
@@ -772,9 +772,6 @@ export class SessionDO {
       ? Object.assign(Object.create(null), stored)
       : stored;
     if (change && registrations) change(registrations);
-    // Null prototypes keep client-provided nonce and registration IDs safe.
-    const liveRegistrations: Record<string, PushRegistration> = Object.create(null);
-    const seen: Record<string, number> = Object.create(null);
     let livePending = pending;
     let earliest = Infinity;
     if (pending) {
@@ -786,44 +783,48 @@ export class SessionDO {
         earliest = Math.min(earliest, expiry);
       }
     }
-    if (registrations) {
-      for (const [id, registration] of Object.entries(registrations)) {
-        const expiry = Date.parse(registration.updatedAt) + REGISTRATION_RETENTION_MS;
-        if (Number.isFinite(expiry) && expiry > now) {
-          liveRegistrations[id] = registration;
+    // Enumerate each stored record once. Client-supplied keys such as
+    // "__proto__" must remain ordinary own properties in the new record.
+    const retain = async <T>(
+      key: string,
+      values: Record<string, T> | undefined,
+      deadline: (value: T) => number,
+      changed = false
+    ) => {
+      const live: Record<string, T> = Object.create(null);
+      let count = 0;
+      if (values) {
+        const ids = Object.keys(values);
+        for (const id of ids) {
+          const value = values[id];
+          if (value === undefined) continue;
+          const expiry = deadline(value);
+          if (!Number.isFinite(expiry) || expiry <= now) continue;
+          live[id] = value;
+          count++;
           earliest = Math.min(earliest, expiry);
         }
+        if (!count) await storage.delete(key);
+        else if (changed || count !== ids.length) await storage.put(key, live);
       }
-      if (Object.keys(liveRegistrations).length === 0) {
-        await storage.delete(REGISTRATIONS_KEY);
-      } else if (
-        change ||
-        Object.keys(liveRegistrations).length !== Object.keys(registrations).length
-      ) {
-        await storage.put(REGISTRATIONS_KEY, liveRegistrations);
-      }
-    }
-    if (nonces) {
-      for (const [nonce, expiry] of Object.entries(nonces)) {
-        // Token validation floors time to seconds and includes ts + TTL.
-        // Retain through the END of that second, including legacy entries.
-        if (Number.isFinite(expiry) && expiry + 1000 > now) {
-          seen[nonce] = expiry;
-          earliest = Math.min(earliest, expiry + 1000);
-        }
-      }
-      if (Object.keys(seen).length === 0) {
-        await storage.delete(SEEN_NONCES_KEY);
-      } else if (Object.keys(seen).length !== Object.keys(nonces).length) {
-        await storage.put(SEEN_NONCES_KEY, seen);
-      }
-    }
+      return { live, count };
+    };
+    const { live: liveRegistrations } = await retain(
+      REGISTRATIONS_KEY,
+      registrations,
+      (r) => Date.parse(r.updatedAt) + REGISTRATION_RETENTION_MS,
+      !!change
+    );
+    // Token validation includes the entire final second, also for legacy entries.
+    const { live: seen, count: seenCount } = await retain(SEEN_NONCES_KEY, nonces, (expiry) =>
+      typeof expiry === 'number' ? expiry + 1000 : NaN
+    );
     if (Number.isFinite(earliest)) {
       await storage.setAlarm(earliest);
     } else {
       await storage.deleteAlarm();
     }
-    return { pending: livePending, registrations: liveRegistrations, seen };
+    return { pending: livePending, registrations: liveRegistrations, seen, seenCount };
   }
 
   private async scheduleAlarmEarlier(

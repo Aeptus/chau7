@@ -92,22 +92,30 @@ it('never evicts an unexpired replay entry to admit another nonce', async () => 
   expect((await worker.fetch(pending(device, retained), env)).status).toBe(409);
 });
 
-it('prunes expired entries before applying the replay budget', async () => {
+it.each([0, 1999])('retains %i live entries when pruning a full replay budget', async (live) => {
   const device = crypto.randomUUID();
   await runInDurableObject(stub(device), async (_instance, state) => {
+    const now = Date.now();
     await state.storage.put(
       'seen_nonces',
-      Object.fromEntries(Array.from({ length: 2000 }, (_, i) => [`n${i}`, Date.now() - 1000]))
+      Object.fromEntries(
+        Array.from({ length: 2000 }, (_, i) => [`n${i}`, i < live ? now + 120_000 : now - 1000])
+      )
     );
   });
-  expect((await worker.fetch(pending(device, await token(device)), env)).status).toBe(200);
+  const first = await token(device);
+  expect((await worker.fetch(pending(device, first), env)).status).toBe(200);
+  expect((await worker.fetch(pending(device, first), env)).status).toBe(409);
   expect(
     await runInDurableObject(
       stub(device),
       async (_instance, state) =>
         Object.keys((await state.storage.get('seen_nonces')) as object).length
     )
-  ).toBe(1);
+  ).toBe(live + 1);
+  if (live === 1999) {
+    expect((await worker.fetch(pending(device, await token(device)), env)).status).toBe(429);
+  }
 });
 
 it('rejects wrong role, scope, device, missing and expired credentials', async () => {
