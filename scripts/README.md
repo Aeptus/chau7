@@ -7,9 +7,9 @@ Build orchestration and CI scripts that operate across the entire monorepo. The 
 | Script | Purpose |
 |--------|---------|
 | `order66` | Top-level build orchestrator. Delegates to `apps/chau7-next/scripts/bundle-macos.sh` for macOS and runs `xcodebuild` for iOS. Run `./scripts/order66 --help` for targets. |
-| `ci-local` | Legacy full local CI implementation invoked by the registered `full-local-ci` quality gate. Runs format + lint + test + duplication + Rust dep audit across the Chau7Core Swift package, the shared Rust crates, Go, and the relay; live JS/Python dependency audits are separate registry gates. |
+| `ci-local` | Runs the full local CI gate in two parallel groups. Swift runs before Rust. Go services run in order, followed by Relay, script lint and duplication checks. Each group stops at its first error. The runner waits for both and reports both statuses, returning the native error first when both fail. |
 | `ci-local-relay-ts` | Scoped TS check for `services/chau7-relay`. Runs `tsc --noEmit` + `prettier --check`. |
-| `ci-lib.sh` | Shared CI helper functions sourced by `ci-local` and `ci-local-relay-ts`. Provides `ci_section`, `ci_fail`, `ci_require_cmd`, `ci_require_cmd_strict`, `ci_run_in`, `ci_gofmt_check_dir`, `ci_go_vet_dir`, `ci_golangci_lint_dir`, `ci_shellcheck_tracked`, `ci_ruff_check_dir`. |
+| `ci-lib.sh` | Shared CI helper functions sourced by `ci-local` and `ci-local-relay-ts`. Provides `ci_section`, `ci_fail`, `ci_require_cmd`, `ci_run_in`, `ci_gofmt_check_dir`, `ci_golangci_lint_dir`, `ci_shellcheck_tracked`, `ci_ruff_check_dir`. |
 | `check-docs-staged` | Blocking indexed documentation gate. App behavior changes need a root `CHANGELOG.md` change or a reviewed exact-path exemption; tooling edits need neither. Validates link hygiene in staged Markdown; unstaged repairs do not mask failures. |
 | `check-forbidden-files` | Registered through `staged-legacy-guardrails`; blocks staged secret/credential paths (`.env*`, `*.pem`, `id_rsa*`, etc.) and blobs at least 5 MiB. Skip with `CHAU7_SKIP_FORBIDDEN_CHECK=1`. |
 | `check-anti-slop` | Regex slop check on added diff lines only. Catches new force-unwraps/`print`/`AnyView` in Swift, `console.log`/`as any`/`@ts-ignore` in TS, `fmt.Println`/`panic` in Go, bare `except:` in Python, and AI ghost comments across all. Skip with `CHAU7_SKIP_ANTISLOP=1`. |
