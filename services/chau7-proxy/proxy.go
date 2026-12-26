@@ -98,7 +98,12 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	promptPreview := extractPromptPreview(bodyBytes, p.config.LogPrompts)
 
 	// Process through task manager to get task ID
-	taskID, _ := p.taskManager.ProcessAPICall(headers, promptPreview)
+	taskID, taskErr := p.taskManager.ProcessAPICall(headers, promptPreview)
+	if taskErr != nil {
+		// Tracking is secondary to forwarding the upstream request.
+		reportTaskError("ProcessAPICall", taskErr)
+		taskID = ""
+	}
 
 	// Handle candidate: prefix (provisional assignment during grace period)
 	actualTaskID := taskID

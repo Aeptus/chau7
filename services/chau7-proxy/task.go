@@ -553,8 +553,13 @@ func (tm *TaskManager) UpdateTaskName(taskID, newName string) error {
 
 	for _, task := range tm.tasks {
 		if task.ID == taskID {
-			task.Name = newName
-			return tm.db.UpdateTask(task)
+			next := *task
+			next.Name = newName
+			if err := tm.db.UpdateTask(&next); err != nil {
+				return fmt.Errorf("rename task: %w", err)
+			}
+			task.Name = next.Name
+			return nil
 		}
 	}
 	return ErrTaskNotFound

@@ -764,3 +764,22 @@ func TestManualStartReplacesTriggerHistory(t *testing.T) {
 		t.Fatalf("wrong trigger %+v", candidate)
 	}
 }
+
+func TestRenameRollback(t *testing.T) {
+	db := testDB(t)
+	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
+	t.Cleanup(tm.Close)
+	task, err := tm.StartTask("one", "original", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec("CREATE TRIGGER reject_name BEFORE UPDATE OF name ON tasks BEGIN SELECT RAISE(ABORT, 'reject'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tm.UpdateTaskName(task.ID, "unsaved"); err == nil {
+		t.Fatal("rename should fail")
+	}
+	if got := tm.GetCurrentTask("one"); got.Name != task.Name {
+		t.Fatalf("failed rename visible as %q", got.Name)
+	}
+}

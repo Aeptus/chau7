@@ -85,7 +85,11 @@ export function audit(sources) {
          !text.includes("c.ctx.Err()"))) fail(file, "stop admission and release flusher resources");
     if (file.endsWith("/proxy.go") && /\btls\.Dial\(/.test(text))
       fail(file, "use a cancellable TLS dial");
+    if (file.endsWith("/proxy.go") && /,\s*_\s*:=\s*\w+\.taskManager\.ProcessAPICall\(/.test(text))
+      fail(file, "report task tracking failures");
     if (file.endsWith("/task.go")) {
+      if (/task\.Name\s*=\s*newName\s+return tm\.db\./.test(text))
+        fail(file, "publish task names after persistence");
       const detection = text.match(/func \(tm \*TaskManager\) detectTrigger\([^]*?\n\}/)?.[0] ?? "";
       if (/tm\.tasks\[tabID\]\s*==\s*nil/.test(detection))
         fail(file, "distinguish terminal tasks from active tasks");
