@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Manual and timed task confirmations now follow the same activation rules.
+
 - Concurrent viewer share claims select one owner. Task readers now receive independent snapshots.
 
 - The proxy records task completion and assessment together. Failed writes can be retried.

@@ -284,6 +284,14 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 		return nil, ErrNoCandidateFound
 	}
 
+	task := tm.activateCandidateLocked(tabID, candidate, startMethod, time.Now())
+	tm.scheduleGraceCheckLocked()
+	return task.snapshot(), nil
+}
+
+// activateCandidateLocked shares the activation policy. The caller reschedules
+// the timer once after processing all eligible candidates under tm.mu.
+func (tm *TaskManager) activateCandidateLocked(tabID string, candidate *TaskCandidate, startMethod TaskStartMethod, now time.Time) *Task {
 	// Create task from candidate
 	task := &Task{
 		ID:          generateID("task"),
@@ -295,7 +303,7 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 		State:       TaskStateActive,
 		StartMethod: startMethod,
 		Trigger:     candidate.Trigger,
-		StartedAt:   time.Now(),
+		StartedAt:   now,
 	}
 
 	// Update any pending calls to point to this task
@@ -304,12 +312,10 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 	}
 
 	// Complete any existing task
-	now := time.Now()
 	tm.abandonActiveLocked(tabID, now)
 
 	tm.tasks[tabID] = task
 	delete(tm.candidates, tabID)
-	tm.scheduleGraceCheckLocked()
 
 	// Save to database
 	reportTaskError("InsertTask", tm.db.InsertTask(task))
@@ -317,7 +323,7 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 	// Emit task_started event
 	reportTaskError("NotifyTaskStarted", tm.ipc.NotifyTaskStarted(task))
 
-	return task.snapshot(), nil
+	return task
 }
 
 // dismissCandidateLocked dismisses a pending candidate (must hold lock)
@@ -607,34 +613,7 @@ func (tm *TaskManager) checkGracePeriods() {
 	now := time.Now()
 	for tabID, candidate := range tm.candidates {
 		if !now.Before(candidate.GracePeriodEnd) {
-			// Auto-confirm the candidate
-			task := &Task{
-				ID:          generateID("task"),
-				CandidateID: candidate.ID,
-				TabID:       tabID,
-				SessionID:   candidate.SessionID,
-				ProjectPath: candidate.ProjectPath,
-				Name:        candidate.SuggestedName,
-				State:       TaskStateActive,
-				StartMethod: StartMethodAutoConfirmed,
-				Trigger:     candidate.Trigger,
-				StartedAt:   now,
-			}
-
-			// Update pending calls
-			for _, callID := range candidate.PendingCallIDs {
-				reportTaskError("UpdateCallTaskID", tm.db.UpdateCallTaskID(callID, task.ID))
-			}
-
-			// Complete existing task
-			tm.abandonActiveLocked(tabID, now)
-
-			tm.tasks[tabID] = task
-			delete(tm.candidates, tabID)
-
-			// Save and notify
-			reportTaskError("InsertTask", tm.db.InsertTask(task))
-			reportTaskError("NotifyTaskStarted", tm.ipc.NotifyTaskStarted(task))
+			tm.activateCandidateLocked(tabID, candidate, StartMethodAutoConfirmed, now)
 		}
 	}
 	tm.scheduleGraceCheckLocked()

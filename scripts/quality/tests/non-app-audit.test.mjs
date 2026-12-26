@@ -129,3 +129,8 @@ test("shared task pointers and unguarded share writes are rejected", () => {
   const injected = sources[session].replace("// --- Replay defense", "this.state.storage.delete(SHARE_DEVICE_KEY);\n// --- Replay defense");
   assert.match(audit({ [session]: injected }).join(), /ownership/);
 });
+
+test("candidate creation and formatting have one owner", () => {
+  assert.match(audit({ "services/chau7-proxy/task.go": "CandidateID: candidate.ID,\n".repeat(2) }).join(), /activation/);
+  assert.match(audit({ "services/chau7-relay/src/a.js": "new Intl.NumberFormat()" }).join(), /formatters/);
+});
