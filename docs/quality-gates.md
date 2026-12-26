@@ -350,3 +350,17 @@ behavior-preserving implementation change, stage `.chau7/docs-exemption.json` co
 `{"reason":"A specific explanation of at least 20 characters","paths":["exact/changed/path"]}`.
 Only a staged exemption covering every changed implementation path applies. This policy
 never disables credential scanning or other quality gates.
+
+## Checking a pull request before merging
+
+Run `node scripts/quality/check-merge.mjs 123` to print the eligible head SHA for PR 123.
+Adding `--merge` requests an ordinary GitHub merge pinned to that SHA.
+The check requires successful PR quality checks and a Linux desktop build for
+desktop inputs. It rejects incomplete file lists, unresolved reviews, drafts,
+conflicts, pending jobs and failures. A later successful job on the same head
+can supersede a canceled run of that job.
+
+This local command protects merges made through it. Administrators can require
+the GitHub Actions `Quality gates` check on `main` to cover other merge paths.
+The desktop workflow runs only on selected paths, so requiring its Linux job
+unconditionally would block unrelated changes.
