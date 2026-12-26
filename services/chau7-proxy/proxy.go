@@ -98,7 +98,7 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	promptPreview := extractPromptPreview(bodyBytes, p.config.LogPrompts)
 
 	// Process through task manager to get task ID
-	taskID, taskErr := p.taskManager.ProcessAPICall(headers, promptPreview)
+	taskID, pending, taskErr := p.taskManager.ProcessAPICall(headers, promptPreview)
 	if taskErr != nil {
 		// Tracking is secondary to forwarding the upstream request.
 		reportTaskError("ProcessAPICall", taskErr)
@@ -107,7 +107,7 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Handle candidate: prefix (provisional assignment during grace period)
 	actualTaskID := taskID
-	if strings.HasPrefix(taskID, "candidate:") {
+	if pending != nil {
 		// During grace period, track the call for potential reassignment
 		actualTaskID = "" // Will be updated when candidate is confirmed/dismissed
 	}
@@ -307,8 +307,9 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// If this call was made during candidate grace period, track it for potential reassignment
-	if strings.HasPrefix(taskID, "candidate:") && callID > 0 {
-		p.taskManager.AddPendingCall(headers.TabID, strconv.FormatInt(callID, 10))
+	if pending != nil && err == nil && callID > 0 {
+		actualTaskID, taskErr = p.taskManager.finishPendingCall(pending, strconv.FormatInt(callID, 10))
+		reportTaskError("FinishPendingCall", taskErr)
 	}
 
 	// Notify host application via IPC with task context

@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -134,7 +135,7 @@ func TestTaskManager_ManualTrigger(t *testing.T) {
 		NewTask:   true, // Manual trigger
 	}
 
-	taskID, err := tm.ProcessAPICall(headers, "test prompt")
+	taskID, _, err := tm.ProcessAPICall(headers, "test prompt")
 	if err != nil {
 		t.Fatalf("ProcessAPICall failed: %v", err)
 	}
@@ -174,7 +175,7 @@ func TestTaskManager_NewSessionTrigger(t *testing.T) {
 		Project:   "/test/project",
 	}
 
-	taskID, _ := tm.ProcessAPICall(headers, "test prompt")
+	taskID, _, _ := tm.ProcessAPICall(headers, "test prompt")
 
 	// Should create a candidate for new session
 	if !isCandidate(taskID) {
@@ -205,7 +206,7 @@ func TestTaskManager_IdleGapTrigger(t *testing.T) {
 		SessionID: "sess_1",
 		Project:   "/test/project",
 	}
-	_, _ = tm.ProcessAPICall(headers, "first call")
+	_, _, _ = tm.ProcessAPICall(headers, "first call")
 
 	// Manually confirm the candidate
 	_, err := tm.confirmCandidate("tab_1", "", StartMethodAutoConfirmed)
@@ -217,7 +218,7 @@ func TestTaskManager_IdleGapTrigger(t *testing.T) {
 	time.Sleep(5 * time.Millisecond)
 
 	// Second call - should trigger idle gap
-	taskID, _ := tm.ProcessAPICall(headers, "second call after idle")
+	taskID, _, _ := tm.ProcessAPICall(headers, "second call after idle")
 
 	if !isCandidate(taskID) {
 		t.Errorf("Expected candidate after idle, got: %s", taskID)
@@ -246,12 +247,12 @@ func TestTaskManager_RepoSwitchTrigger(t *testing.T) {
 		SessionID: "sess_1",
 		Project:   "/test/projectA",
 	}
-	_, _ = tm.ProcessAPICall(headers, "first call")
+	_, _, _ = tm.ProcessAPICall(headers, "first call")
 	_, _ = tm.confirmCandidate("tab_1", "", StartMethodAutoConfirmed)
 
 	// Second call with project B
 	headers.Project = "/test/projectB"
-	taskID, _ := tm.ProcessAPICall(headers, "second call")
+	taskID, _, _ := tm.ProcessAPICall(headers, "second call")
 
 	if !isCandidate(taskID) {
 		t.Errorf("Expected candidate for repo switch, got: %s", taskID)
@@ -280,7 +281,7 @@ func TestTaskManager_CandidateConfirmation(t *testing.T) {
 		SessionID: "sess_1",
 		Project:   "/test/project",
 	}
-	_, _ = tm.ProcessAPICall(headers, "test prompt")
+	_, _, _ = tm.ProcessAPICall(headers, "test prompt")
 
 	candidate := tm.GetCandidate("tab_1")
 	if candidate == nil {
@@ -324,7 +325,7 @@ func TestTaskManager_CandidateDismissal(t *testing.T) {
 		SessionID: "sess_1",
 		Project:   "/test/project",
 	}
-	_, _ = tm.ProcessAPICall(headers, "test prompt")
+	_, _, _ = tm.ProcessAPICall(headers, "test prompt")
 
 	candidate := tm.GetCandidate("tab_1")
 	if candidate == nil {
@@ -381,7 +382,7 @@ func TestTaskManager_DismissWrongID(t *testing.T) {
 		SessionID: "sess_1",
 		Project:   "/test/project",
 	}
-	_, _ = tm.ProcessAPICall(headers, "test prompt")
+	_, _, _ = tm.ProcessAPICall(headers, "test prompt")
 
 	// Try to dismiss with wrong ID
 	dismissed, _, err := tm.DismissCandidate("tab_1", "wrong_id", "test")
@@ -412,7 +413,7 @@ func TestTaskManager_TaskAssessment(t *testing.T) {
 		Project:   "/test/project",
 		NewTask:   true,
 	}
-	taskID, _ := tm.ProcessAPICall(headers, "test task")
+	taskID, _, _ := tm.ProcessAPICall(headers, "test task")
 
 	// Assess the task
 	err := tm.AssessTask(taskID, true, "Tests passed")
@@ -461,7 +462,7 @@ func TestTaskManager_UpdateTaskName(t *testing.T) {
 		Project:   "/test/project",
 		NewTask:   true,
 	}
-	taskID, _ := tm.ProcessAPICall(headers, "original name")
+	taskID, _, _ := tm.ProcessAPICall(headers, "original name")
 
 	// Update the name
 	err := tm.UpdateTaskName(taskID, "New Name")
@@ -489,7 +490,7 @@ func TestTaskManager_MultipleTabsIndependent(t *testing.T) {
 		Project:   "/test/project1",
 		NewTask:   true,
 	}
-	_, _ = tm.ProcessAPICall(headers1, "task 1")
+	_, _, _ = tm.ProcessAPICall(headers1, "task 1")
 
 	// Create task in tab 2
 	headers2 := &CorrelationHeaders{
@@ -498,7 +499,7 @@ func TestTaskManager_MultipleTabsIndependent(t *testing.T) {
 		Project:   "/test/project2",
 		NewTask:   true,
 	}
-	_, _ = tm.ProcessAPICall(headers2, "task 2")
+	_, _, _ = tm.ProcessAPICall(headers2, "task 2")
 
 	task1 := tm.GetCurrentTask("tab_1")
 	task2 := tm.GetCurrentTask("tab_2")
@@ -673,7 +674,7 @@ func TestAssessmentRollbackAndRetry(t *testing.T) {
 	db := testDB(t)
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
-	id, _ := tm.ProcessAPICall(&CorrelationHeaders{TabID: "one", SessionID: "s", NewTask: true}, "task")
+	id, _, _ := tm.ProcessAPICall(&CorrelationHeaders{TabID: "one", SessionID: "s", NewTask: true}, "task")
 	if _, err := db.db.Exec("CREATE TRIGGER reject_update BEFORE UPDATE ON tasks BEGIN SELECT RAISE(ABORT, 'private database detail'); END"); err != nil {
 		t.Fatal(err)
 	}
@@ -750,23 +751,23 @@ func TestManualStartReplacesTriggerHistory(t *testing.T) {
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
 	headers := &CorrelationHeaders{TabID: "one", SessionID: "first", Project: "/first"}
-	if _, err := tm.ProcessAPICall(headers, "first"); err != nil {
+	if _, _, err := tm.ProcessAPICall(headers, "first"); err != nil {
 		t.Fatal(err)
 	}
 	headers.NewTask, headers.Project = true, "/second"
-	id, err := tm.ProcessAPICall(headers, "manual")
+	id, _, err := tm.ProcessAPICall(headers, "manual")
 	if err != nil {
 		t.Fatal(err)
 	}
 	headers.NewTask = false
-	if next, err := tm.ProcessAPICall(headers, "follow up"); err != nil || next != id {
+	if next, _, err := tm.ProcessAPICall(headers, "follow up"); err != nil || next != id {
 		t.Fatalf("follow-up started a new task %q instead of %q, err %v", next, id, err)
 	}
 	if err := tm.AssessTask(id, true, "done"); err != nil {
 		t.Fatal(err)
 	}
 	headers.SessionID = "next"
-	if next, err := tm.ProcessAPICall(headers, "next session"); err != nil || !isCandidate(next) {
+	if next, _, err := tm.ProcessAPICall(headers, "next session"); err != nil || !isCandidate(next) {
 		t.Fatalf("new session did not start a candidate %q, err %v", next, err)
 	}
 	if candidate := tm.GetCandidate("one"); candidate == nil || candidate.Trigger != TriggerNewSession {
@@ -814,7 +815,7 @@ func TestTaskActivationRollsBackBeforePublishing(t *testing.T) {
 	if err := db.db.QueryRow("SELECT state FROM tasks WHERE id=?", original.ID).Scan(&state); err != nil || state != string(TaskStateActive) {
 		t.Fatalf("partial replacement %q %v", state, err)
 	}
-	_, err = tm.ProcessAPICall(&CorrelationHeaders{TabID: "two", SessionID: "s"}, "candidate")
+	_, _, err = tm.ProcessAPICall(&CorrelationHeaders{TabID: "two", SessionID: "s"}, "candidate")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -835,12 +836,13 @@ func TestFailedReassignmentRetainsCandidate(t *testing.T) {
 	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
 	t.Cleanup(tm.Close)
 	headers := &CorrelationHeaders{TabID: "tab", SessionID: "s", Project: "/first", NewTask: true}
-	first, err := tm.ProcessAPICall(headers, "task")
+	first, _, err := tm.ProcessAPICall(headers, "task")
 	if err != nil {
 		t.Fatal(err)
 	}
 	headers.Project, headers.NewTask = "/next", false
-	if _, err := tm.ProcessAPICall(headers, "candidate"); err != nil {
+	_, pending, err := tm.ProcessAPICall(headers, "candidate")
+	if err != nil {
 		t.Fatal(err)
 	}
 	id := tm.GetCandidate("tab").ID
@@ -850,7 +852,9 @@ func TestFailedReassignmentRetainsCandidate(t *testing.T) {
 	if _, err := db.db.Exec("CREATE TRIGGER reject_call BEFORE UPDATE ON api_calls BEGIN SELECT RAISE(ABORT, 'reject'); END"); err != nil {
 		t.Fatal(err)
 	}
-	tm.AddPendingCall("tab", "1")
+	if _, err := tm.finishPendingCall(pending, "1"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := tm.StartTask("tab", "", id); err == nil {
 		t.Fatal("partial confirmation")
 	}
@@ -865,5 +869,60 @@ func TestFailedReassignmentRetainsCandidate(t *testing.T) {
 	}
 	if ok, count, err := tm.DismissCandidate("tab", id, "test"); !ok || count != 1 || err != nil {
 		t.Fatal("retry failed")
+	}
+}
+
+func TestLateCallsKeepTheirOriginalCandidate(t *testing.T) {
+	db := testDB(t)
+	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
+	t.Cleanup(tm.Close)
+	headers := &CorrelationHeaders{TabID: "tab", SessionID: "session", Project: "/one"}
+	var calls []*pendingAssignment
+	for i := 1; i <= 10; i++ {
+		_, pending, err := tm.ProcessAPICall(headers, "first")
+		if err != nil || pending == nil {
+			t.Fatalf("no handle: %v", err)
+		}
+		calls = append(calls, pending)
+		if _, err := db.db.Exec("INSERT INTO api_calls(id,provider,endpoint) VALUES (?,'a','/')", i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, err := tm.StartTask("tab", "", tm.GetCandidate("tab").ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	headers.Project = "/two"
+	_, second, err := tm.ProcessAPICall(headers, "second")
+	if err != nil || second == nil {
+		t.Fatal("missing replacement")
+	}
+	results := make(chan error, len(calls))
+	for i, pending := range calls {
+		go func() {
+			_, err := tm.finishPendingCall(pending, strconv.Itoa(i+1))
+			results <- err
+		}()
+	}
+	for range calls {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	if current := tm.GetCandidate("tab"); len(current.PendingCallIDs) != 0 {
+		t.Fatal("replacement captured late calls")
+	}
+	if ok, _, err := tm.DismissCandidate("tab", tm.GetCandidate("tab").ID, "test"); err != nil || !ok {
+		t.Fatal("dismissal failed")
+	}
+	if _, err := db.db.Exec("INSERT INTO api_calls(id,provider,endpoint) VALUES (11,'a','/')"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := tm.finishPendingCall(second, "11"); err != nil || got != first.ID {
+		t.Fatalf("late dismissal %s %v", got, err)
+	}
+	var count int
+	if err := db.db.QueryRow("SELECT COUNT(*) FROM api_calls WHERE task_id=?", first.ID).Scan(&count); err != nil || count != 11 {
+		t.Fatalf("expected 11 original calls, got %d: %v", count, err)
 	}
 }
