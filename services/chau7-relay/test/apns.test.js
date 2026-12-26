@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { validatePushNotify } from '../src/validation.js';
 import {
   shouldRemoveRegistration,
   parseApnsReason,
@@ -47,12 +48,14 @@ test('parseApnsReason extracts the reason field', () => {
 });
 
 test('buildApnsPayload is an alert push without the silent-push flag', () => {
-  const payload = buildApnsPayload({
-    kind: 'approval',
-    title: 'Approve?',
-    body: 'Run tests',
-    request_id: 'r1'
-  });
+  const payload = buildApnsPayload(
+    validatePushNotify({
+      kind: 'approval',
+      title: 'Approve?',
+      body: 'Run tests',
+      request_id: 'r1'
+    }).value
+  );
   assert.equal(payload.aps.alert.title, 'Approve?');
   assert.equal(payload.aps.alert.body, 'Run tests');
   assert.equal(payload.aps['interruption-level'], 'time-sensitive');
@@ -62,12 +65,14 @@ test('buildApnsPayload is an alert push without the silent-push flag', () => {
 });
 
 test('approval pushes carry the iOS approval category for lock-screen actions', () => {
-  const payload = buildApnsPayload({
-    kind: 'approval',
-    title: 'Approval needed',
-    body: 'git push --force',
-    request_id: 'req-1'
-  });
+  const payload = buildApnsPayload(
+    validatePushNotify({
+      kind: 'approval',
+      title: 'Approval needed',
+      body: 'git push --force',
+      request_id: 'req-1'
+    }).value
+  );
   assert.equal(payload.aps.category, 'MCP_APPROVAL');
 });
 

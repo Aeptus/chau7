@@ -81,7 +81,7 @@ export function buildApnsPayload(notify) {
     kind: notify.kind,
     request_id: notify.request_id,
     prompt_id: notify.prompt_id,
-    open_approvals: notify.open_approvals ?? true
+    open_approvals: notify.open_approvals
   };
 }
 

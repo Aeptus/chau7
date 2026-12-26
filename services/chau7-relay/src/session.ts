@@ -58,7 +58,7 @@ interface PushNotifyPayload {
   body: string;
   request_id?: string;
   prompt_id?: string;
-  open_approvals?: boolean;
+  open_approvals: boolean;
 }
 
 interface PendingStatePayload {
