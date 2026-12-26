@@ -154,17 +154,15 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	var responseBuffer bytes.Buffer
 	fbr := &firstByteReader{reader: resp.Body, start: startTime}
 	var streamingMetadata *streamingMetadataObserver
-	captureWriters := []io.Writer{&responseBuffer}
+	capture := io.Writer(&responseBuffer)
 	if isStreaming {
 		streamingMetadata = &streamingMetadataObserver{provider: provider}
-		captureWriters[0] = streamingMetadata
+		capture = streamingMetadata
+		if headers.TabID != "" && headers.TabID != "default" && p.ipc != nil {
+			streamingMetadata.rate = &streamingRateObserver{provider: provider, tabID: headers.TabID, model: model, notifier: p.ipc}
+		}
 	}
-	if isStreaming && headers.TabID != "" && headers.TabID != "default" && p.ipc != nil {
-		captureWriters = append(captureWriters, newStreamingRateObserver(
-			provider, headers.TabID, model, p.ipc,
-		))
-	}
-	tee := io.TeeReader(fbr, io.MultiWriter(captureWriters...))
+	tee := io.TeeReader(fbr, capture)
 
 	// Copy response body to the client. Active SSE responses must flush every
 	// upstream read so provider events and keepalives reach the CLI immediately.
