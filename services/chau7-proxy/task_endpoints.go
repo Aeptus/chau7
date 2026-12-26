@@ -202,7 +202,11 @@ func (te *TaskEndpoints) HandleDismissCandidate(w http.ResponseWriter, r *http.R
 		req.TabID = "default"
 	}
 
-	dismissed, reassigned := te.tm.DismissCandidate(req.TabID, req.CandidateID, "endpoint")
+	dismissed, reassigned, err := te.tm.DismissCandidate(req.TabID, req.CandidateID, "endpoint")
+	if err != nil {
+		writeError(w, taskErrorMessage(err), "db_error", http.StatusInternalServerError)
+		return
+	}
 	writeJSON(w, DismissResponse{
 		Dismissed:       dismissed,
 		ReassignedCalls: reassigned,
