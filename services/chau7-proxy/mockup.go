@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"net/http"
 	"sync"
@@ -306,8 +305,7 @@ func (c *MockupClient) sendBatch(events []*MockupEvent) error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode >= 400 {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("mockup: server returned %d: %s", resp.StatusCode, string(respBody))
+		return fmt.Errorf("mockup: server returned %d", resp.StatusCode)
 	}
 
 	return nil
@@ -369,8 +367,7 @@ func (c *MockupClient) Health() error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("mockup: health check returned %d: %s", resp.StatusCode, string(body))
+		return fmt.Errorf("mockup: health check returned %d", resp.StatusCode)
 	}
 
 	return nil

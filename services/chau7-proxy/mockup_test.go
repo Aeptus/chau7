@@ -380,3 +380,28 @@ func TestMockupCloseStopsAdmission(t *testing.T) {
 		t.Fatal("event retained after shutdown")
 	}
 }
+
+func TestProviderErrorsOnlyReportStatus(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "provider response must stay private", http.StatusBadGateway)
+	}))
+	defer server.Close()
+	aethyme, err := NewAethymeClient(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mockup, err := NewMockupClient(server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = mockup.Close() }()
+	for want, err := range map[string]error{
+		"aethyme: health check returned 502": aethyme.Health(),
+		"mockup: health check returned 502":  mockup.Health(),
+		"mockup: server returned 502":        mockup.sendBatch([]*MockupEvent{{Type: "test"}}),
+	} {
+		if err == nil || err.Error() != want {
+			t.Errorf("want %q, got %v", want, err)
+		}
+	}
+}

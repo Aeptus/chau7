@@ -18,6 +18,7 @@ export function readSources() {
     // The attestation writer is also used to build test fixtures.
     "scripts/quality/tests/cache.test.mjs",
     "services/chau7-relay/package.json", "services/chau7-issues/package.json",
+    "services/chau7-proxy/aethyme.go",
     "services/chau7-proxy/mockup.go", "services/chau7-proxy/task.go", "services/chau7-proxy/baseline.go", "services/chau7-proxy/proxy.go", "services/chau7-proxy/db.go",
     "services/chau7-relay/tsconfig.json",
     "services/chau7-proxy/main.go", "services/chau7-proxy/pricing.go",
@@ -76,6 +77,8 @@ export function audit(sources) {
     }
     if (/^services\/.+\/src\//.test(file) && /\bcatch\s*(?:\([^)]*\))?\s*(?:=>\s*)?\{\s*\}|\.catch\(\s*\(\)\s*=>\s*\{\s*\}/.test(text))
       fail(file, "handle rejected operations");
+    if (/\/(?:mockup|aethyme)\.go$/.test(file) && /io\.ReadAll\(\w+\.Body\)/.test(text))
+      fail(file, "keep provider bodies out of errors");
     if (file.endsWith("/mockup.go") &&
         (!text.includes("defer ticker.Stop()") || !text.includes("CloseIdleConnections()") ||
          !text.includes("c.ctx.Err()"))) fail(file, "stop admission and release flusher resources");

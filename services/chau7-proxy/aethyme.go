@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"sync"
 	"time"
@@ -256,8 +255,7 @@ func (c *AethymeClient) Health() error {
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("aethyme: health check returned %d: %s", resp.StatusCode, string(body))
+		return fmt.Errorf("aethyme: health check returned %d", resp.StatusCode)
 	}
 
 	return nil
