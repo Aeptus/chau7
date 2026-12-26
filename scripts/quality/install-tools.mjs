@@ -5,6 +5,7 @@ import { execFile, execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
 const execute = promisify(execFile);
@@ -129,7 +130,7 @@ async function install() {
   fs.appendFileSync(GITHUB_PATH, bin + "\n");
 }
 
-if (import.meta.main) {
+if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
   if (process.argv.length === 4 && process.argv[2] === "--version") process.stdout.write(pinned(process.argv[3]) + "\n");
   else if (process.argv.length === 2) await install();
   else throw new Error("Expected no arguments or --version <mise key>");

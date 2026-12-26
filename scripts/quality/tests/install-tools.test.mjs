@@ -85,5 +85,8 @@ test("CI pins actions, verifies restored archives, and reserves shared writes fo
   assert.ok(restore > 0 && verify > restore && save > verify);
   assert.match(ci.slice(verify, save), /github.event_name == 'push' && github.ref == 'refs\/heads\/main'/);
   assert.match(ci, /hashFiles\('mise.toml', 'scripts\/quality\/install-tools.mjs', 'scripts\/quality\/audit-tools.lock'\)/);
+  const keys = [...ci.matchAll(/^ +key: (chau7-tools-.*)$/gm)].map(match => match[1]);
+  assert.equal(keys.length, 2);
+  assert.equal(keys[0], keys[1]);
   assert.match(ci, /CHAU7_FULL_SUITE:.*steps.plan.outputs.full/);
 });
