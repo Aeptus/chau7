@@ -2,6 +2,27 @@ import XCTest
 @testable import Chau7Core
 
 final class RemoteFrameTests: XCTestCase {
+    func testFixedHeaderWireBytes() throws {
+        let frame = RemoteFrame(type: 0x20, flags: 3, reserved: 4, tabID: 0x0102_0304,
+                                seq: 0x1020_3040_5060_7080, payload: Data([0xAA]))
+        let prefix: [UInt8] = [1, 0x20, 3, 4, 4, 3, 2, 1, 0x80, 0x70, 0x60, 0x50, 0x40, 0x30, 0x20, 0x10]
+        let bytes = Data(prefix + [1, 0, 0, 0, 0xAA])
+        XCTAssertEqual(frame.encode(), bytes)
+        XCTAssertEqual(try RemoteFrame.decode(from: bytes), frame)
+        let sliced = (Data([0]) + bytes + Data([0])).dropFirst()
+        XCTAssertEqual(try RemoteFrame.decode(from: sliced), frame)
+        XCTAssertEqual(frame.headerBytes(payloadLen: 0x1234_5678), Data(prefix + [0x78, 0x56, 0x34, 0x12]))
+    }
+
+    func testUnalignedLittleEndianReads() throws {
+        let bytes = Data([0, 1, 2, 3, 4, 5, 6, 7, 8])
+        XCTAssertEqual(try bytes.readUInt16LE(at: 1), 0x0201)
+        XCTAssertEqual(try bytes.readUInt32LE(at: 1), 0x0403_0201)
+        XCTAssertEqual(try bytes.readUInt64LE(at: 1), 0x0807_0605_0403_0201)
+        XCTAssertThrowsError(try bytes.readUInt64LE(at: Int.max))
+        XCTAssertThrowsError(try bytes.readUInt16LE(at: -1))
+    }
+
     func testEncodeDecodeRoundTrip() throws {
         let payload = Data([0x01, 0x02, 0x03, 0x04])
         let frame = RemoteFrame(
