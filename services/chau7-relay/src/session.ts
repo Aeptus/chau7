@@ -599,15 +599,7 @@ export class SessionDO {
     const now = Date.now();
     const expiresAt = (parsed.ts + TOKEN_TTL_SECONDS) * 1000;
     const result = await this.state.storage.transaction(async (transaction) => {
-      await this.expireStoredState(transaction, now);
-      const stored = (await transaction.get<Record<string, number>>(SEEN_NONCES_KEY)) ?? {};
-      // Client-controlled names must never invoke Object.prototype setters.
-      const seen: Record<string, number> = Object.create(null);
-      for (const [nonce, expiry] of Object.entries(stored)) {
-        if (Number.isFinite(expiry) && expiry + 1000 > now) {
-          seen[nonce] = expiry;
-        }
-      }
+      const { seen } = await this.expireStoredState(transaction, now);
       if (Object.hasOwn(seen, parsed.nonce)) {
         return 'replay';
       }
@@ -774,7 +766,7 @@ export class SessionDO {
     storage: DurableObjectTransaction,
     now: number,
     change?: (registrations: Record<string, PushRegistration>) => void
-  ): Promise<void> {
+  ) {
     const [pending, stored, nonces] = await Promise.all([
       storage.get<PendingStatePayload>(PENDING_STATE_KEY),
       storage.get<Record<string, PushRegistration>>(REGISTRATIONS_KEY),
@@ -784,44 +776,50 @@ export class SessionDO {
       ? Object.assign(Object.create(null), stored)
       : stored;
     if (change && registrations) change(registrations);
+    // Null prototypes keep client-provided nonce and registration IDs safe.
+    const liveRegistrations: Record<string, PushRegistration> = Object.create(null);
+    const seen: Record<string, number> = Object.create(null);
+    let livePending = pending;
     let earliest = Infinity;
     if (pending) {
       const expiry = Date.parse(pending.updated_at ?? '') + PENDING_RETENTION_MS;
       if (!Number.isFinite(expiry) || expiry <= now) {
         await storage.delete(PENDING_STATE_KEY);
+        livePending = undefined;
       } else {
         earliest = Math.min(earliest, expiry);
       }
     }
     if (registrations) {
-      const retained: Record<string, PushRegistration> = Object.create(null);
       for (const [id, registration] of Object.entries(registrations)) {
         const expiry = Date.parse(registration.updatedAt) + REGISTRATION_RETENTION_MS;
         if (Number.isFinite(expiry) && expiry > now) {
-          retained[id] = registration;
+          liveRegistrations[id] = registration;
           earliest = Math.min(earliest, expiry);
         }
       }
-      if (Object.keys(retained).length === 0) {
+      if (Object.keys(liveRegistrations).length === 0) {
         await storage.delete(REGISTRATIONS_KEY);
-      } else if (change || Object.keys(retained).length !== Object.keys(registrations).length) {
-        await storage.put(REGISTRATIONS_KEY, retained);
+      } else if (
+        change ||
+        Object.keys(liveRegistrations).length !== Object.keys(registrations).length
+      ) {
+        await storage.put(REGISTRATIONS_KEY, liveRegistrations);
       }
     }
     if (nonces) {
-      const retained: Record<string, number> = Object.create(null);
       for (const [nonce, expiry] of Object.entries(nonces)) {
         // Token validation floors time to seconds and includes ts + TTL.
         // Retain through the END of that second, including legacy entries.
         if (Number.isFinite(expiry) && expiry + 1000 > now) {
-          retained[nonce] = expiry;
+          seen[nonce] = expiry;
           earliest = Math.min(earliest, expiry + 1000);
         }
       }
-      if (Object.keys(retained).length === 0) {
+      if (Object.keys(seen).length === 0) {
         await storage.delete(SEEN_NONCES_KEY);
-      } else if (Object.keys(retained).length !== Object.keys(nonces).length) {
-        await storage.put(SEEN_NONCES_KEY, retained);
+      } else if (Object.keys(seen).length !== Object.keys(nonces).length) {
+        await storage.put(SEEN_NONCES_KEY, seen);
       }
     }
     if (Number.isFinite(earliest)) {
@@ -829,6 +827,7 @@ export class SessionDO {
     } else {
       await storage.deleteAlarm();
     }
+    return { pending: livePending, registrations: liveRegistrations, seen };
   }
 
   private async scheduleAlarmEarlier(
@@ -847,9 +846,8 @@ export class SessionDO {
 
   private async loadRegistrations(): Promise<Record<string, PushRegistration>> {
     return this.state.storage.transaction(async (storage) => {
-      await this.expireStoredState(storage, Date.now());
-      const stored = await storage.get<Record<string, PushRegistration>>(REGISTRATIONS_KEY);
-      return Object.assign(Object.create(null), stored ?? {});
+      const { registrations } = await this.expireStoredState(storage, Date.now());
+      return registrations;
     });
   }
 
@@ -865,9 +863,9 @@ export class SessionDO {
 
   private async loadPendingState(): Promise<PendingStatePayload> {
     return this.state.storage.transaction(async (storage) => {
-      await this.expireStoredState(storage, Date.now());
+      const { pending } = await this.expireStoredState(storage, Date.now());
       return (
-        (await storage.get<PendingStatePayload>(PENDING_STATE_KEY)) ?? {
+        pending ?? {
           approvals: [],
           interactive_prompts: [],
           updated_at: new Date(0).toISOString()

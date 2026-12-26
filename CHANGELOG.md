@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The relay reuses live records from expiry checks instead of reading them a second time.
+
 - Push notifications now fetch the APNs provider token once per notification across all recipients.
 
 - The relay releases oversized request bodies and unused internal responses promptly.

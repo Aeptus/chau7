@@ -203,3 +203,12 @@ test("relay credential parsing stays in the auth adapter", () => {
   assert.match(audit({ [file]: "request.headers.get('Authorization')" }).join(), /share relay bearer/);
   assert.deepEqual(audit({ [file]: "extractBearerToken(request)" }), []);
 });
+
+test("relay fan-out and expiry do not repeat I/O", () => {
+  const file = "services/chau7-relay/src/session.ts";
+  const code = readSources()[file];
+  const repeated = code.replace("return registrations;", "return await storage.get(REGISTRATIONS_KEY);");
+  assert.match(audit({ [file]: repeated }).join(), /reuse retained/);
+  const perRecipient = code.replace("const host =", "await this.getAPNSToken(team, key); const host =");
+  assert.match(audit({ [file]: perRecipient }).join(), /one provider token/);
+});
