@@ -196,3 +196,9 @@ test("normalized Worker imports stay inside their layer and follow directory ind
     assert.match(audit({ [root + "util.ts"]: "import '" + specifier + "'" }).join(), /unexpected worker import/);
   }
 });
+
+test("relay credential parsing stays in the auth adapter", () => {
+  const file = "services/chau7-relay/src/worker.ts";
+  assert.match(audit({ [file]: "request.headers.get('Authorization')" }).join(), /share relay bearer/);
+  assert.deepEqual(audit({ [file]: "extractBearerToken(request)" }), []);
+});
