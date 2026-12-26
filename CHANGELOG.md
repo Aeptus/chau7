@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Task summaries and assessments now apply the same call, token and cost totals.
+
 - The relay checks restored WebSocket metadata before authorizing devices, updating phone access or routing viewers.
 
 - Clarified both settings required to opt into unauthenticated relay access in local development.
