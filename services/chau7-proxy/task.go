@@ -424,11 +424,7 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 	if err != nil {
 		return fmt.Errorf("read task metrics: %w", err)
 	}
-	if metrics != nil {
-		task.TotalAPICalls = metrics.TotalCalls
-		task.TotalTokens = metrics.TotalTokens
-		task.TotalCostUSD = metrics.TotalCost
-	}
+	task.applyMetrics(*metrics)
 
 	// Save assessment
 	assessment := &TaskAssessment{
@@ -458,7 +454,7 @@ func (tm *TaskManager) AssessTask(taskID string, approved bool, note string) err
 	// v1.2: Forward to Mockup analytics
 	if tm.mockup != nil {
 		var baseline *BaselineEstimate
-		if baselineMetrics != nil && baselineMetrics.BaselineCallCount > 0 {
+		if baselineMetrics.BaselineCallCount > 0 {
 			baseline = &BaselineEstimate{
 				TotalTokens: baselineMetrics.BaselineTotalTokens,
 				TokensSaved: baselineMetrics.TokensSaved,
@@ -494,6 +490,12 @@ func (task *Task) snapshot() *Task {
 	return &result
 }
 
+func (task *Task) applyMetrics(metrics TaskMetrics) {
+	task.TotalAPICalls = metrics.TotalCalls
+	task.TotalTokens = metrics.TotalTokens
+	task.TotalCostUSD = metrics.TotalCost
+}
+
 // GetCurrentTask returns the current task for a tab
 func (tm *TaskManager) GetCurrentTask(tabID string) *Task {
 	tm.mu.RLock()
@@ -503,12 +505,11 @@ func (tm *TaskManager) GetCurrentTask(tabID string) *Task {
 	if task != nil && task.State == TaskStateActive {
 		// Update metrics
 		metrics, err := tm.db.GetTaskMetrics(task.ID)
-		reportTaskError("GetTaskMetrics", err)
-		if metrics != nil {
-			task.TotalAPICalls = metrics.TotalCalls
-			task.TotalTokens = metrics.TotalTokens
-			task.TotalCostUSD = metrics.TotalCost
+		if err != nil {
+			reportTaskError("GetTaskMetrics", err)
+			return task
 		}
+		task.applyMetrics(*metrics)
 	}
 	return task
 }

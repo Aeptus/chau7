@@ -174,3 +174,10 @@ test("service clients report status without raw provider bodies", () => {
   assert.match(audit({ [file]: "body, _ := io.ReadAll(resp.Body)" }).join(), /provider bodies/);
   assert.deepEqual(audit({ [file]: "json.NewDecoder(resp.Body).Decode(&pack)" }), []);
 });
+
+test("assessment consumes aggregate values after handling query errors", () => {
+  const file = "services/chau7-proxy/task.go";
+  const code = readSources()[file];
+  const guard = "if metrics != nil { task.applyMetrics(*metrics) }";
+  assert.match(audit({ [file]: code.replace("task.applyMetrics(*metrics)", guard) }).join(), /successful task aggregates/);
+});
