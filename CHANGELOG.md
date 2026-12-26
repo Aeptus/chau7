@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Proxy routing avoids redundant header reads. HTTP and WebSocket forwarding now filter mixed-case correlation headers consistently.
+
 - Daily statistics use the existing timestamp index. Recent-call reads preserve nullable counters with fewer temporary allocations.
 
 - The relay counts live replay entries while expiring them and shares the same pruning logic with push registrations.

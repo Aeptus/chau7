@@ -686,7 +686,7 @@ func TestCopyHeaders(t *testing.T) {
 	src.Add("X-Multi", "val1")
 	src.Add("X-Multi", "val2")
 
-	copyHeaders(src, dst)
+	copyHeaders(src, dst, false)
 
 	if dst.Get("Authorization") != "Bearer token" {
 		t.Error("Authorization not copied")
@@ -808,5 +808,24 @@ func TestRequestDetails(t *testing.T) {
 		if len(preview) != size {
 			t.Fatalf("verbose=%t length=%d", verbose, len(preview))
 		}
+	}
+}
+
+func TestForwardHeaders(t *testing.T) {
+	src := http.Header{
+		"x-chau7-session": {"private"},
+		"X-CHAU7-PROJECT": {"private"},
+		"connection":      {"close"},
+		"cookie":          {"a", "b"},
+	}
+	dst := http.Header{"Cookie": {"first"}}
+	copyHeaders(src, dst, true)
+	src["cookie"][0] = "changed"
+	if len(dst) != 1 || strings.Join(dst.Values("Cookie"), ",") != "first,a,b" {
+		t.Errorf("forwarded headers %v", dst)
+	}
+	StripCorrelationHeaders(src)
+	if len(src) != 2 {
+		t.Errorf("WebSocket forwarded private headers %v", src)
 	}
 }
