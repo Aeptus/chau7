@@ -133,6 +133,19 @@ for target in "${targets[@]}"; do
         echo "Missing Rust target $target. Install it with: rustup target add $target" >&2
         exit 1
     fi
+    # CI restores only exact source/toolchain hits. Reuse thin simulator
+    # archives independently so a native build can consume a universal cache.
+    slice=arm64
+    if [[ "$target" == x86_64-apple-ios ]]; then slice=x86_64; fi
+    cached="${CHAU7_IOS_ARCHIVES:-}/${SDK_NAME:-}/$deployment_target/$target.a"
+    if [[ -n "${CHAU7_IOS_ARCHIVES:-}" && -n "${SDK_NAME:-}" &&
+          "$platform" == iphonesimulator && "$configuration" == Debug &&
+          -z "${RUSTFLAGS:-}${CARGO_ENCODED_RUSTFLAGS:-}" &&
+          -z "${CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS:-}${CARGO_TARGET_X86_64_APPLE_IOS_RUSTFLAGS:-}" &&
+          -s "$cached" ]] && lipo "$cached" -verify_arch "$slice"; then
+        libraries+=("$cached")
+        continue
+    fi
     build_target "$target"
     libraries+=("$CARGO_TARGET_DIR/$target/$build_mode/libchau7_terminal.a")
 done
