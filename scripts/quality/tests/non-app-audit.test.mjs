@@ -36,6 +36,7 @@ test("worker rules reject unsafe indexing, split writes, unbounded payloads and 
   for (const [file, before, after, issue] of [
     ["relay/tsconfig.json", '"noUncheckedIndexedAccess": true', '"noUncheckedIndexedAccess": false', "indexing"],
     ["relay/src/session.ts", "const response = await stub.fetch(", "await stub.fetch(", "release unused"],
+    ["relay/src/session.ts", "await readJsonBody(response)", "await response.json()", "bound relay payload"],
     ["relay/src/session.ts", "this.changeRegistrations(", "this.saveRegistrations(", "one transaction"],
     ["relay/src/session.ts", "Promise.all([", "sequential([", "expiry reads"],
     ["relay/src/session.ts", "status >= 200 && status < 300", "status < 400", "push outcomes"],
