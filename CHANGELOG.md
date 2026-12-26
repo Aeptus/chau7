@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- On iPhone, evicting buffered telemetry also clears its retry count.
+
 - Task naming reuses a compiled expression to reduce work on each prompt.
 
 - Direct proxy event and recent call reads enforce the existing 200-row page limit.
