@@ -226,6 +226,44 @@ export function classifyFrontendImpact(files) {
   };
 }
 
+// Use Cargo's resolved IDs, including renamed, build and dev dependencies.
+// An empty selection means the caller must test the entire workspace.
+export function affectedRustPackages(metadata, files) {
+  const members = metadata?.workspace_members;
+  const nodes = metadata?.resolve?.nodes;
+  if (!Array.isArray(members) || !Array.isArray(nodes) ||
+      !Array.isArray(metadata.packages) || typeof metadata.workspace_root !== "string") return [];
+  const packages = new Map(metadata.packages.map(pkg => [pkg.id, pkg]));
+  const consumers = new Map(nodes.map(node => [node.id, []]));
+  const owners = new Map();
+  for (const id of members) {
+    const pkg = packages.get(id);
+    if (!consumers.has(id) || !pkg?.name || !pkg.manifest_path) return [];
+    const dir = path.relative(metadata.workspace_root, path.dirname(pkg.manifest_path));
+    if (!dir || dir.includes(path.sep) || owners.has(dir)) return [];
+    owners.set(dir, id);
+  }
+  const affected = new Set();
+  for (const file of files) {
+    const owner = owners.get(/^crates\/([^/]+)\/(?:src|tests)\/.+\.rs$/.exec(file)?.[1]);
+    if (!owner) return [];
+    affected.add(owner);
+  }
+  for (const node of nodes) {
+    if (!Array.isArray(node.dependencies)) return [];
+    for (const dep of node.dependencies) {
+      if (!consumers.has(dep)) return [];
+      consumers.get(dep).push(node.id);
+    }
+  }
+  // Iterating a Set also visits newly discovered consumers and terminates on cycles.
+  for (const id of affected) {
+    for (const consumer of consumers.get(id)) affected.add(consumer);
+  }
+  const selected = members.filter(id => affected.has(id));
+  return selected.length === members.length ? [] : selected.map(id => packages.get(id).name).sort();
+}
+
 export function classifyBackendImpact(files) {
   const groups = new Set();
   for (const file of files) {

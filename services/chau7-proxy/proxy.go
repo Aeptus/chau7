@@ -58,6 +58,21 @@ func newUpstreamHTTPClient() *http.Client {
 	}
 }
 
+// Limit the initial reservation from untrusted Content-Length headers. Larger
+// and chunked bodies keep the existing read-to-EOF path without a size limit.
+const maxBodyReservation = 1 << 20
+
+func readProxyRequest(r *http.Request) ([]byte, error) {
+	if r.ContentLength <= bytes.MinRead || r.ContentLength > maxBodyReservation {
+		return io.ReadAll(r.Body)
+	}
+	var body bytes.Buffer
+	// ReadFrom needs MinRead bytes free to check EOF without growing again.
+	body.Grow(int(r.ContentLength) + bytes.MinRead)
+	_, err := body.ReadFrom(r.Body)
+	return body.Bytes(), err
+}
+
 // ServeHTTP handles incoming HTTP requests
 func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if err := applyPathCorrelation(r); err != nil {
@@ -80,7 +95,7 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	headers := ExtractCorrelationHeaders(r)
 
 	// Read request body
-	bodyBytes, err := io.ReadAll(r.Body)
+	bodyBytes, err := readProxyRequest(r)
 	if err != nil {
 		http.Error(w, "Failed to read request body", http.StatusBadRequest)
 		return
@@ -161,6 +176,8 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if headers.TabID != "" && headers.TabID != "default" && p.ipc != nil && p.ipc.socketPath != "" {
 			streamingMetadata.rate = &streamingRateObserver{provider: provider, tabID: headers.TabID, model: model, notifier: p.ipc}
 		}
+	} else if resp.Body != http.NoBody && resp.ContentLength > 0 && resp.ContentLength <= maxBodyReservation {
+		responseBuffer.Grow(int(resp.ContentLength))
 	}
 	tee := io.TeeReader(fbr, capture)
 

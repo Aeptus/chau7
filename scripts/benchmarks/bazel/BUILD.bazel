@@ -1,0 +1,43 @@
+# The runner copies this file and verified Rust sources to a disposable workspace.
+[
+    genrule(
+        name = crate,
+        srcs = glob([crate + "/**"]),
+        outs = ["lib" + crate + ".rlib"],
+        cmd = """
+            "$$RUSTC" --crate-type rlib --edition 2021 --crate-name {name} \
+                --cfg 'feature="std"' --cfg 'feature="alloc"' {features} \
+                {name}/src/lib.rs -o "$@"
+        """.format(
+            name = crate,
+            features = "--cfg 'feature=\"simd-unsafe\"'" if crate == "base64" else "",
+        ),
+    )
+    for crate in ["base64", "log", "memchr"]
+]
+
+genrule(
+    name = "graphics",
+    srcs = ["graphics.rs", ":base64", ":log", ":memchr"],
+    outs = ["graphics_tests"],
+    cmd = """
+        "$$RUSTC" --test --edition 2024 $(location graphics.rs) -o "$@" \
+            --extern base64=$(location :base64) \
+            --extern log=$(location :log) \
+            --extern memchr=$(location :memchr)
+    """,
+)
+
+genrule(
+    name = "check",
+    srcs = [":graphics"],
+    outs = ["result.txt"],
+    # Drop nondeterministic elapsed time from the cached test transcript.
+    cmd = """
+        set -o pipefail
+        $(location :graphics) --test-threads=1 | sed 's/; finished in [0-9.]*s$$//' > $@ || {
+            cat $@ >&2
+            exit 1
+        }
+    """,
+)
