@@ -14,7 +14,12 @@ test("Xcode declares its archive, both linker paths and current Rust source set"
   const inputs = { sources: {}, images: [], resources: {}, project, rustInputs, rustSources };
   assert.deepEqual(audit(inputs), []);
   assert.match(audit({ ...inputs, project: project.replace("libchau7_terminal.a", "build.stamp") }).join(), /incremental Rust/);
-  assert.equal(project.match(/LIBRARY_SEARCH_PATHS = \([^;]*"\$\(CHAU7_RUST_LIB_DIR\)"/g)?.length, 2);
+  // Xcode expands an unquoted ARCHS list into two -L arguments, even
+  // though the script output is a single arm64_x86_64 directory.
+  const quoted = String.raw`"\"$(CHAU7_RUST_LIB_DIR)\""`;
+  const paths = [...project.matchAll(/LIBRARY_SEARCH_PATHS = \(([^;]*)\);/g)];
+  assert.equal(paths.length, 2);
+  for (const [, list] of paths) assert.ok(list.includes(quoted), list);
   const outputs = [...project.matchAll(/CHAU7_RUST_LIB_DIR = "([^"]+)";/g)];
   assert.equal(outputs.length, 2);
   for (const [, value] of outputs) {
