@@ -35,7 +35,14 @@ jobs:
           node scripts/quality/check-go-unused.mjs
           node scripts/quality/check-exports.mjs
 
+      - name: Plan checks for the tested pull request
+        id: plan
+        env:
+          CHAU7_PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/quality/runner.mjs --mode=prepush --plan
+
       - name: Prepare an iOS simulator for the selected Xcode
+        if: steps.plan.outputs.simulator == 'true'
         run: node scripts/quality/ios-simulator.mjs
 
       - name: Enable pnpm
@@ -118,6 +125,9 @@ jobs:
           echo "CHAU7_TEST_PYTHON=$RUNNER_TEMP/chau7-test-python/bin/python3" >> "$GITHUB_ENV"
 
       - name: Run affected and full-suite quality gates
+        env:
+          CHAU7_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          CHAU7_PR_GATES: ${{ steps.plan.outputs.gates }}
         run: pnpm quality:prepush
 
       - name: Stage the pull request diff for staged gates

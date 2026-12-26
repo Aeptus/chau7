@@ -135,18 +135,22 @@ export function isGeneratedArtifact(file) {
 }
 
 export function filterQualityPaths(files) {
-  return [...new Set(files.map((file) => file.trim()).filter(Boolean))]
+  return [...new Set(files.filter(Boolean))]
     .map((file) => file.replaceAll(path.sep, "/"))
     .filter((file) => !isIgnoredQualityPath(file))
     .sort();
 }
 
-export function discoverStagedFiles(root = repoRoot()) {
-  const output = execFileSync(gitExecutable(), ["diff", "--cached", "--name-only", "--diff-filter=ACMR"], {
-    cwd: root,
-    encoding: "utf8",
+function diffPaths(root, args) {
+  // Routing needs both sides of renames. Formatters only need paths in the index.
+  const output = execFileSync(gitExecutable(), ["diff", "--no-renames", "--name-only", "-z", ...args, "--"], {
+    cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024,
   });
-  return filterQualityPaths(output.split(/\r?\n/));
+  return filterQualityPaths(output.split("\0"));
+}
+
+export function discoverStagedFiles(root = repoRoot()) {
+  return diffPaths(root, ["--cached", "--diff-filter=ACMT"]);
 }
 
 export function parsePrepushUpdates(input) {
@@ -276,11 +280,7 @@ export function resolveFallbackBase(root = repoRoot()) {
 
 export function changedFilesBetween(base, head = "HEAD", root = repoRoot()) {
   if (!base || !head) return [];
-  const output = execFileSync(gitExecutable(), ["diff", "--name-only", "--diff-filter=ACMR", `${base}..${head}`], {
-    cwd: root,
-    encoding: "utf8",
-  });
-  return filterQualityPaths(output.split(/\r?\n/));
+  return diffPaths(root, [base, head]);
 }
 
 function mergeBase(left, right, root = repoRoot()) {

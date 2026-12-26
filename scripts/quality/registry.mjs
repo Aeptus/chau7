@@ -58,7 +58,7 @@ function stagedFileList(context, predicate) {
 }
 
 function changedFileList(context, predicate) {
-  return context.changedFiles.filter(predicate);
+  return context.changedFiles.filter((file) => predicate(file) && fs.existsSync(path.join(context.root, file)));
 }
 
 function packageForJsFile(file) {
