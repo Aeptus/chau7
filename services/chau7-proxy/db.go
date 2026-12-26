@@ -207,11 +207,9 @@ func (r *APICallRecord) insert(stmt *sql.Stmt, correlation ...any) (int64, error
 	return result.LastInsertId()
 }
 
-// GetDailyStats returns aggregated stats for today
-func (d *Database) GetDailyStats() (*DailyStats, error) {
-	today := time.Now().UTC().Format("2006-01-02")
-
-	row := d.db.QueryRow(`
+// Include adjacent calendar dates for RFC3339 offsets crossing midnight.
+// The range uses the timestamp index before date() checks the exact UTC day.
+const dailyStatsQuery = `
 		SELECT
 			COUNT(*) as call_count,
 			COALESCE(SUM(input_tokens), 0) as total_input,
@@ -219,8 +217,13 @@ func (d *Database) GetDailyStats() (*DailyStats, error) {
 			COALESCE(SUM(cost_usd), 0) as total_cost,
 			COALESCE(AVG(latency_ms), 0) as avg_latency
 		FROM api_calls
-		WHERE date(timestamp) = ?
-	`, today)
+		WHERE timestamp >= date(?1, '-1 day') AND timestamp < date(?1, '+2 days')
+		  AND date(timestamp) = ?1
+	`
+
+// GetDailyStats returns aggregated stats for today
+func (d *Database) GetDailyStats() (*DailyStats, error) {
+	row := d.db.QueryRow(dailyStatsQuery, time.Now().UTC().Format(time.DateOnly))
 
 	var stats DailyStats
 	err := row.Scan(
@@ -268,82 +271,31 @@ func (d *Database) GetRecentCalls(limit int) ([]APICallRecord, error) {
 	defer func() { _ = rows.Close() }()
 
 	var records []APICallRecord
+	var pricing, message sql.NullString
+	var timestamp string
 	for rows.Next() {
-		var r APICallRecord
-		var provider string
-		var timestamp string
-		var inputTokens sql.NullInt64
-		var outputTokens sql.NullInt64
-		var cacheCreationInputTokens sql.NullInt64
-		var cacheReadInputTokens sql.NullInt64
-		var reasoningOutputTokens sql.NullInt64
-		var costUSD sql.NullFloat64
-		var pricingVersion sql.NullString
-		var errorMsg sql.NullString
-
-		err := rows.Scan(
-			&r.SessionID,
-			&provider,
-			&r.Model,
-			&r.Endpoint,
-			&inputTokens,
-			&outputTokens,
-			&cacheCreationInputTokens,
-			&cacheReadInputTokens,
-			&reasoningOutputTokens,
-			&r.LatencyMs,
-			&r.TTFTMs,
-			&r.StatusCode,
-			&costUSD,
-			&pricingVersion,
-			&timestamp,
-			&errorMsg,
-		)
+		if records == nil {
+			records = make([]APICallRecord, 0, limit)
+		}
+		records = append(records, APICallRecord{})
+		r := &records[len(records)-1]
+		// Scanning into pointer fields keeps SQL NULL distinct from reported zero.
+		err := rows.Scan(&r.SessionID, &r.Provider, &r.Model, &r.Endpoint,
+			&r.InputTokens, &r.OutputTokens, &r.CacheCreationInputTokens,
+			&r.CacheReadInputTokens, &r.ReasoningOutputTokens, &r.LatencyMs,
+			&r.TTFTMs, &r.StatusCode, &r.CostUSD, &pricing, &timestamp, &message)
 		if err != nil {
 			return nil, err
 		}
-
-		r.Provider = Provider(provider)
-		r.Timestamp, err = time.Parse(time.RFC3339, timestamp)
+		r.PricingVersion, r.ErrorMessage = pricing.String, message.String
+		layout := time.RFC3339
+		if len(timestamp) > 10 && timestamp[10] == ' ' {
+			layout = time.DateTime // SQLite datetime('now') uses a UTC space separator.
+		}
+		r.Timestamp, err = time.Parse(layout, timestamp)
 		if err != nil {
-			// SQLite's datetime('now') default uses a UTC space-separated value.
-			r.Timestamp, err = time.Parse(time.DateTime, timestamp)
-			if err != nil {
-				return nil, fmt.Errorf("parse API call timestamp: %w", err)
-			}
+			return nil, fmt.Errorf("parse API call timestamp: %w", err)
 		}
-		if inputTokens.Valid {
-			value := int(inputTokens.Int64)
-			r.InputTokens = &value
-		}
-		if outputTokens.Valid {
-			value := int(outputTokens.Int64)
-			r.OutputTokens = &value
-		}
-		if cacheCreationInputTokens.Valid {
-			value := int(cacheCreationInputTokens.Int64)
-			r.CacheCreationInputTokens = &value
-		}
-		if cacheReadInputTokens.Valid {
-			value := int(cacheReadInputTokens.Int64)
-			r.CacheReadInputTokens = &value
-		}
-		if reasoningOutputTokens.Valid {
-			value := int(reasoningOutputTokens.Int64)
-			r.ReasoningOutputTokens = &value
-		}
-		if costUSD.Valid {
-			value := costUSD.Float64
-			r.CostUSD = &value
-		}
-		if pricingVersion.Valid {
-			r.PricingVersion = pricingVersion.String
-		}
-		if errorMsg.Valid {
-			r.ErrorMessage = errorMsg.String
-		}
-
-		records = append(records, r)
 	}
 
 	return records, rows.Err()

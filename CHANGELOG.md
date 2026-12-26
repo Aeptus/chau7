@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Daily statistics use the existing timestamp index. Recent-call reads preserve nullable counters with fewer temporary allocations.
+
 - The relay counts live replay entries while expiring them and shares the same pruning logic with push registrations.
 
 - The proxy skips rate calculations when notifications are disabled and avoids decoding Anthropic deltas that cannot contain accounting fields.
