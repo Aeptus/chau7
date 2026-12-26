@@ -62,6 +62,13 @@ type Task struct {
 	TotalCostUSD  float64 `json:"total_cost_usd"`
 }
 
+// Shared by the calls that started in a single grace period. Only the manager
+// reads or resolves this handle, under its lock. Late calls keep no history.
+type pendingAssignment struct {
+	tabID  string
+	taskID string
+}
+
 // TaskCandidate represents a pending task that may be confirmed
 type TaskCandidate struct {
 	ID             string      `json:"candidate_id"`
@@ -76,6 +83,7 @@ type TaskCandidate struct {
 
 	// Calls made during candidate grace period (for potential reassignment)
 	PendingCallIDs []string `json:"-"`
+	assignment     *pendingAssignment
 }
 
 // TaskManager manages task lifecycle across all tabs
@@ -132,8 +140,8 @@ func (tm *TaskManager) SetMockupClient(mockup *MockupClient) {
 }
 
 // ProcessAPICall handles task lifecycle for an incoming API call
-// Returns the task ID to associate with this call
-func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview string) (string, error) {
+// Return the tracking label and an optional handle for an in-flight call.
+func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview string) (string, *pendingAssignment, error) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
 
@@ -143,7 +151,7 @@ func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview
 	// Handle dismiss candidate header
 	if headers.DismissCandidate != "" {
 		if _, _, err := tm.dismissCandidateLocked(tabID, headers.DismissCandidate, "header"); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 
@@ -153,7 +161,7 @@ func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview
 	// Manual starts bypass candidate creation but still record activity.
 	if headers.NewTask {
 		if _, err := tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, promptPreview); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	} else if trigger != "" {
 		tm.createCandidateLocked(tabID, headers, trigger, promptPreview)
@@ -168,14 +176,14 @@ func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview
 	if candidate := tm.candidates[tabID]; candidate != nil {
 		// During grace period, calls are provisionally assigned to candidate
 		// They'll be reassigned if candidate is dismissed
-		return "candidate:" + candidate.ID, nil
+		return "candidate:" + candidate.ID, candidate.assignment, nil
 	}
 
 	if task := tm.tasks[tabID]; task != nil && task.State == TaskStateActive {
-		return task.ID, nil
+		return task.ID, nil, nil
 	}
 
-	return "", nil // No active task
+	return "", nil, nil // No active task
 }
 
 // detectTrigger checks if any trigger condition is met
@@ -225,6 +233,7 @@ func (tm *TaskManager) createCandidateLocked(tabID string, headers *CorrelationH
 		GracePeriodEnd: now.Add(tm.gracePeriod),
 		CreatedAt:      now,
 		PendingCallIDs: []string{},
+		assignment:     &pendingAssignment{tabID: tabID},
 	}
 
 	tm.candidates[tabID] = candidate
@@ -297,6 +306,7 @@ func (tm *TaskManager) activateCandidateLocked(tabID string, candidate *TaskCand
 	if err := tm.publishTaskLocked(task, candidate.PendingCallIDs); err != nil {
 		return nil, err
 	}
+	candidate.assignment.taskID = task.ID
 	return task, nil
 }
 
@@ -331,6 +341,7 @@ func (tm *TaskManager) dismissCandidateLocked(tabID, candidateID, method string)
 		if err := tm.db.updateCallTasks(candidate.PendingCallIDs, prevTask.ID); err != nil {
 			return false, 0, fmt.Errorf("reassign dismissed calls: %w", err)
 		}
+		candidate.assignment.taskID = prevTask.ID
 	}
 
 	// Emit dismissed event
@@ -506,6 +517,7 @@ func (tm *TaskManager) GetCandidate(tabID string) *TaskCandidate {
 		return nil
 	}
 	result := *candidate
+	result.assignment = nil
 	result.PendingCallIDs = slices.Clone(candidate.PendingCallIDs)
 	return &result
 }
@@ -610,14 +622,22 @@ func (tm *TaskManager) checkGracePeriods() {
 	tm.scheduleGraceCheckLocked()
 }
 
-// AddPendingCall associates an API call with a pending candidate
-func (tm *TaskManager) AddPendingCall(tabID, callID string) {
+// finishPendingCall serializes completion against confirmation and dismissal.
+// A replacement in the same tab cannot claim an earlier candidate's calls.
+func (tm *TaskManager) finishPendingCall(assignment *pendingAssignment, callID string) (string, error) {
 	tm.mu.Lock()
 	defer tm.mu.Unlock()
-
-	if candidate := tm.candidates[tabID]; candidate != nil {
-		candidate.PendingCallIDs = append(candidate.PendingCallIDs, callID)
+	if current := tm.candidates[assignment.tabID]; current != nil && current.assignment == assignment {
+		current.PendingCallIDs = append(current.PendingCallIDs, callID)
+		return "", nil
 	}
+	if assignment.taskID == "" {
+		return "", nil
+	}
+	if err := tm.db.updateCallTasks([]string{callID}, assignment.taskID); err != nil {
+		return "", fmt.Errorf("assign late call: %w", err)
+	}
+	return assignment.taskID, nil
 }
 
 // TaskAssessment records the outcome of a task

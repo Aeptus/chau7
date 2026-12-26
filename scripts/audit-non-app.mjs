@@ -85,6 +85,8 @@ export function audit(sources) {
          !text.includes("c.ctx.Err()"))) fail(file, "stop admission and release flusher resources");
     if (file.endsWith("/proxy.go") && /\btls\.Dial\(/.test(text))
       fail(file, "use a cancellable TLS dial");
+    if (file.endsWith("/proxy.go") && /\.AddPendingCall\(\w+\.TabID,/.test(text))
+      fail(file, "bind pending calls to their original candidate");
     if (file.endsWith("/proxy.go") && /,\s*_\s*:=\s*\w+\.taskManager\.ProcessAPICall\(/.test(text))
       fail(file, "report task tracking failures");
     if (file.endsWith("/task.go")) {
