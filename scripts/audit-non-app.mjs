@@ -10,7 +10,7 @@ export function readSources() {
   const sources = {};
   const read = file => { sources[file] = fs.readFileSync(path.join(root, file), "utf8"); };
   for (const dir of ["scripts/quality", "scripts/git", "services/chau7-relay/src", "services/chau7-issues/src"]) {
-    for (const name of fs.readdirSync(path.join(root, dir))) {
+    for (const name of fs.readdirSync(path.join(root, dir), { recursive: dir.endsWith("/src") })) {
       if (/\.(mjs|js|ts)$/.test(name)) read(dir + "/" + name);
     }
   }
@@ -156,7 +156,8 @@ export function audit(sources) {
     }
     if (file.endsWith("/package.json")) {
       const pkg = JSON.parse(text);
-      if (!pkg.private || Object.keys(pkg.dependencies ?? {}).length) {
+      const runtime = [pkg.dependencies, pkg.optionalDependencies, pkg.peerDependencies];
+      if (!pkg.private || runtime.some(group => Object.keys(group ?? {}).length)) {
         fail(file, "review the worker's zero runtime dependency budget");
       }
     }
