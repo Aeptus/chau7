@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Removed raw provider and token verification errors from relay and issue intake logs.
+
 - Enabled unused-variable checks for the relay and narrowed internal notification and viewer exports.
 
 - Kept relay authentication and flow control helpers private to their modules.
