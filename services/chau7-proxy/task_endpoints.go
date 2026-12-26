@@ -7,6 +7,14 @@ import (
 	"time"
 )
 
+func taskErrorMessage(err error) string {
+	if domain, ok := err.(*TaskError); ok {
+		return domain.Error()
+	}
+	reportTaskError("TaskEndpoint", err)
+	return "task operation failed"
+}
+
 // TaskEndpoints handles HTTP endpoints for task management
 type TaskEndpoints struct {
 	tm *TaskManager
@@ -167,7 +175,7 @@ func (te *TaskEndpoints) HandleStartTask(w http.ResponseWriter, r *http.Request)
 
 	task, err := te.tm.StartTask(req.TabID, req.TaskName, req.CandidateID)
 	if err != nil {
-		writeError(w, err.Error(), "start_failed", http.StatusBadRequest)
+		writeError(w, taskErrorMessage(err), "start_failed", http.StatusBadRequest)
 		return
 	}
 
@@ -220,7 +228,7 @@ func (te *TaskEndpoints) HandleAssessTask(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := te.tm.AssessTask(req.TaskID, req.Approved, req.Note); err != nil {
-		writeError(w, err.Error(), "assess_failed", http.StatusBadRequest)
+		writeError(w, taskErrorMessage(err), "assess_failed", http.StatusBadRequest)
 		return
 	}
 
@@ -295,7 +303,7 @@ func (te *TaskEndpoints) HandleUpdateTaskName(w http.ResponseWriter, r *http.Req
 	}
 
 	if err := te.tm.UpdateTaskName(req.TaskID, req.NewName); err != nil {
-		writeError(w, err.Error(), "update_failed", http.StatusBadRequest)
+		writeError(w, taskErrorMessage(err), "update_failed", http.StatusBadRequest)
 		return
 	}
 
