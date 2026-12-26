@@ -22,7 +22,7 @@ Check an audit only after discovery, a demonstrated fast gate, remediation in 3�
 
 ## Wave 4 · Latency, CPU and memory
 - [x] #2 Memory leaks and resource cleanup (Yellow)
-- [ ] #3 Data fetching and sequential I/O (Yellow)
+- [x] #3 Data fetching and sequential I/O (Yellow)
 - [ ] #6 Over-fetching and payload bloat (Green)
 - [ ] #10 CPU hotspots and render thrashing (Yellow)
 - [ ] #15 Cache invalidation, stampedes and bounds (Yellow)
@@ -177,3 +177,9 @@ B–D · Gate caught duplicate creation in 86 ms. Proxy and static tests passed.
 A · mockup.go:85–105,340–350 accepts events after the flusher exits and leaves idle HTTP connections open. Medium risk of retained events. Serialize cancellation with admission, reject late sends and close idle connections after the final flush. Existing ticker stop, task timer Close and response body defers retained. proxy.go:535 uses an unbounded TLS dial before hijack. Bound only setup and honor incoming cancellation, without limiting established streams.
 
 B–D · Gate rejected both sites in 105 ms. Proxy and fixture tests passed including repeat Close and rejected post-close sends. Lock is released before waiting, final flush preserved. TLS setup limited to 30 seconds with no established tunnel deadline.
+
+## #3 · I/O cascades — services/chau7-proxy
+
+A · task.go:310–312,339–341 runs one update per pending call inside the manager lock. db.go:665 binds a single ID. High latency risk for large candidate batches. Use one parameterized SQLite update over json_each with the same decimal row identifiers. Preserve serial ordering of manager writes and network handshake dependencies. Do not parallelize transactions.
+
+B–D · Gate flagged pending writes in 77 ms. Full proxy tests and static single-Exec assertion passed. More than 1,000 bound values including duplicate and malformed IDs preserved unrelated rows. Review confirmed both callers use the same assignment and no change in lock order.
