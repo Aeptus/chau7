@@ -41,10 +41,10 @@ test('other statuses never remove', () => {
 });
 
 test('parseApnsReason extracts the reason field', () => {
-  assert.equal(parseApnsReason('{"reason":"BadDeviceToken"}'), 'BadDeviceToken');
+  assert.equal(parseApnsReason({ reason: 'BadDeviceToken' }), 'BadDeviceToken');
   assert.equal(parseApnsReason(''), undefined);
   assert.equal(parseApnsReason('not json'), undefined);
-  assert.equal(parseApnsReason('{"foo":"bar"}'), undefined);
+  assert.equal(parseApnsReason({ reason: 7 }), undefined);
 });
 
 test('buildApnsPayload is an alert push without the silent-push flag', () => {

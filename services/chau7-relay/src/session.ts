@@ -559,13 +559,9 @@ export class SessionDO {
     if (request.method !== 'POST') {
       return new Response('Method Not Allowed', { status: 405, headers: { Allow: 'POST' } });
     }
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return new Response('Invalid JSON', { status: 400 });
-    }
-    const deviceId = shareDeviceId(body);
+    const body = await readJsonBody(request);
+    if (!body.ok) return new Response('Invalid JSON', { status: 400 });
+    const deviceId = shareDeviceId(body.value);
     if (!deviceId) {
       return new Response('Missing device_id', { status: 400 });
     }
@@ -956,13 +952,9 @@ export class SessionDO {
 
     let reason: string | undefined;
     if (response.status >= 400) {
-      let text = '';
-      try {
-        text = await response.text();
-      } catch {
-        // APNs body unavailable; status alone is still logged below.
-      }
-      reason = parseApnsReason(text);
+      const feedback = await readJsonBody(response);
+      // Status alone still drives retry and removal for unreadable feedback.
+      reason = feedback.ok ? parseApnsReason(feedback.value) : undefined;
       if (reason === 'TooManyProviderTokenUpdates') {
         await this.reportProviderTokenRateLimit(provider.teamID, provider.keyID);
       }
@@ -984,7 +976,9 @@ export class SessionDO {
       await discardBody(response);
       throw new Error(`broker_status_${response.status}`);
     }
-    const payload: unknown = await response.json();
+    const result = await readJsonBody(response);
+    if (!result.ok) throw new Error('broker_invalid_response');
+    const payload = result.value;
     if (
       !payload ||
       typeof payload !== 'object' ||
