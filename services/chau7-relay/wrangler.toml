@@ -7,11 +7,11 @@ compatibility_date = "2025-11-01"
 #
 #   wrangler secret put RELAY_AUTH_KEYS
 #
-# If RELAY_AUTH_KEYS is absent, authenticated routes return 503 unless development explicitly
-# explicitly opt into unauthenticated rollout mode by setting the var below to
-# the string "true" (logged as a warning on use):
+# Without RELAY_AUTH_KEYS, authenticated routes return 503. Local development
+# can opt into unauthenticated access only by setting both bindings.
 #
 # [vars]
+# ENVIRONMENT = "development"
 # RELAY_ALLOW_UNAUTHENTICATED = "true"
 
 [observability]
