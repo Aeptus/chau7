@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Proxy builds trim checkout paths and use UTC commit time by default so the same revision can be rebuilt byte for byte.
+
 - Xcode now reuses the terminal archive across unchanged builds and isolates device and simulator configurations.
 
 - Desktop delivery tests now keep their fake CLI immutable and isolate reply settings per test directory.

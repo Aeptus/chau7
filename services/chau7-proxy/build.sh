@@ -22,7 +22,8 @@ VERSION="${VERSION:-dev}"
 BUILD_DIR="build"
 PROXY_REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 BUILD_SHA="${BUILD_SHA:-$(git -C "${PROXY_REPO_ROOT}" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)}"
-BUILD_TIMESTAMP="${BUILD_TIMESTAMP:-$(date -u +"%Y-%m-%dT%H:%M:%SZ")}"
+# Keep release overrides and VCS metadata while making rebuilds time-independent.
+BUILD_TIMESTAMP="${BUILD_TIMESTAMP:-$(TZ=UTC git -C "$PROXY_REPO_ROOT" log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ 2>/dev/null || echo unknown)}"
 LDFLAGS="-s -w -X main.Version=${VERSION} -X main.BuildSHA=${BUILD_SHA} -X main.BuildTimestamp=${BUILD_TIMESTAMP}"
 
 # Colors for output
@@ -47,7 +48,7 @@ error() {
 # Check Go installation
 check_go() {
     if ! command -v go &> /dev/null; then
-        error "Go is not installed. Please install Go 1.21+ from https://go.dev/dl/"
+        error "Go is not installed. Install the Go version from go.mod at https://go.dev/dl/"
     fi
 
     GO_VERSION=$(go version | awk '{print $3}' | sed 's/go//')
@@ -61,11 +62,15 @@ deps() {
     go mod verify
 }
 
+build_binary() {
+    go build -trimpath -mod=readonly -ldflags "$LDFLAGS" -o "$1" .
+}
+
 # Build for current platform
 build_current() {
     info "Building for current platform..."
     mkdir -p "${BUILD_DIR}"
-    go build -ldflags "${LDFLAGS}" -o "${BUILD_DIR}/${APP_NAME}" .
+    build_binary "${BUILD_DIR}/${APP_NAME}"
     info "Built: ${BUILD_DIR}/${APP_NAME}"
 }
 
@@ -76,13 +81,11 @@ build_darwin() {
 
     # Build for ARM64 (Apple Silicon)
     info "  Building darwin/arm64..."
-    GOOS=darwin GOARCH=arm64 go build -ldflags "${LDFLAGS}" \
-        -o "${BUILD_DIR}/darwin/${APP_NAME}-darwin-arm64" .
+    GOOS=darwin GOARCH=arm64 build_binary "${BUILD_DIR}/darwin/${APP_NAME}-darwin-arm64"
 
     # Build for AMD64 (Intel)
     info "  Building darwin/amd64..."
-    GOOS=darwin GOARCH=amd64 go build -ldflags "${LDFLAGS}" \
-        -o "${BUILD_DIR}/darwin/${APP_NAME}-darwin-amd64" .
+    GOOS=darwin GOARCH=amd64 build_binary "${BUILD_DIR}/darwin/${APP_NAME}-darwin-amd64"
 
     # Create Universal Binary (if lipo is available)
     if command -v lipo &> /dev/null; then
@@ -105,13 +108,11 @@ build_linux() {
 
     # Build for AMD64
     info "  Building linux/amd64..."
-    GOOS=linux GOARCH=amd64 go build -ldflags "${LDFLAGS}" \
-        -o "${BUILD_DIR}/linux/${APP_NAME}-linux-amd64" .
+    GOOS=linux GOARCH=amd64 build_binary "${BUILD_DIR}/linux/${APP_NAME}-linux-amd64"
 
     # Build for ARM64
     info "  Building linux/arm64..."
-    GOOS=linux GOARCH=arm64 go build -ldflags "${LDFLAGS}" \
-        -o "${BUILD_DIR}/linux/${APP_NAME}-linux-arm64" .
+    GOOS=linux GOARCH=arm64 build_binary "${BUILD_DIR}/linux/${APP_NAME}-linux-arm64"
 
     info "Built: ${BUILD_DIR}/linux/"
 }
@@ -123,8 +124,7 @@ build_windows() {
 
     # Build for AMD64
     info "  Building windows/amd64..."
-    GOOS=windows GOARCH=amd64 go build -ldflags "${LDFLAGS}" \
-        -o "${BUILD_DIR}/windows/${APP_NAME}-windows-amd64.exe" .
+    GOOS=windows GOARCH=amd64 build_binary "${BUILD_DIR}/windows/${APP_NAME}-windows-amd64.exe"
 
     info "Built: ${BUILD_DIR}/windows/${APP_NAME}-windows-amd64.exe"
 }
@@ -177,7 +177,9 @@ usage() {
     echo "  help         Show this help"
     echo ""
     echo "Environment variables:"
-    echo "  VERSION      Version string (default: dev)"
+    echo "  VERSION          Version string (default: dev)"
+    echo "  BUILD_SHA        Source revision (default: Git HEAD)"
+    echo "  BUILD_TIMESTAMP  Release timestamp (default: Git commit time in UTC)"
 }
 
 # Main

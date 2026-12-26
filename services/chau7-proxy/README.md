@@ -32,11 +32,24 @@ A lightweight, cross-platform API proxy for capturing LLM API call metadata. Des
 
 # Run tests
 ./build.sh test
+
+# Compare unsigned host binaries built from two clean checkouts of HEAD
+./check-reproducible.sh
 ```
+
+All targets trim source paths. Rebuilding the same commit uses its short Git
+revision and UTC commit time. A release pipeline can supply `VERSION`,
+`BUILD_SHA` and `BUILD_TIMESTAMP` (UTC RFC 3339) explicitly. Keep these
+values fixed across rebuilds. In a source archive without Git metadata the
+revision and timestamp default to `unknown`.
+
+The comparison fetches Go modules before building with the module proxy
+disabled. It checks the embedded Git revision and clean working tree flag,
+then compares the binaries byte for byte. It tests committed code only.
 
 ### Requirements
 
-- Go 1.21 or later
+- Go version from [go.mod](go.mod)
 - No CGO required (uses pure Go SQLite)
 
 ### Build Outputs
