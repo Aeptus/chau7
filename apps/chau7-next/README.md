@@ -100,6 +100,77 @@ bundle. Set `BUILD_METADATA_DIR` to put it elsewhere.
 For development: `cargo run` from `apps/chau7-next` (logs go to the state
 folder below; set `CHAU7_NEXT_LOG_STDOUT=1` to also print them).
 
+## Read-only Help library in a Playground
+
+Bundled Help works offline. The optional reading room requires an explicitly
+configured, trusted Aethyme binary and an absolute path to a Playground with
+a public collection. Aethyme owns the catalogue. Chau7 launches its
+`knowledge mcp` service without write access. Review shows a preview only.
+
+To exercise the transport from `apps/chau7-next`, choose a search term whose
+first hit has a stable public record ID. Use a disposable Playground with
+synthetic records. These settings apply to the test process and its children.
+
+```sh
+CHAU7_KNOWLEDGE_C8=1 AETHYME_KNOWLEDGE_K4=1 AETHYME_KNOWLEDGE_K6=1 \
+  CHAU7_KNOWLEDGE_BIN=/absolute/path/to/aethyme \
+  CHAU7_KNOWLEDGE_ROOT=/absolute/path/to/Playground \
+  CHAU7_PLAYGROUND_QUERY=queue \
+  cargo test -j 1 -p chau7_next_core --lib public_reading_sequence -- --ignored --nocapture
+```
+
+With the same reader settings on a local test build, open Help, type a search
+and press Return. Use `open 1`, `why 1`, `list 1`, `related 1`, `impact 1`,
+`review 1` or `save 1` with the displayed number. Filters keep the original
+numbers. `saved` reopens the most recent bookmark. Use `next` and `back` for
+navigation, or paste a copied public link. Each opens the displayed revision.
+A changed revision requires a new search. Source references without a stable
+ID show a file and available lines for manual verification.
+
+Use `health` for catalogue coverage and `telemetry` for observed command
+timing. Timing & quality also displays an optional offline Playground
+comparison when the operator selects a report through Aethyme. Missing
+data stays unknown. Use `close` to return to bundled topics if the service
+is unavailable. Quit the test app and relaunch without `CHAU7_KNOWLEDGE_C8`
+to disable the reader.
+
+The reader saves up to 24 bookmarks and 24 history entries per repository
+in `reading-room-*.json` in the active channel's config directory. These
+include search text and pinned identifiers. Clear history removes saved
+history and keeps bookmarks. Select citations to preview a review, then copy
+it or choose an idle local agent and confirm insertion. The reader rechecks
+the page and recipient. A draft still needs manual submission.
+
+### Public reading list
+
+Run `python3 scripts/parity.py --check` and `python3 scripts/reading-list.py`
+from this directory. The latter inspects the committed revision and reports
+the reading list, source checks, per-tool registry capabilities and exclusions.
+Use `--selection` to emit a public excerpt selection for an isolated
+`aethyme knowledge curate` preview of that same commit. Check the preview and
+line ranges before publishing any excerpt. The script never publishes.
+Keep the returned selection with its IDs for subsequent refreshes.
+
+**Phone viewport.** Start with [terminal scrolling](../chau7-ios/docs/REMOTE-UX.md#terminal-scrolling),
+then read the [wire contract](../../services/chau7-remote/docs/PROTOCOL.md)
+and [replay architecture](../chau7-ios/docs/ARCHITECTURE.md).
+The [Mac host tests](crates/chau7_next/src/remote/host.rs) cover routing,
+expiry and release. The [iOS geometry tests](../chau7-ios/Chau7RemoteAppTests/RemoteClientCollaboratorTests.swift)
+cover sizing. A lease changes the running program's terminal size while
+preserving Mac focus.
+
+**Multiple Macs require review.** The [product scope](../chau7-ios/docs/REMOTE-UX.md#scope-v1)
+lists multiple Macs. The [UI assessment](../chau7-ios/docs/UX-UI-RECOMMENDATIONS.md)
+flags the missing switcher and the [client](../chau7-ios/Chau7RemoteApp/RemoteClient.swift)
+exposes one active pairing. Ask the iOS maintainer to reconcile this before
+claiming support or changing the requirement.
+
+**Agent detection.** Read [AIX-001 through AIX-003](../../docs/rust-port/inventory/AI.md)
+alongside the [current registry](crates/chau7_next_core/src/command_detection.rs).
+A command match, an output signature and a resume command are distinct
+capabilities. Registry entries alone cannot establish successful detection
+in a live terminal.
+
 ## Data and coexistence
 
 | | Former Chau7 (Swift) app | Chau7 Next |
