@@ -22,65 +22,32 @@ func writeRulesFile(t *testing.T, dir string, rules []InjectionRule) string {
 	return path
 }
 
-// ---------------------------------------------------------------------------
-// matchRepository
-// ---------------------------------------------------------------------------
-
-func TestMatchPath_Exact(t *testing.T) {
-	if !matchRepository("/Users/me/repo", "/Users/me/repo") {
-		t.Error("exact match should succeed")
-	}
-	if matchRepository("/Users/me/repo", "/Users/me/other") {
-		t.Error("different path should not match")
-	}
-}
-
-func TestMatchPath_PrefixWildcard(t *testing.T) {
-	if !matchRepository("/Users/me/org/*", "/Users/me/org/repo-a") {
-		t.Error("prefix wildcard should match child")
-	}
-	if matchRepository("/Users/me/org/*", "/Users/me/org") {
-		t.Error("prefix wildcard should not match the prefix itself (no trailing /)")
-	}
-	if matchRepository("/Users/me/org/*", "/Users/me/other/repo") {
-		t.Error("prefix wildcard should not match unrelated paths")
-	}
-}
-
-func TestMatchRepository_Name(t *testing.T) {
-	// Simple repo name matches last path component
-	if !matchRepository("my-api", "/Users/me/code/my-api") {
-		t.Error("repo name should match last path component")
-	}
-	if matchRepository("my-api", "/Users/me/code/other-repo") {
-		t.Error("repo name should not match different repo")
-	}
-}
-
-func TestMatchRepository_NameGlob(t *testing.T) {
-	if !matchRepository("chau7-*", "/Users/me/code/chau7-proxy") {
-		t.Error("repo name glob should match")
-	}
-	if !matchRepository("chau7-*", "/home/bob/chau7-relay") {
-		t.Error("repo name glob should match on any machine")
-	}
-	if matchRepository("chau7-*", "/Users/me/code/unrelated") {
-		t.Error("repo name glob should not match unrelated repo")
-	}
-}
-
-func TestMatchRepository_EmptyPattern(t *testing.T) {
-	if matchRepository("", "/Users/me/repo") {
-		t.Error("empty pattern should never match")
-	}
-}
-
-func TestMatchRepository_Wildcard(t *testing.T) {
-	if !matchRepository("*", "/Users/me/any-repo") {
-		t.Error("* should match any project")
-	}
-	if !matchRepository("*", "/home/bob/other") {
-		t.Error("* should match any project path")
+func TestMatchRepository(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, project string
+		want             bool
+	}{
+		{"/Users/me/repo", "/Users/me/repo", true},
+		{"/Users/me/repo", "/Users/me/other", false},
+		{"/Users/me/org/*", "/Users/me/org/repo-a", true},
+		{"/Users/me/org/*", "/Users/me/org", false},
+		{"/Users/me/org/*", "/Users/me/other/repo", false},
+		{"my-api", "/Users/me/code/my-api", true},
+		{"my-api", "/Users/me/code/other-repo", false},
+		{"chau7-*", "/Users/me/code/chau7-proxy", true},
+		{"chau7-*", "/home/bob/chau7-relay", true},
+		{"chau7-*", "/Users/me/code/unrelated", false},
+		{"", "/Users/me/repo", false},
+		{"*", "/Users/me/any-repo", true},
+		{"*", "/home/bob/other", true},
+		{"/Users/me/org/*", "/Users/me/org/sub/repo-a", true},
+		{"app-?", "/repos/app-a", true},
+		{"app-[ab]", "/repos/app-b", true},
+		{"app-[", "/repos/app-b", false},
+	} {
+		if got := matchRepository(tc.pattern, tc.project, filepath.Base(tc.project)); got != tc.want {
+			t.Errorf("%q on %q = %t, want %t", tc.pattern, tc.project, got, tc.want)
+		}
 	}
 }
 
@@ -1012,5 +979,23 @@ func TestRepoRuleNegativeEntriesStayBounded(t *testing.T) {
 	}
 	if len(inj.repoCache.entries) != 2 {
 		t.Fatal("incorrect negative cache size")
+	}
+}
+
+func TestRuleSnapshotIsolation(t *testing.T) {
+	inj := NewInjector(writeRulesFile(t, t.TempDir(), []InjectionRule{
+		{Repository: "app", Triggers: []InjectionTrigger{TriggerAfterClear, TriggerAfterClear}},
+		{Repository: "a?p", Content: "fallback"},
+	}))
+	if n := testing.AllocsPerRun(100, func() { inj.MatchProject("/repos/other") }); n > 0 {
+		t.Errorf("cached miss made %g allocations", n)
+	}
+	first := inj.MatchProject("/repos/app")
+	if first == nil || len(first.Triggers) != 1 {
+		t.Fatal("missing or duplicate trigger")
+	}
+	first.Triggers[0] = TriggerEveryPrompt
+	if next := inj.MatchProject("/repos/app"); next == nil || next.Triggers[0] != TriggerAfterClear {
+		t.Fatal("returned rule mutated the cached triggers")
 	}
 }

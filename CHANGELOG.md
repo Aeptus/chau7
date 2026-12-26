@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The proxy now checks project rules without copying every cached rule. Returned triggers are isolated from the cache.
+
 - Task starts, replacements and pending calls commit together. Failed renames and dismissals leave the previous state available for retry. Late calls keep their original task across tab reuse.
 - Manual starts refresh project activity. A new session after completion can start a candidate. Task summaries and assessments use the same totals and look up tasks by ID directly.
 - The proxy repairs partial upgrades and reports schema failures, corrupt event rows and invalid timestamps. HTTP diagnostics omit provider response bodies.

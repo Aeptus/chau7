@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -151,20 +152,17 @@ func (inj *Injector) loadRules() {
 	log.Printf("[INFO] inject: loaded %d rule(s) from %s", len(config.Rules), inj.configPath)
 }
 
-// getRules returns the current rules, reloading the file if the cache has expired.
+// Reload publishes a fresh slice. Existing snapshots remain read-only.
 func (inj *Injector) getRules() []InjectionRule {
 	inj.mu.RLock()
-	stale := time.Since(inj.lastLoad) > inj.cacheTTL
+	rules, stale := inj.rules, time.Since(inj.lastLoad) > inj.cacheTTL
 	inj.mu.RUnlock()
-
 	if stale {
 		inj.loadRules()
+		inj.mu.RLock()
+		rules = inj.rules
+		inj.mu.RUnlock()
 	}
-
-	inj.mu.RLock()
-	defer inj.mu.RUnlock()
-	rules := make([]InjectionRule, len(inj.rules))
-	copy(rules, inj.rules)
 	return rules
 }
 
@@ -174,8 +172,12 @@ func (inj *Injector) MatchProject(project string) *InjectionRule {
 	if project == "" {
 		return nil
 	}
-	for _, rule := range inj.getRules() {
-		if matchRepository(rule.Repository, project) {
+	rules := inj.getRules()
+	base := filepath.Base(project)
+	for i := range rules {
+		if matchRepository(rules[i].Repository, project, base) {
+			rule := rules[i]
+			rule.Triggers = slices.Clone(rule.Triggers)
 			return &rule
 		}
 	}
@@ -246,18 +248,18 @@ func (inj *Injector) commitRuleInjection(
 
 	inj.pruneExpiredSessionStatesLocked(now)
 	state := inj.sessionStates[key]
-	triggers := normalizeInjectionTriggers(rule.Triggers)
+	triggers := rule.Triggers
 
-	if snapshot.isFirstPrompt && hasInjectionTrigger(triggers, TriggerFirstSessionPrompt) {
+	if snapshot.isFirstPrompt && slices.Contains(triggers, TriggerFirstSessionPrompt) {
 		if state.firstPromptSeen == nil {
 			state.firstPromptSeen = make(map[string]struct{})
 		}
 		state.firstPromptSeen[ruleKey] = struct{}{}
 	}
-	if snapshot.afterCompact && hasInjectionTrigger(triggers, TriggerAfterCompact) {
+	if snapshot.afterCompact && slices.Contains(triggers, TriggerAfterCompact) {
 		state.afterCompact = false
 	}
-	if snapshot.afterClear && hasInjectionTrigger(triggers, TriggerAfterClear) {
+	if snapshot.afterClear && slices.Contains(triggers, TriggerAfterClear) {
 		state.afterClear = false
 	}
 	state.lastSeen = now
@@ -303,38 +305,24 @@ func normalizeCorrelationValue(value, placeholder string) string {
 //   - Absolute path (leading /): "/Users/me/repo" is an exact or prefix match
 //     against the full project path. Suffix "/*" enables prefix wildcard:
 //     "/Users/me/org/*" matches any repo under that directory.
-func matchRepository(pattern, project string) bool {
+func matchRepository(pattern, project, base string) bool {
 	if pattern == "" {
 		return false
 	}
-
-	// Wildcard: matches every project.
-	if pattern == "*" {
-		return true
-	}
-
-	// Absolute path: match against the full project path.
+	target := base
 	if strings.HasPrefix(pattern, "/") {
-		if pattern == project {
+		target = project
+		if strings.HasSuffix(pattern, "/*") && strings.HasPrefix(project, strings.TrimSuffix(pattern, "*")) {
 			return true
 		}
-		if strings.HasSuffix(pattern, "/*") {
-			prefix := strings.TrimSuffix(pattern, "/*")
-			if strings.HasPrefix(project, prefix+"/") {
-				return true
-			}
-		}
-		matched, _ := filepath.Match(pattern, project)
-		return matched
 	}
-
-	// Repository name: match against the last component of the project path,
-	// mirroring RepositoryModel.repoName in the Swift app.
-	repoName := filepath.Base(project)
-	if pattern == repoName {
+	if pattern == "*" || pattern == target {
 		return true
 	}
-	matched, _ := filepath.Match(pattern, repoName)
+	if !strings.ContainsAny(pattern, `*?[\`) {
+		return false
+	}
+	matched, _ := filepath.Match(pattern, target)
 	return matched
 }
 
@@ -412,9 +400,6 @@ func (inj *Injector) readRepoRule(project string) (*repoRuleEntry, error) {
 		return nil, err
 	}
 
-	if rule.Position == "" {
-		rule.Position = PositionPrepend
-	}
 	rule = normalizeInjectionRule(rule)
 
 	log.Printf("[INFO] inject: loaded repo-local rule from %s", path)
@@ -453,7 +438,7 @@ func (inj *Injector) InjectContent(provider Provider, body []byte, project strin
 		source = "repo-local"
 	}
 	log.Printf("[INFO] inject: matched %q → %s for project %s (triggers=%v)",
-		source, rule.Position, project, normalizeInjectionTriggers(rule.Triggers))
+		source, rule.Position, project, rule.Triggers)
 
 	var result []byte
 	switch rule.Position {
@@ -505,7 +490,7 @@ func normalizeInjectionTriggers(triggers []InjectionTrigger) []InjectionTrigger 
 }
 
 func shouldInjectForRule(rule *InjectionRule, snapshot injectionSessionSnapshot) bool {
-	for _, trigger := range normalizeInjectionTriggers(rule.Triggers) {
+	for _, trigger := range rule.Triggers {
 		switch trigger {
 		case TriggerEveryPrompt:
 			return true
@@ -534,21 +519,8 @@ func (state injectionSessionState) hasSeenFirstPrompt(ruleKey string) bool {
 	return ok
 }
 
-func hasInjectionTrigger(triggers []InjectionTrigger, needle InjectionTrigger) bool {
-	for _, trigger := range normalizeInjectionTriggers(triggers) {
-		if trigger == needle {
-			return true
-		}
-	}
-	return false
-}
-
 func injectionRuleStateKey(rule *InjectionRule, project string) string {
-	if rule == nil {
-		return ""
-	}
-	normalized := normalizeInjectionRule(*rule)
-	scope := strings.TrimSpace(normalized.Repository)
+	scope := strings.TrimSpace(rule.Repository)
 	if scope == "" {
 		scope = "repo-local:" + project
 	} else {
@@ -558,14 +530,14 @@ func injectionRuleStateKey(rule *InjectionRule, project string) string {
 	var builder strings.Builder
 	builder.WriteString(scope)
 	builder.WriteString("|")
-	builder.WriteString(string(normalized.Position))
+	builder.WriteString(string(rule.Position))
 	for _, trigger := range []InjectionTrigger{
 		TriggerEveryPrompt,
 		TriggerFirstSessionPrompt,
 		TriggerAfterCompact,
 		TriggerAfterClear,
 	} {
-		if hasInjectionTrigger(normalized.Triggers, trigger) {
+		if slices.Contains(rule.Triggers, trigger) {
 			builder.WriteString("|")
 			builder.WriteString(string(trigger))
 		}
