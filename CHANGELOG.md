@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Remote pairing tests now verify saved state and unavailable machine identity on Linux as well as macOS.
+
 - Project rule lookups now share a bounded cache and retry corrected invalid rules promptly.
 
 - The analytics queue reserves space for in-flight retries and reports overload at ten batches.

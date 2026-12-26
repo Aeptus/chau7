@@ -1194,6 +1194,10 @@ func (a *Agent) clearPendingPair() {
 // stored permanently, and later reconnects are authorised by that stored key,
 // so the pairing code is needed exactly once and never re-entered.
 func (a *Agent) confirmPendingPair() bool {
+	return a.confirmPendingPairWithIdentity(machineUUID)
+}
+
+func (a *Agent) confirmPendingPairWithIdentity(lookupUUID func() (string, error)) bool {
 	a.pendingPairMu.Lock()
 	pending := a.pendingPair
 	a.pendingPair = nil
@@ -1231,7 +1235,7 @@ func (a *Agent) confirmPendingPair() bool {
 		log.Printf("pair request: upsert paired device: %v", err)
 		return false
 	}
-	if err := SaveState(a.statePath, &candidate); err != nil {
+	if err := saveState(a.statePath, &candidate, lookupUUID); err != nil {
 		a.stateMu.Unlock()
 		log.Printf("pair request: save state: %v", err)
 		return false
