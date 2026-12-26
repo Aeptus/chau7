@@ -77,6 +77,19 @@ try {
     process.stdout.write("Rejected " + legacy + " in " + (performance.now() - started).toFixed(1) + " ms\n");
   }
   rmSync(join(app, "legacy.rs"));
+  mkdirSync(join(app, "logging"));
+  const helper = join(app, "logging/mod.rs");
+  writeFileSync(join(app, "main.rs"),
+    "mod logging;\nmod panel;\nfn main() { chau7_next_core::stray_export(); }");
+  writeFileSync(helper, "// unused_method()\nimpl Logger {\n    pub fn unused_method(&self) {}\n}");
+  const helperStart = performance.now();
+  const unused = run();
+  assert.equal(unused.status, 1, unused.stderr);
+  assert.match(unused.stderr, /logging\/mod\.rs:3 unused desktop helper unused_method/);
+  const helperMs = performance.now() - helperStart;
+  assert.ok(helperMs < 2000, `Desktop helper check took ${helperMs} ms`);
+  process.stdout.write(`Rejected unused desktop method in ${helperMs.toFixed(1)} ms\n`);
+  writeFileSync(join(app, "panel/row.rs"), '#[cfg(target_os = "macos")]\nfn render() { logger.unused_method(); }');
   const good = run();
   assert.equal(good.status, 0, good.stderr);
 } finally {
