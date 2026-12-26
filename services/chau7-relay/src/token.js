@@ -25,13 +25,13 @@
  * unit-testable under `node --test`.
  */
 
-export const TOKEN_VERSION = 'v2';
+const TOKEN_VERSION = 'v2';
 
 /** Roles a client may claim. */
 export const ROLES = Object.freeze(['mac', 'ios']);
 
 /** Endpoint scopes. A token is valid only for the scope it was signed for. */
-export const SCOPES = Object.freeze(['connect', 'push', 'pending', 'issues', 'phones']);
+const SCOPES = Object.freeze(['connect', 'push', 'pending', 'issues', 'phones']);
 
 /** Tokens are valid for this many seconds after `iat`. */
 export const TOKEN_TTL_SECONDS = 120;
