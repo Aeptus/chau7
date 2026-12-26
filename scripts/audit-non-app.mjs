@@ -101,6 +101,9 @@ export function audit(sources) {
       }
     }
     if (/^services\/.+\/src\//.test(file)) {
+      if (/\.json\(\)\s*\)?\s+as\b|\bas unknown as\b|@ts-(?:ignore|nocheck)|:\s*any\b|\w!\./.test(text.replace(/^\s*\*.*$/gm, ""))) {
+        fail(file, "narrow unknown input before use");
+      }
       if (/\b(?:process|import\.meta)\.env\b/.test(text)) fail(file, "use validated Worker bindings");
       for (const statement of text.matchAll(/console\.(?:error|warn|log|info)\s*\([^;]+;/g)) {
         if (/(?:,\s*(?:err|error|e)\b|\$\{(?:String\()?(?:err|error|e)\b)/.test(statement[0])) {
