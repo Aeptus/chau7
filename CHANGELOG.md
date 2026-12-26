@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The relay counts live replay entries while expiring them and shares the same pruning logic with push registrations.
+
 - The proxy skips rate calculations when notifications are disabled and avoids decoding Anthropic deltas that cannot contain accounting fields.
 
 - Live generation rate and usage accounting now share one stream buffer. Large completion events still contribute usage.
