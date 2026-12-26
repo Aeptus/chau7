@@ -292,3 +292,8 @@ The 34 original merges #497–530 are present in first-parent history. The first
 
 - A · services/chau7-relay/src/worker.ts:69 trims bearer payloads, session.ts:347,592 repeat the logic and line 220 strips only the prefix. A token admitted with extra spaces can produce a socket without a valid key. Planner design moves the exact Worker parser to auth.js for admission, replay, phone and attachment handling. Keep issue intake's case-insensitive scheme policy separate. jscpd baseline 1.15% over 878 files at 60 tokens. Preserve unrelated layout and native framework clones.
 - B–D · Static gate detected two files in 71 ms and cleared in 87 ms. Live local socket test confirmed a trimmed token retains the admitted key. 101 unit and 52 integration tests, 27 gate fixtures, typecheck and dry run passed. Clones stayed below 2% at 1.15%. No credential verification, nonce, role or token format change.
+
+### Wave 4 · #2 · services/chau7-relay
+
+- A · src/validation.js:59 rejects declared oversize without cancelling the request. src/worker.ts:234,239 and src/session.ts:530,943,970,992 leave unused internal responses unread. Cancel owned bodies without buffering and report cancellation failures without changing status handling. Leave forwarded WebSockets and consumed error payloads with their existing owners.
+- B–D · The subrequest check rejected discarded responses in 71 ms. The size fixture failed before cancellation, then passed with the same 413. All 102 relay unit tests, 52 integrations, typecheck, format and build passed. Cancelled only discarded streams. No successful body or upgraded socket was cancelled.
