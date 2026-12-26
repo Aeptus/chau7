@@ -2,7 +2,7 @@
 
 Aeptus/chau7 · main · f067eb1d72741d75f2a4ede94d974ea25a3e4ef5
 
-Check an audit only after discovery, a demonstrated fast gate, remediation in 3–5 file batches, verification and contract review. Work in order. Keep routes, payloads, database names, package exports and native ABI stable.
+Each checkmark records the completed implementation batch described below. Coverage is scoped to the listed findings and modules. It does not certify every repository path or every proposed lint rule. Later sections supersede the initial read-only status. Line numbers refer to the revision at discovery.
 
 ## Wave 1 · Subtract first
 - [x] #4 Dead code, zombie exports and orphan artifacts (Green) — native verification limits below
@@ -91,7 +91,7 @@ Desktop paths below are relative to `apps/chau7-next/crates/chau7_next/src/`.
 | `apps/chau7-ios/Scripts/audit.mjs:42–44,78–85,115–136` | High confidence coverage gap. Counting target files as roots, pooling tests and matching image names to Swift types can conceal dead views and assets. Medium risk. Add disconnected view, test-only view and asset collision fixtures alongside valid generated references. |
 | `apps/chau7-next/scripts/check-rust-reachability.mjs:1–3,19–26` | High confidence limited coverage. Top-level core export check does not establish desktop method reachability. Medium risk of false positives from trait and macro calls. Test against the unused wrapper and a registered callback. |
 
-**Next checkpoint** · Phase B remains pending. Prove a failure and a valid exception in under two seconds before remediation. Include JS alongside TS and preserve Worker bindings and cross-service imports. Keep full compiler and native tests separate from gate timing.
+**Original discovery checkpoint** · Phase B was pending. Prove a failure and a valid exception in under two seconds before remediation. Include JS alongside TS and preserve Worker bindings and cross-service imports. Keep full compiler and native tests separate from gate timing.
 
 ### #4 · Gate results and review
 
@@ -135,7 +135,7 @@ B–D · Both sites flagged in 99 ms, clean after normalization. Typecheck, 133 
 
 ## #14 · Layer boundaries
 
-A · services/chau7-issues/src/worker.js:304–316 constructs provider-specific HTTP in the intake handler. Medium coupling risk. Planner design approved for this batch. Adapter postIssue(repo, token, payload) owns URL, headers and POST transport, returning the upstream Response. Handler retains status classification, reservation release, body cancellation and receipt validation to preserve concurrent cleanup. Dependency direction is handler → adapter, never reverse. SessionDO APNs transport is already isolated in a delivery method. Go endpoint files use repository methods. iOS view network gate remains. No external API or database change.
+A · services/chau7-issues/src/worker.js:304–316 constructs provider-specific HTTP in the intake handler. Medium coupling risk. Design selected for this batch. Adapter postIssue(repo, token, payload) owns URL, headers and POST transport, returning the upstream Response. Handler retains status classification, reservation release, body cancellation and receipt validation to preserve concurrent cleanup. Dependency direction is handler → adapter, never reverse. SessionDO APNs transport is already isolated in a delivery method. Go endpoint files use repository methods. iOS view network gate remains. No external API or database change.
 
 B–D · Transport flagged in 119 ms. Synthetic three-module cycle rejected. Acyclic fixture, Worker suites, typecheck and issue dry run passed. Diff retains request fields, error statuses and concurrent release semantics.
 
@@ -201,3 +201,19 @@ B–D · Gate caught loop compilation in 84 ms. Same-machine 300 ms microbenchma
 A · RemoteClient.swift:238–240,3248,3281–3295 keeps retry counts in a dictionary after the 100-event FIFO evicts older events. Repeated disconnections can leave unbounded orphaned IDs. Medium risk. Bind attempts to the FIFO positions, drain and reset together, carry attempts through send completion. Preserve the three-attempt cap and the shared public buffer API. Pairing changes at 147–179 already clear the old peer after synchronous socket closure. RemoteTerminalHistory.swift:95–155 has an eight-entry TTL, encrypted versioned file, size cap and peer-specific key. Preserve preferences and reconnect retention. No browser storage or query client in this target.
 
 B–D · The iOS check rejected the unbounded dictionary in 180 ms. Gate fixtures and transit audit passed. Swift 6.1.2 parsed all touched sources. An isolated XCTest compiled the actual buffer, event, retry queue and new test on Linux and passed eviction, drain and peer reset. Full app requires Xcode. Reviewed unchanged transport generation fences, event encoding and retry limits.
+
+### #15 · Follow-up — quality runner cache
+
+A · scripts/quality/registry.mjs:858,872 omits the new shared build script from both cache keys. helpers.mjs:68–77 only traces the existing Worker input graph. Medium risk of stale green results after a budget change. Include the build script in both affected sets and cache keys.
+
+B–D · Regression test failed before the graph and input change in 253 ms, passed after in 207 ms. Cache inputs and affected suites agree. No build or runtime protocol change.
+
+## Final verification and scope
+
+- 289 Node tests across repository quality and both Workers, 49 relay integration tests, relay typecheck, both Worker format checks and dry runs passed. Final bundle sizes were 78,352 and 27,775 bytes. Local Vitest reported optional node:inspector compatibility warnings.
+- Proxy full tests, race detector, go vet and changed Go formatting passed. The remote service still has two baseline Linux pairing failures described in #4. No attempt to replace Apple machine identity or bypass its checks.
+- Desktop Linux compilation including test targets passed with vendored GPUI warnings. No desktop test execution or native Xcode build. Swift package manifests and the isolated queue test passed. Apple-only UI, CryptoKit, simulator and architecture-specific behavior need native CI.
+- Source checks are fast targeted heuristics and fixtures, including imports, SQL, typed boundaries, tasks and native UI. They do not prove global reachability, validate every runtime payload, consolidate every native environment read or guarantee absence of other races, leaks and duplicate policies. No web SPA exists in this checkout. Broader type-aware linting, full dependency discovery and native end-to-end testing remain coverage gaps.
+- The checklist tracks one scoped pass per topic. In particular #2, #3 and #10 focus on the proxy. #15 covers the iOS peer queue and quality runner. No production deployment, external publication or remote merge was performed.
+
+Final staged review flagged the build diagnostic at scripts/quality/worker-build.mjs:34 for console.log. Switched to the repository CLI output convention and added a cross-target budget test. Both builds and all affected gates passed after correction.
