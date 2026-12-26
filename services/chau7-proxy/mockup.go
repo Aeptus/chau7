@@ -87,6 +87,10 @@ func (c *MockupClient) SendEvent(event *MockupEvent) error {
 	}
 
 	c.mu.Lock()
+	if err := c.ctx.Err(); err != nil {
+		c.mu.Unlock()
+		return fmt.Errorf("mockup client closed: %w", err)
+	}
 	c.batch = append(c.batch, event)
 	shouldFlush := len(c.batch) >= c.batchSize
 	c.mu.Unlock()
@@ -343,8 +347,11 @@ func (c *MockupClient) Close() error {
 		return nil
 	}
 
+	c.mu.Lock()
 	c.cancel()
+	c.mu.Unlock()
 	<-c.doneChan
+	c.httpClient.CloseIdleConnections()
 
 	return nil
 }

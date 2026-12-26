@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Proxy shutdown releases idle analytics connections and WebSocket setup respects request cancellation.
+
 - Manual and timed task confirmations now follow the same activation rules.
 
 - Concurrent viewer share claims select one owner. Task readers now receive independent snapshots.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -533,7 +534,11 @@ func (p *ProxyHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Connect to upstream over TLS
-	tlsConn, err := tls.Dial("tcp", host+":"+port, &tls.Config{ServerName: host})
+	dialer := tls.Dialer{
+		NetDialer: &net.Dialer{Timeout: 30 * time.Second},
+		Config:    &tls.Config{ServerName: host},
+	}
+	tlsConn, err := dialer.DialContext(r.Context(), "tcp", net.JoinHostPort(host, port))
 	if err != nil {
 		diagnosticLogf("[ERROR] WebSocket: TLS dial failed: %v", err)
 		http.Error(w, "Upstream connection failed", http.StatusBadGateway)
