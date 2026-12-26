@@ -77,6 +77,8 @@ export function audit(sources) {
     if (/^services\/.+\/src\//.test(file) && /\bcatch\s*(?:\([^)]*\))?\s*(?:=>\s*)?\{\s*\}|\.catch\(\s*\(\)\s*=>\s*\{\s*\}/.test(text))
       fail(file, "handle rejected operations");
     if (file.endsWith("/task.go")) {
+      if ((text.match(/CandidateID:\s*candidate\.ID/g) ?? []).length > 1)
+        fail(file, "share candidate activation");
       const readers = text.slice(text.indexOf("func (tm *TaskManager) GetCurrentTask"), text.indexOf("// StartTask starts"));
       if (/return tm\.candidates\[|task := tm\.tasks\[tabID\]\s*\n\s*if task != nil && task\.State/.test(readers))
         fail(file, "detach reader snapshots under the lock");
@@ -145,6 +147,8 @@ export function audit(sources) {
       if (/\.json\(\)\s*\)?\s+as\b|\bas unknown as\b|@ts-(?:ignore|nocheck)|:\s*any\b|\w!\./.test(text.replace(/^\s*\*.*$/gm, ""))) {
         fail(file, "narrow unknown input before use");
       }
+      if (/\bIntl\.|\.toLocaleDateString\(/.test(text) && !file.includes("/lib/formatters/"))
+        fail(file, "use shared formatters");
       if (/\b(?:process|import\.meta)\.env\b/.test(text)) fail(file, "use validated Worker bindings");
       for (const statement of text.matchAll(/console\.(?:error|warn|log|info)\s*\([^;]+;/g)) {
         if (/(?:,\s*(?:err|error|e)\b|\$\{(?:String\()?(?:err|error|e)\b)/.test(statement[0])) {
