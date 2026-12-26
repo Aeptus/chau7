@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- SQLite call tracking now reuses prepared insert statements and shares the bindings for common fields.
+
 - The proxy now checks project rules without copying every cached rule. Returned triggers are isolated from the cache.
 
 - Task starts, replacements and pending calls commit together. Failed renames and dismissals leave the previous state available for retry. Late calls keep their original task across tab reuse.
