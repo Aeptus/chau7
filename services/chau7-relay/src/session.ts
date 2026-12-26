@@ -34,6 +34,7 @@ import { RateLimiter } from './ratelimit.js';
 import { parseToken, TOKEN_TTL_SECONDS } from './token.js';
 import { ReceiveWindow, relayAckTotal, relayBackpressureAction } from './backpressure.js';
 import {
+  extractBearerToken,
   isCredentialAdmissionAllowed,
   isPhoneAdmitted,
   nextPhonePolicy,
@@ -217,7 +218,7 @@ export class SessionDO {
     // Tag with the role so the message handler can locate the peer after the DO
     // hibernates and is re-instantiated with no in-memory socket references.
     const deviceId = url.pathname.split('/').filter(Boolean)[1];
-    const bearer = request.headers.get('Authorization')?.replace(/^Bearer /, '');
+    const bearer = extractBearerToken(request);
     const parsedBearer = bearer ? parseToken(bearer) : null;
     const keyId = bearer ? parsedBearer?.keyId : 'development';
     server.serializeAttachment({ deviceId, role, keyId, phoneId: parsedBearer?.phoneId });
@@ -344,10 +345,8 @@ export class SessionDO {
    * the Mac has removed a phone.
    */
   private async refusePhone(request: Request): Promise<Response | null> {
-    const header = request.headers.get('Authorization') ?? '';
-    const parsed = header.startsWith('Bearer ')
-      ? parseToken(header.slice('Bearer '.length).trim())
-      : null;
+    const token = extractBearerToken(request);
+    const parsed = token ? parseToken(token) : null;
     if (!parsed) return null; // Only reachable in explicitly configured open mode.
     const policy = await this.state.storage.get<PhonePolicy>(PHONE_POLICY_KEY);
     if (isPhoneAdmitted(policy, parsed.phoneId)) return null;
@@ -589,11 +588,8 @@ export class SessionDO {
 
   /** Atomically retain every live nonce; a full budget fails closed. */
   private async consumeNonce(request: Request): Promise<Response | null> {
-    const header = request.headers.get('Authorization') ?? '';
-    if (!header.startsWith('Bearer ')) {
-      return null;
-    }
-    const parsed = parseToken(header.slice('Bearer '.length).trim());
+    const token = extractBearerToken(request);
+    const parsed = token ? parseToken(token) : null;
     if (!parsed) {
       return null; // Only reachable in explicitly configured open mode.
     }

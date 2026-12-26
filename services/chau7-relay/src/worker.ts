@@ -22,7 +22,7 @@
 import { shareDeviceId } from './validation.js';
 import { SessionDO } from './session';
 import { APNSTokenBrokerDO } from './apns-token-broker';
-import { resolveAuthMode, verifyCredentialToken } from './auth.js';
+import { extractBearerToken, resolveAuthMode, verifyCredentialToken } from './auth.js';
 import { relayRuntimeInfo } from './runtime.js';
 import { normalizeShareCode, shareRegistryName } from './viewer.js';
 
@@ -65,14 +65,6 @@ interface Env {
 
 /** Logged at most once per isolate so an open-mode deployment is visible without spamming logs. */
 let openModeWarned = false;
-
-function extractBearerToken(request: Request): string | null {
-  const header = request.headers.get('Authorization') ?? '';
-  if (!header.startsWith('Bearer ')) {
-    return null;
-  }
-  return header.slice('Bearer '.length).trim() || null;
-}
 
 function methodNotAllowed(allow: string): Response {
   return new Response('Method Not Allowed', { status: 405, headers: { Allow: allow } });
