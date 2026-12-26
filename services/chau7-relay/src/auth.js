@@ -4,6 +4,15 @@ const MAX_ROTATION_OVERLAP_SECONDS = 24 * 60 * 60;
 const DEVICE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 const KEY_ID = /^[A-Za-z0-9_-]{1,32}$/;
 
+/** @param {Request} request */
+export function extractBearerToken(request) {
+  const header = request.headers.get('Authorization') ?? '';
+  if (!header.startsWith('Bearer ')) {
+    return null;
+  }
+  return header.slice('Bearer '.length).trim() || null;
+}
+
 /** Canonical 256-bit credentials; reject weak text, padding and alternate encodings. */
 export function isStrongRelayCredential(value) {
   if (typeof value !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(value)) return false;

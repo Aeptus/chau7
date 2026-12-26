@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Relay admission and restored sockets now interpret spacing around bearer tokens consistently.
+
 - Slow requests retain their original task assignment across confirmation, dismissal and tab reuse.
 
 - Proxy startup repairs partial database upgrades and reports schema changes that fail.

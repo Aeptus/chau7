@@ -208,3 +208,17 @@ it('legacy hibernation attachments fail closed instead of surviving a v3 migrati
     ios.close();
   }
 });
+
+it('retains the same credential when the bearer payload has leading spaces', async () => {
+  const device = crypto.randomUUID();
+  const token = await bearer(device, 'ios');
+  const response = await worker.fetch(connectRequest(device, 'ios', '  ' + token), env);
+  expect(response.status).toBe(101);
+  if (!response.webSocket) throw new Error('missing upgrade');
+  response.webSocket.accept();
+  openedSockets.push(response.webSocket);
+  const metadata: unknown = await runInDurableObject(stub(device), async (_, state) =>
+    state.getWebSockets('ios')[0]?.deserializeAttachment()
+  );
+  expect(metadata).toMatchObject({ deviceId: device, role: 'ios', keyId: current().id });
+});
