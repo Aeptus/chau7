@@ -17,7 +17,7 @@ pub(super) struct Session {
     child: Arc<Mutex<Child>>,
     sender: mpsc::Sender<Vec<u8>>,
     replies: mpsc::Receiver<Frame>,
-    negotiated: Option<(&'static str, String)>,
+    negotiated: Option<(Vec<&'static str>, String)>,
     sequence: u64,
     bytes: usize,
 }

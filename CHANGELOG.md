@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Fixed the SwiftFormat check for the remote frame helpers and their wire-format tests. Encoded frame bytes are unchanged.
 
+- The macOS reading-room acceptance test now sends Return through AppKit to the isolated Help window and checks visible navigation, saved records, review previews and recovery from invalid input. With operator settings enabled it also checks correction preview, discard and experiment inspection.
+
+- In Help, review public proposals with a before-and-after preview, return drafts for changes and confirm signed approvals. Timing & quality can replay pinned experiment evidence and show whether a gain was verified. Both controls require explicit operator configuration. Editing is available only when the configured root exactly matches the selected repository path.
+
+- Switching between a document, its reading list and related evidence in Help now takes fewer calls to Aethyme. The reader still checks that each page belongs to the selected revision.
+
 - Help → Timing & quality shows an optional offline Playground comparison from Aethyme. Precision, recall, grounding and safety include paired counts, missing values and uncertainty when available.
 
 - In Help, select public citations to preview a review request and copy it or insert it into a confirmed, idle agent tab. Chau7 rechecks the catalogue and destination before inserting a draft. You decide when to submit it.

@@ -1,4 +1,4 @@
-//! Read-only C8 consumer. No catalogue, policy engine, shell or local index.
+//! C8 reader with isolated operator requests. No catalogue, policy engine, shell or local index.
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -8,6 +8,7 @@ use std::sync::{
 };
 #[cfg(all(test, unix))]
 mod cli_tests;
+pub mod controls;
 mod metrics;
 mod navigation;
 mod process;
@@ -88,6 +89,18 @@ pub enum Failure {
     TooLarge,
 }
 
+const READ_METHODS: &[&str] = &[
+    "search",
+    "read",
+    "impact",
+    "context",
+    "review",
+    "telemetry",
+    "health",
+    "explain",
+    "neighborhood",
+];
+
 impl Library {
     /// Explicit operator configuration, independent of the focused terminal.
     pub fn configured() -> Option<Self> {
@@ -109,18 +122,7 @@ impl Library {
         if query.text.len() > 2048
             || query.cursor >= 32
             || (query.cursor != 0 && query.revision.is_none())
-            || !matches!(
-                query.operation,
-                "search"
-                    | "read"
-                    | "impact"
-                    | "context"
-                    | "review"
-                    | "telemetry"
-                    | "health"
-                    | "explain"
-                    | "neighborhood"
-            )
+            || !READ_METHODS.contains(&query.operation)
         {
             return Err(Failure::Invalid);
         }

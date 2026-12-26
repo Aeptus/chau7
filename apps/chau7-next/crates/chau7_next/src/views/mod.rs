@@ -10,6 +10,8 @@ use gpui::{App, Global};
 use crate::actions::*;
 
 pub use help_window::open_help;
+#[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
+pub(crate) use help_window::verify_native_fixture as verify_native_reading_room_fixture;
 
 /// Set up the Help menu actions.
 pub fn register(cx: &mut App) {
