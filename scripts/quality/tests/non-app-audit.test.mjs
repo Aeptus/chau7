@@ -120,3 +120,12 @@ test("task writes and Worker promise errors cannot silently disappear", () => {
   assert.match(audit({ "services/chau7-proxy/task.go": "_ = tm.db.UpdateTask(task)" }).join(), /persistence/);
   assert.match(audit({ "services/chau7-relay/src/a.js": "send().catch(() => {})" }).join(), /rejected/);
 });
+
+test("shared task pointers and unguarded share writes are rejected", () => {
+  const sources = readSources();
+  const file = "services/chau7-proxy/task.go";
+  assert.match(audit({ [file]: sources[file].replace("// StartTask starts", "return tm.candidates[id]\n// StartTask starts") }).join(), /snapshots/);
+  const session = "services/chau7-relay/src/session.ts";
+  const injected = sources[session].replace("// --- Replay defense", "this.state.storage.delete(SHARE_DEVICE_KEY);\n// --- Replay defense");
+  assert.match(audit({ [session]: injected }).join(), /ownership/);
+});

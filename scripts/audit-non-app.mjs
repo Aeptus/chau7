@@ -77,6 +77,9 @@ export function audit(sources) {
     if (/^services\/.+\/src\//.test(file) && /\bcatch\s*(?:\([^)]*\))?\s*(?:=>\s*)?\{\s*\}|\.catch\(\s*\(\)\s*=>\s*\{\s*\}/.test(text))
       fail(file, "handle rejected operations");
     if (file.endsWith("/task.go")) {
+      const readers = text.slice(text.indexOf("func (tm *TaskManager) GetCurrentTask"), text.indexOf("// StartTask starts"));
+      if (/return tm\.candidates\[|task := tm\.tasks\[tabID\]\s*\n\s*if task != nil && task\.State/.test(readers))
+        fail(file, "detach reader snapshots under the lock");
       if (/(?:_\s*=|,\s*_\s*:=)\s*tm\.(?:db|ipc|mockup)\./.test(text))
         fail(file, "handle task persistence and notification errors");
       if (/\.State\s*=\s*TaskState/.test(text)) fail(file, "use the task transition method");
@@ -110,6 +113,8 @@ export function audit(sources) {
       if (!flags.strict || !flags.noUncheckedIndexedAccess) fail(file, "require checked indexing");
     }
     if (file.endsWith("relay/src/session.ts")) {
+      const share = text.slice(text.indexOf("private async handleShareRegistry"), text.indexOf("// --- Replay defense"));
+      if (/this\.state\.storage\.(put|delete)\(SHARE_DEVICE_KEY/.test(share)) fail(file, "transact share ownership changes");
       const registration = text.slice(text.indexOf("private async handlePushRegister"), text.indexOf("private async handlePushNotify"));
       if (!registration.includes("this.changeRegistrations(") || /(?:load|save)Registrations\(/.test(registration)) {
         fail(file, "update registrations in one transaction");
