@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   ISSUE_SHARED_INPUTS,
   WORKER_BUILD_POLICY,
+  affectedRustPackages,
   classifyBackendImpact,
   classifyFrontendImpact,
   directTargetsForFiles,
@@ -24,12 +25,35 @@ const nativeTools = [...rustTools, ["xcodebuild", "-version"], ["xcrun", "--sdk"
 const nativeEnv = [...rustEnv, "SDKROOT", "DEVELOPER_DIR", "ARCHS", "IPHONEOS_DEPLOYMENT_TARGET",
   "CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUSTFLAGS", "CARGO_TARGET_X86_64_APPLE_IOS_RUSTFLAGS"];
 
-async function frozenCargo(context, args) {
+const sharedRustInput = file => file.startsWith("crates/");
+
+async function rustTestTargets(context, options) {
+  const workspace = ["--workspace"];
+  const files = context.changedFiles?.filter(sharedRustInput);
+  if (!files?.length) return workspace;
+  const graph = await context.exec("cargo", ["metadata", "--frozen", "--all-features", "--format-version", "1"],
+    { ...options, quiet: true });
+  if (graph.status !== "passed") {
+    process.stderr.write("Running workspace tests because Cargo metadata failed. " + graph.summary + "\n");
+    return workspace;
+  }
+  try {
+    const packages = affectedRustPackages(JSON.parse(graph.output), files);
+    return packages.length ? packages.flatMap(name => ["--package", name]) : workspace;
+  } catch (error) {
+    process.stderr.write("Running workspace tests because Cargo metadata was invalid. " + error.message + "\n");
+    return workspace;
+  }
+}
+
+async function frozenCargo(context, command, flags) {
   if (process.env.CHAU7_CARGO_FETCHED !== "true") {
     const fetch = await context.exec("cargo", ["fetch", "--locked"], {cwd: "crates"});
     if (fetch.status !== "passed") return fetch;
   }
-  return context.exec("cargo", args, {cwd: "crates", env: {CARGO_NET_OFFLINE: "true"}});
+  const options = { cwd: "crates", env: { CARGO_NET_OFFLINE: "true" } };
+  const targets = command === "test" ? await rustTestTargets(context, options) : ["--workspace"];
+  return context.exec("cargo", [command, "--frozen", ...targets, ...flags], options);
 }
 
 function xcodeOptions() {
@@ -706,7 +730,7 @@ export const gates = [
     run: async (context) => {
       const format = await context.exec("cargo", ["fmt", "--all", "--check"], { cwd: "crates" });
       if (format.status !== "passed") return format;
-      return frozenCargo(context, ["clippy", "--frozen", "--workspace", "--all-targets", "--all-features", "--", "-D", "warnings"]);
+      return frozenCargo(context, "clippy", ["--all-targets", "--all-features", "--", "-D", "warnings"]);
     },
   },
   {
@@ -719,10 +743,11 @@ export const gates = [
     toolRoot: "crates",
     cacheEnv: rustEnv,
     cacheTools: [...rustTools],
+    cacheTargets: sharedRustInput,
     inputs: ["crates"],
     applies: (context) => hasPathPrefix(context.changedFiles, "crates/"),
     rerun: "pnpm quality:prepush --include=rust-terminal-tests",
-    run: async (context) => frozenCargo(context, ["test", "--frozen", "--workspace", "--all-features"]),
+    run: async (context) => frozenCargo(context, "test", ["--all-features"]),
   },
   {
     id: "go-proxy-static-tests",
@@ -825,7 +850,14 @@ export const gates = [
     cacheEnv: nativeEnv,
     cacheTools: nativeTools,
     inputs: [...nativeInputs],
-    applies: touchesInputs,
+    applies(context) {
+      // These test targets are checked by SwiftPM or Cargo, never linked by the app.
+      // Keep all production, shared, fixture and unfamiliar inputs on the build path.
+      const changedFiles = context.changedFiles.filter(file =>
+        !/^apps\/chau7-ios\/Chau7Core\/Tests\/Chau7CoreTests\/.+\.swift$/.test(file) &&
+        !/^crates\/chau7_terminal\/tests\/[^/]+\.rs$/.test(file));
+      return touchesInputs.call(this, { changedFiles });
+    },
     rerun: "pnpm quality:prepush --include=ios-app-build",
     run: async (context) =>
       execWithoutHookGitEnv(context, "xcodebuild", [

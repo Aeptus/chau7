@@ -210,3 +210,16 @@ test("native gates track workspace pins and disable reuse if tool discovery fail
   assert.equal(readCacheEntry(unknown, ctx).hit, false);
   assert.equal(readCacheEntry(unknown, ctx).disabled, true);
 });
+
+test("a package-only Rust test pass cannot cover another package on the same checkout", async t => {
+  const { gates } = await import("../registry.mjs");
+  const root = makeRepo();
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const tests = gates.find(candidate => candidate.id === "rust-terminal-tests");
+  const key = (...changedFiles) => buildCacheKey(tests, { ...context(root), changedFiles }, []);
+  const terminal = "crates/chau7_terminal/src/ffi.rs";
+  const markdown = "crates/chau7_md/src/main.rs";
+  assert.notEqual(key(terminal), key(markdown));
+  assert.notEqual(key(terminal), key(terminal, markdown));
+  assert.equal(key(terminal), key("CHANGELOG.md", terminal));
+});
