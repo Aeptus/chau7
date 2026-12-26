@@ -28,7 +28,7 @@
 pub mod ai_pty;
 pub(crate) mod writer;
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -377,8 +377,8 @@ pub fn set_structured_output(enabled: bool) {
 }
 
 /// Key-value pairs as the metadata of an entry.
-#[allow(dead_code)]
-pub fn metadata(pairs: &[(&str, &str)]) -> Option<BTreeMap<String, String>> {
+#[cfg(test)]
+pub fn metadata(pairs: &[(&str, &str)]) -> Option<std::collections::BTreeMap<String, String>> {
     if pairs.is_empty() {
         None
     } else {
