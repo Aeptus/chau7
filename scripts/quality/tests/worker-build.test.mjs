@@ -26,3 +26,12 @@ test("private build keys and raw Worker errors stay out of artifacts and logs", 
   assert.equal(review("console.error('operation', error); process.env.SECRET").length, 2);
   assert.deepEqual(review("console.warn('operation', response.status);"), []);
 });
+
+test("the larger relay budget cannot be applied to an unknown target", t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bundle-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, "worker.js"), Buffer.alloc(88 * 1024));
+  assert.equal(checkBundle(dir, "chau7-relay"), 88 * 1024);
+  assert.throws(() => checkBundle(dir, "chau7-issues"), /exceeds/);
+  assert.throws(() => checkBundle(dir, "unknown"), /Missing bundle budget/);
+});
