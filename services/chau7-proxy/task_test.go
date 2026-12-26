@@ -783,3 +783,40 @@ func TestRenameRollback(t *testing.T) {
 		t.Fatalf("failed rename visible as %q", got.Name)
 	}
 }
+
+func TestTaskActivationRollsBackBeforePublishing(t *testing.T) {
+	db := testDB(t)
+	tm := NewTaskManager(db, testIPC(db), time.Minute, time.Hour)
+	t.Cleanup(tm.Close)
+	original, err := tm.StartTask("one", "original", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec("CREATE TRIGGER reject_start BEFORE INSERT ON tasks BEGIN SELECT RAISE(ABORT, 'reject'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tm.StartTask("one", "replacement", ""); err == nil {
+		t.Fatal("failed replacement reported as success")
+	}
+	if got := tm.GetCurrentTask("one"); got.ID != original.ID || got.State != TaskStateActive {
+		t.Fatalf("failed replacement changed current task %+v", got)
+	}
+	var state string
+	if err := db.db.QueryRow("SELECT state FROM tasks WHERE id=?", original.ID).Scan(&state); err != nil || state != string(TaskStateActive) {
+		t.Fatalf("partial replacement %q %v", state, err)
+	}
+	_, err = tm.ProcessAPICall(&CorrelationHeaders{TabID: "two", SessionID: "s"}, "candidate")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := tm.GetCandidate("two").ID
+	if _, err := tm.StartTask("two", "", id); err == nil || tm.GetCandidate("two") == nil || tm.GetCurrentTask("two") != nil {
+		t.Fatal("failed confirmation lost candidate")
+	}
+	if _, err := db.db.Exec("DROP TRIGGER reject_start"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tm.StartTask("two", "", id); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -150,7 +150,9 @@ func (tm *TaskManager) ProcessAPICall(headers *CorrelationHeaders, promptPreview
 
 	// Manual starts bypass candidate creation but still record activity.
 	if headers.NewTask {
-		tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, promptPreview)
+		if _, err := tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, promptPreview); err != nil {
+			return "", err
+		}
 	} else if trigger != "" {
 		tm.createCandidateLocked(tabID, headers, trigger, promptPreview)
 	}
@@ -233,16 +235,8 @@ func (tm *TaskManager) createCandidateLocked(tabID string, headers *CorrelationH
 }
 
 // createTaskLocked creates a new active task (must hold lock)
-func (tm *TaskManager) createTaskLocked(tabID string, headers *CorrelationHeaders, trigger TaskTrigger, startMethod TaskStartMethod, promptPreview string) *Task {
+func (tm *TaskManager) createTaskLocked(tabID string, headers *CorrelationHeaders, trigger TaskTrigger, startMethod TaskStartMethod, promptPreview string) (*Task, error) {
 	now := time.Now()
-
-	// Complete any existing task
-	tm.abandonActiveLocked(tabID, now)
-
-	// Clear any pending candidate
-	delete(tm.candidates, tabID)
-	tm.scheduleGraceCheckLocked()
-
 	taskName := deriveTaskName(promptPreview, headers.TaskName)
 	task := &Task{
 		ID:          generateID("task"),
@@ -256,15 +250,11 @@ func (tm *TaskManager) createTaskLocked(tabID string, headers *CorrelationHeader
 		StartedAt:   now,
 	}
 
-	tm.tasks[tabID] = task
-
-	// Save to database
-	reportTaskError("InsertTask", tm.db.InsertTask(task))
-
-	// Emit task_started event
-	reportTaskError("NotifyTaskStarted", tm.ipc.NotifyTaskStarted(task))
-
-	return task
+	if err := tm.publishTaskLocked(task, nil); err != nil {
+		return nil, err
+	}
+	tm.scheduleGraceCheckLocked()
+	return task, nil
 }
 
 // confirmCandidate confirms a pending candidate and creates an active task
@@ -277,14 +267,17 @@ func (tm *TaskManager) confirmCandidate(tabID string, candidateID string, startM
 		return nil, ErrNoCandidateFound
 	}
 
-	task := tm.activateCandidateLocked(tabID, candidate, startMethod, time.Now())
+	task, err := tm.activateCandidateLocked(tabID, candidate, startMethod, time.Now())
+	if err != nil {
+		return nil, err
+	}
 	tm.scheduleGraceCheckLocked()
 	return task.snapshot(), nil
 }
 
 // activateCandidateLocked shares the activation policy. The caller reschedules
 // the timer once after processing all eligible candidates under tm.mu.
-func (tm *TaskManager) activateCandidateLocked(tabID string, candidate *TaskCandidate, startMethod TaskStartMethod, now time.Time) *Task {
+func (tm *TaskManager) activateCandidateLocked(tabID string, candidate *TaskCandidate, startMethod TaskStartMethod, now time.Time) (*Task, error) {
 	// Create task from candidate
 	task := &Task{
 		ID:          generateID("task"),
@@ -299,22 +292,28 @@ func (tm *TaskManager) activateCandidateLocked(tabID string, candidate *TaskCand
 		StartedAt:   now,
 	}
 
-	// Update any pending calls to point to this task
-	reportTaskError("updateCallTasks", tm.db.updateCallTasks(candidate.PendingCallIDs, task.ID))
+	if err := tm.publishTaskLocked(task, candidate.PendingCallIDs); err != nil {
+		return nil, err
+	}
+	return task, nil
+}
 
-	// Complete any existing task
-	tm.abandonActiveLocked(tabID, now)
-
-	tm.tasks[tabID] = task
-	delete(tm.candidates, tabID)
-
-	// Save to database
-	reportTaskError("InsertTask", tm.db.InsertTask(task))
-
-	// Emit task_started event
+// The lock prevents readers observing a task before its database commit.
+func (tm *TaskManager) publishTaskLocked(task *Task, pending []string) error {
+	var prior *Task
+	if current := tm.tasks[task.TabID]; current != nil && current.State == TaskStateActive {
+		prior = current.snapshot()
+		if err := prior.finish(TaskStateAbandoned, task.StartedAt); err != nil {
+			return err
+		}
+	}
+	if err := tm.db.saveTaskStart(task, prior, pending); err != nil {
+		return fmt.Errorf("start task: %w", err)
+	}
+	tm.tasks[task.TabID] = task
+	delete(tm.candidates, task.TabID)
 	reportTaskError("NotifyTaskStarted", tm.ipc.NotifyTaskStarted(task))
-
-	return task
+	return nil
 }
 
 // dismissCandidateLocked dismisses a pending candidate (must hold lock)
@@ -368,13 +367,6 @@ func (task *Task) finish(to TaskState, at time.Time) error {
 	}
 	task.State, task.CompletedAt = to, &at
 	return nil
-}
-
-func (tm *TaskManager) abandonActiveLocked(tabID string, now time.Time) {
-	// Replacing a tab that already finished requires no transition.
-	if task := tm.tasks[tabID]; task != nil && task.finish(TaskStateAbandoned, now) == nil {
-		reportTaskError("UpdateTask", tm.db.UpdateTask(task))
-	}
 }
 
 // Secondary deliveries must not re-run a committed mutation on failure.
@@ -542,7 +534,10 @@ func (tm *TaskManager) StartTask(tabID, taskName string, candidateID string) (*T
 		headers.Project = existingTask.ProjectPath
 	}
 
-	task := tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, taskName)
+	task, err := tm.createTaskLocked(tabID, headers, TriggerManual, StartMethodManual, taskName)
+	if err != nil {
+		return nil, err
+	}
 	return task.snapshot(), nil
 }
 
@@ -608,7 +603,11 @@ func (tm *TaskManager) checkGracePeriods() {
 	now := time.Now()
 	for tabID, candidate := range tm.candidates {
 		if !now.Before(candidate.GracePeriodEnd) {
-			tm.activateCandidateLocked(tabID, candidate, StartMethodAutoConfirmed, now)
+			if _, err := tm.activateCandidateLocked(tabID, candidate, StartMethodAutoConfirmed, now); err != nil {
+				reportTaskError("AutoConfirm", err)
+				// Avoid a busy timer loop while persistence is unavailable.
+				candidate.GracePeriodEnd = time.Now().Add(time.Second)
+			}
 		}
 	}
 	tm.scheduleGraceCheckLocked()
