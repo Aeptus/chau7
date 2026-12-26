@@ -240,7 +240,9 @@ func (te *TaskEndpoints) HandleAssessTask(w http.ResponseWriter, r *http.Request
 
 	// v1.2: Include tokens saved in response
 	if te.db != nil {
-		if baselineMetrics, err := te.db.GetTaskBaselineMetrics(req.TaskID); err == nil && baselineMetrics != nil {
+		if baselineMetrics, err := te.db.GetTaskBaselineMetrics(req.TaskID); err != nil {
+			reportTaskError("GetTaskBaselineMetrics", err)
+		} else {
 			resp.TokensSaved = baselineMetrics.TokensSaved
 		}
 	}
@@ -284,7 +286,9 @@ func (te *TaskEndpoints) HandleGetCurrentTask(w http.ResponseWriter, r *http.Req
 
 	// v1.2: Add baseline metrics if available
 	if te.db != nil {
-		if baselineMetrics, err := te.db.GetTaskBaselineMetrics(task.ID); err == nil && baselineMetrics != nil {
+		if baselineMetrics, err := te.db.GetTaskBaselineMetrics(task.ID); err != nil {
+			reportTaskError("GetTaskBaselineMetrics", err)
+		} else {
 			resp.BaselineTotalTokens = baselineMetrics.BaselineTotalTokens
 			resp.TokensSaved = baselineMetrics.TokensSaved
 		}
@@ -338,6 +342,7 @@ func (te *TaskEndpoints) HandleGetEvents(w http.ResponseWriter, r *http.Request)
 	// Get events from database
 	events, total, err := te.db.GetEvents(limit, offset)
 	if err != nil {
+		reportTaskError("GetEvents", err)
 		writeError(w, "failed to get events", "db_error", http.StatusInternalServerError)
 		return
 	}
@@ -354,11 +359,16 @@ func (te *TaskEndpoints) HandleGetEvents(w http.ResponseWriter, r *http.Request)
 
 func writeJSON(w http.ResponseWriter, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(data)
+	encodeResponse(w, data)
 }
 
 func writeError(w http.ResponseWriter, message, code string, status int) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(ErrorResponse{Error: message, Code: code})
+	encodeResponse(w, ErrorResponse{Error: message, Code: code})
+}
+
+func encodeResponse(w http.ResponseWriter, data interface{}) {
+	// The response may already be partially written. Do not retry it.
+	reportTaskError("EncodeResponse", json.NewEncoder(w).Encode(data))
 }

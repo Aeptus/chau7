@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -266,7 +267,14 @@ func (d *Database) GetRecentCalls(limit int) ([]APICallRecord, error) {
 		}
 
 		r.Provider = Provider(provider)
-		r.Timestamp, _ = time.Parse(time.RFC3339, timestamp)
+		r.Timestamp, err = time.Parse(time.RFC3339, timestamp)
+		if err != nil {
+			// SQLite's datetime('now') default uses a UTC space-separated value.
+			r.Timestamp, err = time.Parse(time.DateTime, timestamp)
+			if err != nil {
+				return nil, fmt.Errorf("parse API call timestamp: %w", err)
+			}
+		}
 		if inputTokens.Valid {
 			value := int(inputTokens.Int64)
 			r.InputTokens = &value
@@ -813,11 +821,13 @@ func (d *Database) GetEvents(limit, offset int) ([]Event, int, error) {
 	for rows.Next() {
 		var eventType, data, timestamp string
 		if err := rows.Scan(&eventType, &data, &timestamp); err != nil {
-			continue
+			return nil, 0, fmt.Errorf("scan event: %w", err)
 		}
 
 		var eventData interface{}
-		_ = json.Unmarshal([]byte(data), &eventData)
+		if err := json.Unmarshal([]byte(data), &eventData); err != nil {
+			return nil, 0, fmt.Errorf("decode event data: %w", err)
+		}
 
 		events = append(events, Event{
 			Type:      eventType,

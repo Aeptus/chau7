@@ -2,6 +2,8 @@ package main
 
 import (
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -492,6 +494,53 @@ func TestPageBoundsBeforeQuery(t *testing.T) {
 		}
 		if _, err := db.GetRecentCalls(limit); (err != nil) != invalid {
 			t.Fatalf("calls %d: %v", limit, err)
+		}
+	}
+}
+
+func TestRecentCallTimestampFormats(t *testing.T) {
+	db := testDB(t)
+	want := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	if err := db.InsertAPICall(&APICallRecord{Timestamp: want}); err != nil {
+		t.Fatal(err)
+	}
+	for _, stamp := range []string{"2026-01-02T04:04:05+01:00", "2026-01-02 03:04:05", "invalid"} {
+		if _, err := db.db.Exec("UPDATE api_calls SET timestamp = ?", stamp); err != nil {
+			t.Fatal(err)
+		}
+		calls, err := db.GetRecentCalls(1)
+		if stamp == "invalid" {
+			if err == nil || calls != nil {
+				t.Error("malformed timestamp returned as a successful call")
+			}
+		} else if err != nil || len(calls) != 1 || !calls[0].Timestamp.Equal(want) {
+			t.Errorf("timestamp %q: calls=%v err=%v", stamp, calls, err)
+		}
+	}
+}
+
+func TestEventHistoryCorruption(t *testing.T) {
+	db := testDB(t)
+	if err := db.InsertEvent("valid", []byte("null")); err != nil {
+		t.Fatal(err)
+	}
+	if events, total, err := db.GetEvents(10, 0); err != nil || total != 1 || len(events) != 1 || events[0].Data != nil {
+		t.Fatalf("valid null payload: events=%v total=%d err=%v", events, total, err)
+	}
+	for _, update := range []string{
+		"UPDATE events SET data = 'private-invalid-json'",
+		"UPDATE events SET data = '{}', timestamp = NULL",
+	} {
+		if _, err := db.db.Exec(update); err != nil {
+			t.Fatal(err)
+		}
+		if events, total, err := db.GetEvents(10, 0); err == nil || events != nil || total != 0 {
+			t.Errorf("corrupt event returned as success: %s", update)
+		}
+		rec := httptest.NewRecorder()
+		NewTaskEndpoints(nil, db).HandleGetEvents(rec, httptest.NewRequest(http.MethodGet, "/events", nil))
+		if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), "db_error") || strings.Contains(rec.Body.String(), "private") {
+			t.Errorf("expected sanitized db_error, got %d %s", rec.Code, rec.Body.String())
 		}
 	}
 }

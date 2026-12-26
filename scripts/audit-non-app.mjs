@@ -19,7 +19,7 @@ export function readSources() {
     // The attestation writer is also used to build test fixtures.
     "scripts/quality/tests/cache.test.mjs",
     "services/chau7-relay/package.json", "services/chau7-issues/package.json",
-    "services/chau7-proxy/aethyme.go",
+    "services/chau7-proxy/aethyme.go", "services/chau7-proxy/task_endpoints.go",
     "services/chau7-proxy/mockup.go", "services/chau7-proxy/task.go", "services/chau7-proxy/baseline.go", "services/chau7-proxy/proxy.go", "services/chau7-proxy/db.go",
     "services/chau7-relay/tsconfig.json",
     "services/chau7-proxy/main.go", "services/chau7-proxy/pricing.go",
@@ -115,7 +115,11 @@ export function audit(sources) {
           fail(file, "model lifecycle flags as a state");
       }
     }
+    if (file.endsWith("/task_endpoints.go") && /_ = json\.NewEncoder\(|GetTaskBaselineMetrics\([^)]*\); err == nil/.test(text))
+      fail(file, "report optional query and response failures");
     if (file.endsWith("/db.go")) {
+      if (/_ = json\.Unmarshal\(|, _ = time\.Parse\(|rows\.Scan\(&eventType[^\n]+\{\s*continue/.test(text))
+        fail(file, "surface corrupt rows");
       if (/\bSELECT\s+(?:DISTINCT\s+)?(?:\w+\.)?\*\s*(?:,|FROM\b)/i.test(text))
         fail(file, "project query fields");
       for (const [, name, body] of text.matchAll(/func \(d \*Database\) (GetEvents|GetRecentCalls)\([^]*?\{([^]*?)\n\}/g)) {
