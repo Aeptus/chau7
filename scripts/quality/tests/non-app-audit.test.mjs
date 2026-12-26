@@ -97,3 +97,14 @@ test("normalized notification booleans retain explicit false", () => {
   assert.match(review("notify.open_approvals || true").join(), /ingress/);
   assert.deepEqual(review("notify.open_approvals"), []);
 });
+
+test("Worker import graph rejects indirect cycles", () => {
+  const sources = {
+    "services/chau7-relay/src/a.ts": "import './b'",
+    "services/chau7-relay/src/b.ts": "export { c } from './c.js'",
+    "services/chau7-relay/src/c.js": "export const c = 1",
+  };
+  assert.deepEqual(audit(sources), []);
+  sources["services/chau7-relay/src/c.js"] = "import './a'";
+  assert.match(audit(sources).join(), /circular/);
+});
