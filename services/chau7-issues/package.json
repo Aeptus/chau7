@@ -9,7 +9,7 @@
     "test": "node --test test/*.test.js",
     "format:check": "prettier --check 'src/**/*.{js,json}'",
     "format:write": "prettier --write 'src/**/*.{js,json}'",
-    "build": "wrangler deploy --dry-run",
+    "build": "node ../../scripts/quality/worker-build.mjs",
     "deploy": "wrangler deploy",
     "cutover": "bash Scripts/cutover-from-legacy-relay.sh"
   },
