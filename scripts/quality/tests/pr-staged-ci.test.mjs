@@ -70,7 +70,7 @@ function fixture(t, changelog) {
     assert.equal(git("rev-parse", "HEAD"), head);
     return { checked, verified, selected: fs.readFileSync(path.join(root, "selected.txt"), "utf8") };
   };
-  return { pipeline, env, git, tree, app };
+  return { pipeline, env, git, tree, app, root, base, head };
 }
 test("PR staged checks reject committed app changes without a changelog", (t) => {
   const f = fixture(t, false);
@@ -97,4 +97,43 @@ test("PR CI rejects gate rewrites while still restoring the original commit", (t
   assert.match(result.verified.stderr, /rewrote the pull request/);
   assert.notEqual(f.git("write-tree"), f.tree);
   assert.match(workflow, /if: always\(\) && env\.CHAU7_CI_HEAD != ''/);
+});
+
+test("prepush plans follow the tested PR snapshot when main advances", (t) => {
+  const { root, git, base, head } = fixture(t, true);
+  git("update-ref", "refs/remotes/origin/main", head);
+  const plan = (sha = base, tip = head) => spawnSync(process.execPath, [
+    path.join(source, "scripts/quality/runner.mjs"), "--mode=prepush", "--plan",
+  ], {
+    cwd: root, encoding: "utf8",
+    env: { ...process.env, CHAU7_PR_BASE: sha, GITHUB_SHA: tip, GITHUB_OUTPUT: path.join(root, "selection") },
+  });
+  const result = plan();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /changed files: 2/);
+  assert.match(result.stdout, /quality prepush\n/);
+  assert.match(fs.readFileSync(path.join(root, "selection"), "utf8"), /simulator=false/);
+  assert.notEqual(plan("").status, 0);
+  assert.notEqual(plan("origin\/main").status, 0);
+  assert.notEqual(plan("1".repeat(40)).status, 0);
+  assert.notEqual(plan(base, base).status, 0);
+});
+
+test("routing sees both sides of renames and deletions without sending removed paths to formatters", async (t) => {
+  const { changedFilesBetween, discoverStagedFiles } = await import("../helpers.mjs");
+  const { root, git, head, app } = fixture(t, true);
+  const target = "apps/chau7-ios/space and\nnewline.swift";
+  fs.mkdirSync(path.join(root, "apps/chau7-ios"));
+  git("mv", app, target);
+  git("rm", "CHANGELOG.md");
+  assert.deepEqual(discoverStagedFiles(root), [target]);
+  git("-c", "user.name=Quality Tests", "-c", "user.email=quality@example.invalid", "-c", "core.hooksPath=/dev/null", "commit", "-qm", "rename");
+  assert.deepEqual(changedFilesBetween(head, "HEAD", root), ["CHANGELOG.md", app, target].sort());
+  const output = path.join(root, "plan");
+  const result = spawnSync(process.execPath, [path.join(source, "scripts/quality/runner.mjs"), "--mode=prepush", "--plan", "--full"], {
+    cwd: root, encoding: "utf8",
+    env: { ...process.env, CHAU7_PR_BASE: head, GITHUB_SHA: git("rev-parse", "HEAD"), GITHUB_OUTPUT: output },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(fs.readFileSync(output, "utf8"), /simulator=true/);
 });
