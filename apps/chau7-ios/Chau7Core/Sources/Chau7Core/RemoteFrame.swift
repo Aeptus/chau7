@@ -55,27 +55,22 @@ public struct RemoteFrame: Equatable, Sendable {
     }
 
     public func encode() -> Data {
-        var data = Data(capacity: Self.headerSize + payload.count)
-        data.append(version)
-        data.append(type)
-        data.append(flags)
-        data.append(reserved)
-        data.appendUInt32LE(tabID)
-        data.appendUInt64LE(seq)
-        data.appendUInt32LE(UInt32(payload.count))
+        var data = headerBytes(payloadLen: UInt32(payload.count))
         data.append(payload)
         return data
     }
 
     public func headerBytes(payloadLen: UInt32) -> Data {
-        var data = Data(capacity: Self.headerSize)
-        data.append(version)
-        data.append(type)
-        data.append(flags)
-        data.append(reserved)
-        data.appendUInt32LE(tabID)
-        data.appendUInt64LE(seq)
-        data.appendUInt32LE(payloadLen)
+        var data = Data(count: Self.headerSize)
+        data.withUnsafeMutableBytes { (header: UnsafeMutableRawBufferPointer) in
+            header[0] = version
+            header[1] = type
+            header[2] = flags
+            header[3] = reserved
+            header.storeBytes(of: tabID.littleEndian, toByteOffset: 4, as: UInt32.self)
+            header.storeBytes(of: seq.littleEndian, toByteOffset: 8, as: UInt64.self)
+            header.storeBytes(of: payloadLen.littleEndian, toByteOffset: 16, as: UInt32.self)
+        }
         return data
     }
 
@@ -84,33 +79,22 @@ public struct RemoteFrame: Equatable, Sendable {
             throw RemoteFrameError.insufficientData
         }
 
-        let version = data[0]
-        guard version == 1 else {
-            throw RemoteFrameError.unsupportedVersion(version)
+        return try data.withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            guard bytes[0] == 1 else {
+                throw RemoteFrameError.unsupportedVersion(bytes[0])
+            }
+            let length = UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: 16, as: UInt32.self))
+            let end = headerSize + Int(length)
+            guard end <= bytes.count else {
+                throw RemoteFrameError.invalidLength
+            }
+            return RemoteFrame(
+                version: bytes[0], type: bytes[1], flags: bytes[2], reserved: bytes[3],
+                tabID: UInt32(littleEndian: bytes.loadUnaligned(fromByteOffset: 4, as: UInt32.self)),
+                seq: UInt64(littleEndian: bytes.loadUnaligned(fromByteOffset: 8, as: UInt64.self)),
+                payload: Data(UnsafeRawBufferPointer(rebasing: bytes[headerSize ..< end]))
+            )
         }
-
-        let type = data[1]
-        let flags = data[2]
-        let reserved = data[3]
-        let tabID = try data.readUInt32LE(at: 4)
-        let seq = try data.readUInt64LE(at: 8)
-        let payloadLen = try Int(data.readUInt32LE(at: 16))
-
-        let expectedSize = headerSize + payloadLen
-        guard data.count >= expectedSize else {
-            throw RemoteFrameError.invalidLength
-        }
-
-        let payload = data.subdata(in: headerSize ..< expectedSize)
-        return RemoteFrame(
-            version: version,
-            type: type,
-            flags: flags,
-            reserved: reserved,
-            tabID: tabID,
-            seq: seq,
-            payload: payload
-        )
     }
 }
 

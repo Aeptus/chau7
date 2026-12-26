@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Remote frames use a single header write and unaligned little-endian reads. Decoding also supports frame slices with a nonzero start index.
+
 - SQLite call tracking now reuses prepared insert statements and shares the bindings for common fields.
 
 - The proxy now checks project rules without copying every cached rule. Returned triggers are isolated from the cache.
