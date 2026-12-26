@@ -28,7 +28,6 @@ pub fn tab_uuid(tab: TabId) -> Uuid {
 }
 
 /// The tab of an event's `tab_id`, when it was set by [`tab_uuid`].
-#[allow(dead_code)]
 pub fn tab_from_uuid(id: Uuid) -> Option<TabId> {
     chau7_next_core::notifications::tab_resolver::tab_id_from_uuid(id)
 }
