@@ -54,6 +54,16 @@ for (const [i, path] of files.entries()) {
       process.exitCode = 1;
     }
   }
+  // Common names such as metadata defeat global reference counts. Keep
+  // compiler dead-code diagnostics enabled in the two internal adapters.
+  if (/^chau7_next\/src\/(?:repository\/mod|history\/recorder)\.rs$/.test(path)) {
+    const suppression = /^[ \t]*#!?\s*\[\s*allow\s*\([^)]*\bdead_code\b[^)]*\)\s*\]/gm;
+    for (const match of sources[i].matchAll(suppression)) {
+      const line = sources[i].slice(0, match.index).split("\n").length;
+      console.error(`crates/${path}:${line} unconditional dead_code suppression`);
+      process.exitCode = 1;
+    }
+  }
   // These internal binary modules expose helpers to sibling modules only.
   // Count callers across all targets and tests, including cfg-gated uses.
   if (/^chau7_next\/src\/(?:workspace\/debug|logging\/mod|platform\/process)\.rs$/.test(path)) {

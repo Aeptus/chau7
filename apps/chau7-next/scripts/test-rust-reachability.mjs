@@ -90,6 +90,25 @@ try {
   assert.ok(helperMs < 2000, `Desktop helper check took ${helperMs} ms`);
   process.stdout.write(`Rejected unused desktop method in ${helperMs.toFixed(1)} ms\n`);
   writeFileSync(join(app, "panel/row.rs"), '#[cfg(target_os = "macos")]\nfn render() { logger.unused_method(); }');
+  mkdirSync(join(app, "repository"));
+  mkdirSync(join(app, "history"));
+  writeFileSync(join(app, "main.rs"),
+    "mod logging;\nmod panel;\nmod repository;\nmod history;\nfn main() { chau7_next_core::stray_export(); }");
+  writeFileSync(join(app, "history/mod.rs"), "mod recorder;");
+  const repository = join(app, "repository/mod.rs");
+  const recorder = join(app, "history/recorder.rs");
+  writeFileSync(repository, "#[allow(dead_code)]\npub fn metadata() {}");
+  writeFileSync(recorder, "impl Recorder {\n    #[allow(unused_variables, dead_code)]\n    fn marker(&self) {}\n}");
+  const suppressionStart = performance.now();
+  const suppressed = run();
+  assert.equal(suppressed.status, 1, suppressed.stderr);
+  assert.match(suppressed.stderr, /repository\/mod\.rs:1 unconditional dead_code suppression/);
+  assert.match(suppressed.stderr, /history\/recorder\.rs:2 unconditional dead_code suppression/);
+  const suppressionMs = performance.now() - suppressionStart;
+  assert.ok(suppressionMs < 2000, `Suppression check took ${suppressionMs} ms`);
+  process.stdout.write(`Rejected desktop suppressions in ${suppressionMs.toFixed(1)} ms\n`);
+  writeFileSync(repository, "// #[allow(dead_code)]\npub fn branch() {}");
+  writeFileSync(recorder, "#[cfg_attr(not(unix), allow(dead_code))]\nfn platform_hook() {}");
   const good = run();
   assert.equal(good.status, 0, good.stderr);
 } finally {
