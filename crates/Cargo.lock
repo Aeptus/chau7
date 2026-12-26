@@ -183,6 +183,7 @@ dependencies = [
  "memchr",
  "parking_lot 0.13.0",
  "portable-pty",
+ "tempfile",
  "thiserror 2.0.21",
  "unicode-normalization",
  "unicode-width 0.2.3",
