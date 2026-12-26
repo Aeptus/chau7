@@ -140,3 +140,11 @@ test("proxy resource ownership includes cancellation and idle cleanup", () => {
   const file = "services/chau7-proxy/mockup.go";
   assert.match(audit({ [file]: readSources()[file].replace("CloseIdleConnections()", "") }).join(), /flusher/);
 });
+
+test("pending calls must be reassigned in a batch", () => {
+  const file = "services/chau7-proxy/task.go";
+  assert.match(audit({ [file]: "for _, id := range c.PendingCallIDs { tm.db.Update(id) }" }).join(), /batch/);
+  const batch = readSources()["services/chau7-proxy/db.go"].split("func (d *Database) updateCallTasks(")[1].split("\n}")[0];
+  assert.equal(batch.match(/\.Exec\(/g)?.length, 1);
+  assert.doesNotMatch(batch, /\bfor\b/);
+});
