@@ -23,12 +23,12 @@ mise exec -- python3 -m venv .venv
 
 # Build and test the macOS app (Rust/GPUI).
 cd apps/chau7-next
-mise exec -- cargo test --workspace
+mise exec -- cargo test --locked --workspace
 mise exec -- ./scripts/bundle-macos.sh
 # Launch only when desired: open "target/bundle/Chau7 Next.app"
 
 # Shared Rust crates and the iOS app's Swift package.
-mise exec -- cargo test --manifest-path ../../crates/Cargo.toml --workspace
+(cd ../../crates && mise exec -- cargo test --locked --workspace --all-features)
 mise exec -- swift test --package-path ../chau7-ios/Chau7Core
 ```
 
@@ -91,7 +91,7 @@ SwiftFormat and SwiftLint enforce style via pre-commit hooks. Rust uses `cargo f
 
 1. Fork and branch from `main`.
 2. Make your changes. One logical change per commit.
-3. Run `pnpm quality:prepush:full` from repo root before pushing high-impact changes. Normal pushes run `pnpm quality:prepush` automatically and upgrade to full when scoped validation is unsafe.
+3. Run `pnpm quality:prepush:full` from repo root before pushing high-impact changes. The local push hook checks worktree and tag integrity. Pull request CI runs the affected checks and upgrades to the full suite for high-impact changes.
 4. Open a PR. Say what you changed and why.
 5. We'll review it. We might ask questions. That's not rejection, that's conversation.
 

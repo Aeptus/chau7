@@ -108,13 +108,19 @@ jobs:
             services/chau7-remote/go.sum
             services/chau7-proxy/go.sum
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # stable
-      - name: Add the production target
-        run: rustup target add aarch64-apple-darwin
+        with:
+          toolchain: 1.99.0
+          targets: aarch64-apple-darwin
+          components: rustfmt, clippy, llvm-tools-preview
+      - name: Fetch locked production dependencies
+        working-directory: apps/chau7-next
+        run: cargo fetch --locked
       - name: Build production bundle and receipt once
         working-directory: apps/chau7-next
         env:
           CHANNEL: production
           TARGET: aarch64-apple-darwin
+          CARGO_NET_OFFLINE: "true"
           BUILD_MODE: fast
           RELEASE_VERSION: ${{ needs.preflight.outputs.version }}
           BUILD_NUMBER: ${{ github.run_number }}
