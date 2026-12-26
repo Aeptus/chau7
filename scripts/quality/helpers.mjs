@@ -6,8 +6,8 @@ import process from "node:process";
 import { execFileSync, spawn } from "node:child_process";
 
 export const WAVE_ORDER = ["preflight", "static", "build", "postbuild", "tests", "audit"];
-export const VALID_MODES = ["staged", "prepush", "prepush-full", "local", "cloud-parity"];
-export const VALID_SCOPES = ["staged", "changed", "repo"];
+const VALID_MODES = ["staged", "prepush", "prepush-full", "local", "cloud-parity"];
+const VALID_SCOPES = ["staged", "changed", "repo"];
 export const CACHE_SCHEMA_VERSION = "quality-cache-v1";
 export const QUALITY_CACHE_DIR = ".aeptus-cache/quality";
 
@@ -30,7 +30,7 @@ const IGNORED_PATH_PATTERNS = [
   /(^|\/)\.DS_Store$/,
 ];
 
-export const HIGH_IMPACT_PATTERNS = [
+const HIGH_IMPACT_PATTERNS = [
   /^\.husky\//,
   /^tools\/git-hooks\//,
   /^scripts\/git\//,
@@ -65,7 +65,7 @@ export const HIGH_IMPACT_PATTERNS = [
 
 export const ISSUE_SHARED_INPUTS = ["services/chau7-relay/src/auth.js", "services/chau7-relay/src/token.js"];
 
-export const FRONTEND_GRAPH = {
+const FRONTEND_GRAPH = {
   "relay": {
     roots: ["services/chau7-relay/"],
     dependsOn: [],
@@ -76,7 +76,7 @@ export const FRONTEND_GRAPH = {
   },
 };
 
-export const GENERATED_PATH_PATTERNS = [
+const GENERATED_PATH_PATTERNS = [
   /(^|\/)generated\//,
   /(^|\/)__generated__\//,
   /(^|\/)openapi\.generated\./,
@@ -123,7 +123,7 @@ export function sha256(value) {
   return crypto.createHash("sha256").update(value).digest("hex");
 }
 
-export function isIgnoredQualityPath(file) {
+function isIgnoredQualityPath(file) {
   const normalized = file.replaceAll(path.sep, "/");
   return IGNORED_PATH_PATTERNS.some((pattern) => pattern.test(normalized));
 }
@@ -160,11 +160,11 @@ export function parsePrepushUpdates(input) {
     .filter((update) => update.localRef && update.localSha && update.remoteRef && update.remoteSha);
 }
 
-export function isZeroSha(sha) {
+function isZeroSha(sha) {
   return ZERO_SHA_RE.test(sha ?? "");
 }
 
-export function highImpactReasons(files) {
+function highImpactReasons(files) {
   const reasons = new Map();
   for (const file of files) {
     for (const pattern of HIGH_IMPACT_PATTERNS) {
@@ -282,7 +282,7 @@ export function changedFilesBetween(base, head = "HEAD", root = repoRoot()) {
   return filterQualityPaths(output.split(/\r?\n/));
 }
 
-export function mergeBase(left, right, root = repoRoot()) {
+function mergeBase(left, right, root = repoRoot()) {
   return execFileSync(gitExecutable(), ["merge-base", left, right], {
     cwd: root,
     encoding: "utf8",
