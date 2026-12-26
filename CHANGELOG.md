@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Proxy health and analytics failures now report HTTP status without copying provider response bodies into logs.
+
 - Removed unused desktop helpers for recording markers and reading repository metadata. Two helpers now compile only in tests. Restored unused code warnings in seven desktop modules.
 
 - Worker builds report bundle size and enforce separate budgets for the relay and issue intake.
