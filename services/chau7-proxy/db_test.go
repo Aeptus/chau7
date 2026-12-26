@@ -207,94 +207,59 @@ func TestDatabase_MultipleRecords(t *testing.T) {
 }
 
 func TestDatabase_GetDailyStats(t *testing.T) {
-	tmpDir := t.TempDir()
-	dbPath := filepath.Join(tmpDir, "test.db")
-
-	db, err := NewDatabase(dbPath)
-	if err != nil {
-		t.Fatalf("Failed to create database: %v", err)
-	}
-	defer func() { _ = db.Close() }()
-
-	// Insert records for today
-	now := time.Now().UTC()
-	records := []*APICallRecord{
-		{
-			SessionID:    "s1",
-			Provider:     ProviderAnthropic,
-			Model:        "claude-3-sonnet",
-			Endpoint:     "/v1/messages",
-			InputTokens:  IntPointer(100),
-			OutputTokens: IntPointer(200),
-			LatencyMs:    100,
-			StatusCode:   200,
-			CostUSD:      FloatPointer(0.01),
-			Timestamp:    now,
-		},
-		{
-			SessionID:    "s2",
-			Provider:     ProviderOpenAI,
-			Model:        "gpt-4o",
-			Endpoint:     "/v1/chat/completions",
-			InputTokens:  IntPointer(150),
-			OutputTokens: IntPointer(300),
-			LatencyMs:    200,
-			StatusCode:   200,
-			CostUSD:      FloatPointer(0.02),
-			Timestamp:    now,
-		},
-		{
-			SessionID:    "s3",
-			Provider:     ProviderGemini,
-			Model:        "gemini-pro",
-			Endpoint:     "/v1/models/gemini-pro:generateContent",
-			InputTokens:  IntPointer(50),
-			OutputTokens: IntPointer(100),
-			LatencyMs:    150,
-			StatusCode:   200,
-			CostUSD:      FloatPointer(0.005),
-			Timestamp:    now,
-		},
-	}
-
-	for _, r := range records {
-		if err := db.InsertAPICall(r); err != nil {
-			t.Fatalf("Failed to insert record: %v", err)
+	db := testDB(t)
+	today := time.Now().UTC()
+	for _, call := range []struct {
+		provider      Provider
+		input, output int
+		latency       int64
+		cost          float64
+	}{
+		{ProviderAnthropic, 100, 200, 100, 0.01},
+		{ProviderOpenAI, 150, 300, 200, 0.02},
+		{ProviderGemini, 50, 100, 150, 0.005},
+	} {
+		if err := db.InsertAPICall(&APICallRecord{
+			Provider: call.provider, Timestamp: today, LatencyMs: call.latency,
+			InputTokens: &call.input, OutputTokens: &call.output, CostUSD: &call.cost,
+		}); err != nil {
+			t.Fatal(err)
 		}
 	}
-
-	// Get daily stats
 	stats, err := db.GetDailyStats()
 	if err != nil {
-		t.Fatalf("Failed to get daily stats: %v", err)
+		t.Fatal(err)
 	}
-
-	// Verify counts
-	if stats.CallCount != 3 {
-		t.Errorf("Expected 3 calls, got %d", stats.CallCount)
+	if stats.CallCount != 3 || stats.TotalInputTokens != 300 || stats.TotalOutputTokens != 600 ||
+		stats.TotalCost < 0.034 || stats.TotalCost > 0.036 || stats.AvgLatencyMs != 150 {
+		t.Fatalf("unexpected daily totals: %+v", stats)
 	}
+}
 
-	// Verify token totals
-	expectedInput := 100 + 150 + 50
-	if stats.TotalInputTokens != expectedInput {
-		t.Errorf("Expected %d input tokens, got %d", expectedInput, stats.TotalInputTokens)
+func TestDailyStatsUsesTimestampIndexAndUTC(t *testing.T) {
+	db := testDB(t)
+	const day = "2026-01-01"
+	var id, parent, unused int
+	var plan string
+	if err := db.db.QueryRow("EXPLAIN QUERY PLAN "+dailyStatsQuery, day).Scan(&id, &parent, &unused, &plan); err != nil {
+		t.Fatal(err)
 	}
-
-	expectedOutput := 200 + 300 + 100
-	if stats.TotalOutputTokens != expectedOutput {
-		t.Errorf("Expected %d output tokens, got %d", expectedOutput, stats.TotalOutputTokens)
+	if !strings.Contains(plan, "SEARCH api_calls") || !strings.Contains(plan, "timestamp>? AND timestamp<?") {
+		t.Errorf("unbounded daily query: %s", plan)
 	}
-
-	// Verify cost
-	expectedCost := 0.01 + 0.02 + 0.005
-	if stats.TotalCost < expectedCost-0.001 || stats.TotalCost > expectedCost+0.001 {
-		t.Errorf("Expected cost ~%.3f, got %.3f", expectedCost, stats.TotalCost)
+	for _, stamp := range []string{
+		"2025-12-31T23:10:00-02:00", "2026-01-01 10:00:00", "2026-01-02T00:01:00+02:00",
+		"2026-01-01T23:45:00-01:00", "2026-01-01T00:00:00+01:00",
+	} {
+		if _, err := db.db.Exec("INSERT INTO api_calls(provider,endpoint,timestamp) VALUES ('openai','/v1/responses',?)", stamp); err != nil {
+			t.Fatal(err)
+		}
 	}
-
-	// Verify average latency
-	expectedAvg := float64(100+200+150) / 3.0
-	if stats.AvgLatencyMs < expectedAvg-1 || stats.AvgLatencyMs > expectedAvg+1 {
-		t.Errorf("Expected avg latency ~%.1f, got %.1f", expectedAvg, stats.AvgLatencyMs)
+	var stats DailyStats
+	err := db.db.QueryRow(dailyStatsQuery, day).Scan(&stats.CallCount, &stats.TotalInputTokens,
+		&stats.TotalOutputTokens, &stats.TotalCost, &stats.AvgLatencyMs)
+	if err != nil || stats.CallCount != 3 {
+		t.Fatalf("UTC totals: %+v, %v", stats, err)
 	}
 }
 
