@@ -31,17 +31,9 @@ export function shouldRemoveRegistration(status, reason) {
   return false;
 }
 
-/** Extract APNs `reason` from a response body string. Returns undefined if absent. */
-export function parseApnsReason(bodyText) {
-  if (typeof bodyText !== 'string' || bodyText.length === 0) {
-    return undefined;
-  }
-  try {
-    const parsed = JSON.parse(bodyText);
-    return typeof parsed?.reason === 'string' ? parsed.reason : undefined;
-  } catch {
-    return undefined;
-  }
+/** Extract the reason from bounded, decoded provider feedback. */
+export function parseApnsReason(value) {
+  return typeof value?.reason === 'string' ? value.reason : undefined;
 }
 
 /**

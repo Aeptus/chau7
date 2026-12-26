@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- The relay bounds share-registry and push-provider payloads before decoding them.
+
 - The relay reuses live records from expiry checks instead of reading them a second time.
 
 - Push notifications now fetch the APNs provider token once per notification across all recipients.
