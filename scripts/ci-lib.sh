@@ -69,18 +69,6 @@ ci_gofmt_check_dir() {
   fi
 }
 
-ci_go_test_dir() {
-  local dir="$1"
-  local label="$2"
-  ci_run_in "$label" "$dir" go test -race ./...
-}
-
-ci_go_vet_dir() {
-  local dir="$1"
-  local label="$2"
-  ci_run_in "$label" "$dir" go vet ./...
-}
-
 ci_relay_ensure_deps() (
   cd "$CI_REPO_ROOT/services/chau7-relay"
   local marker=node_modules/.chau7-install-key key npm_version
@@ -148,15 +136,6 @@ ci_ruff_check_dir() {
   local config="$CI_REPO_ROOT/scripts/ruff.toml"
   ci_run_in "$label" "$dir" ruff check --config "$config" .
   ci_run_in "$label format" "$dir" ruff format --config "$config" --check .
-}
-
-ci_require_cmd_strict() {
-  local cmd="$1"
-  # shellcheck disable=SC2016 # $cmd inside ${...:-...} default expands in outer double-quote context
-  local hint="${2:-Install '$cmd' and try again.}"
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    ci_fail "$cmd is required. $hint"
-  fi
 }
 
 ci_success() {
