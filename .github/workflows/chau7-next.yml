@@ -1,7 +1,6 @@
 # Builds and tests Chau7 Next (apps/chau7-next). Pull requests and pushes
-# run Linux only, so work merges fast and breaks are repaired on main; the
-# full macOS, Linux and Windows matrix runs when dispatched (and in
-# release.yml). The macOS job also produces "Chau7 Next.app" as a
+# run Linux only. The full macOS, Linux and Windows matrix runs when
+# dispatched. The macOS job also produces "Chau7 Next.app" as a
 # downloadable artifact. An opt-in manual production candidate uses macOS only
 # and creates a locally installable artifact without publishing a release.
 name: Chau7 Next
@@ -113,21 +112,37 @@ jobs:
             exit 1
           fi
 
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Restore pinned Linux image
+        id: image
         if: runner.os == 'Linux'
-
-      - name: Build pinned Linux test environment
-        if: runner.os == 'Linux'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
-        env:
-          DOCKER_BUILD_RECORD_UPLOAD: 'false'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
-          context: .github
-          file: .github/desktop.Dockerfile
-          load: true
-          tags: chau7-ci-linux:hermetic
-          cache-from: type=gha,scope=chau7-linux
-          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=chau7-linux' || '' }}
+          path: ${{ runner.temp }}/chau7-linux.tar
+          key: chau7-linux-v1-${{ runner.arch }}-${{ hashFiles('.github/desktop.Dockerfile') }}
+
+      - name: Load or build the Linux test image
+        if: runner.os == 'Linux'
+        env:
+          IMAGE_HIT: ${{ steps.image.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [[ "$IMAGE_HIT" == true ]] && docker load --input "$RUNNER_TEMP/chau7-linux.tar" &&
+             docker image inspect chau7-ci-linux:hermetic >/dev/null; then
+            exit 0
+          fi
+          docker build --tag chau7-ci-linux:hermetic - < ../../.github/desktop.Dockerfile
+
+      - name: Restore Linux compiler cache
+        id: compiler
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/chau7-sccache
+          key: chau7-sccache-v1-${{ runner.arch }}-${{ hashFiles('.github/desktop.Dockerfile', '.github/desktop-check.sh', 'apps/chau7-next/rust-toolchain.toml', 'apps/chau7-next/Cargo.lock') }}
+
+      - name: Use a restored compiler cache or seed one on main
+        if: runner.os == 'Linux' && (steps.compiler.outputs.cache-hit == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        run: echo "CHAU7_SCCACHE=true" >> "$GITHUB_ENV"
 
       - name: Format
         run: set -o pipefail; cargo fmt --all --check 2>&1 | tee "$RUNNER_TEMP/ci.log"
@@ -162,6 +177,24 @@ jobs:
             printf 'Unexpected files after the build\n%s\n' "$untracked" >&2
             exit 1
           fi
+
+      - name: Export verified Linux image on main
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.image.outputs.cache-hit != 'true'
+        run: docker save --output "$RUNNER_TEMP/chau7-linux.tar" chau7-ci-linux:hermetic
+
+      - name: Save verified Linux image
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.image.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/chau7-linux.tar
+          key: ${{ steps.image.outputs.cache-primary-key }}
+
+      - name: Save verified Linux compiler cache
+        if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.compiler.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: ${{ runner.temp }}/chau7-sccache
+          key: ${{ steps.compiler.outputs.cache-primary-key }}
 
       # The remote control agent (services/chau7-remote) and the API
       # analytics proxy (services/chau7-proxy) ship inside the app.
