@@ -47,6 +47,15 @@ for path in [
                 "library readers must use the read-only Aethyme service",
             )
         )
+# A review draft must use guarded, single-recipient input without submitting.
+for path in sorted((app / "views/help_window/reader").rglob("*.rs")):
+    rules.append(
+        (
+            path,
+            r"\b(?:paste_text|command_center_insert|insert_snippet_text|text_steps|key_steps|send_enter|deliver_steps)\s*\(",
+            "reading-room drafts require guarded input without submission",
+        )
+    )
 # A warm reader must negotiate the read-only MCP protocol. Reintroducing
 # the single-command transport would start two processes for every page.
 rules.append(
