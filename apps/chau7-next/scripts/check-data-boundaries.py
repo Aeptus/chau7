@@ -47,6 +47,34 @@ for path in [
                 "library readers must use the read-only Aethyme service",
             )
         )
+# Never discard errors when publishing bookmarks or clearing search history.
+reader = app / "views/help_window/reader"
+for path in [reader.with_suffix(".rs"), reader / "navigation.rs", reader / "persistence.rs"]:
+    rules.append(
+        (
+            path,
+            r"\blet\s+_\s*=\s*(?:chau7_next_core::atomic_file::write|persistence::save)\s*\(",
+            "report reading-room storage failures before changing saved state",
+        )
+    )
+# A review draft must use guarded, single-recipient input without submitting.
+for path in sorted(reader.rglob("*.rs")):
+    rules.append(
+        (
+            path,
+            r"\b(?:paste_text|command_center_insert|insert_snippet_text|text_steps|key_steps|send_enter|deliver_steps)\s*\(",
+            "reading-room drafts require guarded input without submission",
+        )
+    )
+# A warm reader must negotiate the read-only MCP protocol. Reintroducing
+# the single-command transport would start two processes for every page.
+rules.append(
+    (
+        core / "library/process.rs",
+        r'"knowledge"\s*,\s*"request"',
+        "reuse the Help MCP process across knowledge reads",
+    )
+)
 for path, pattern, message in rules:
     relative = path.relative_to(crates)
     text = re.sub(r"(?m)^[ \t]*//.*$", "", path.read_text())

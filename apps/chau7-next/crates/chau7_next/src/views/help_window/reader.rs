@@ -2,7 +2,10 @@
 use super::*;
 use crate::debug::ui::button;
 use chau7_next_core::library::{Cancellation, Failure, Library, Page, Query};
+mod delivery;
+mod handoff;
 mod navigation;
+mod persistence;
 mod results;
 
 pub(super) struct ReadingRoom {
@@ -11,8 +14,16 @@ pub(super) struct ReadingRoom {
     page: Option<Page>,
     error: Option<Failure>,
     history: Vec<Query>,
+    forward: Vec<Query>,
     bookmarks: Vec<Query>,
+    state_path: std::path::PathBuf,
+    storage_warning: Option<&'static str>,
     filter: Option<(String, String)>,
+    review_selection: Vec<String>,
+    review_preview: Option<String>,
+    review_action: Option<handoff::ReviewAction>,
+    destination: Option<handoff::Target>,
+    delivery_status: Option<String>,
 }
 
 impl Drop for ReadingRoom {
@@ -23,15 +34,69 @@ impl Drop for ReadingRoom {
 
 impl ReadingRoom {
     pub(super) fn configured() -> Option<Self> {
+        let client = Library::configured()?;
+        let root = chau7_next_core::data_root::DataRoot::from_env();
+        let state_path = persistence::path(
+            root.config_dir(),
+            std::path::Path::new(&std::env::var_os("CHAU7_KNOWLEDGE_ROOT")?),
+        );
+        let saved = persistence::load(&state_path);
         Some(Self {
-            client: Library::configured()?,
+            client,
             pending: None,
             page: None,
             error: None,
-            history: Vec::new(),
-            bookmarks: Vec::new(),
+            history: saved.history,
+            forward: Vec::new(),
+            bookmarks: saved.bookmarks,
+            state_path,
+            storage_warning: None,
             filter: None,
+            review_selection: Vec::new(),
+            review_preview: None,
+            review_action: None,
+            destination: None,
+            delivery_status: None,
         })
+    }
+
+    fn save(&mut self, query: Query) {
+        self.bookmarks.retain(|q| q != &query);
+        if self.bookmarks.len() >= 24 {
+            self.bookmarks.remove(0);
+        }
+        self.bookmarks.push(query);
+        self.persist();
+    }
+
+    fn persist(&mut self) {
+        self.storage_warning = persistence::save(&self.state_path, &self.bookmarks, &self.history)
+            .err()
+            .map(|_| "Could not save reading history and bookmarks to disk.");
+    }
+
+    fn clear_history(&mut self) {
+        if persistence::save(&self.state_path, &self.bookmarks, &[]).is_err() {
+            self.storage_warning = Some("Could not clear reading history. Try again.");
+            return;
+        }
+        // A page load resets the current page. Cancel it before its completion
+        // can record the old query. A draft delivery keeps its page and may finish.
+        if self.page.is_none() {
+            self.stop();
+        }
+        self.history.clear();
+        self.forward.clear();
+        self.storage_warning = None;
+    }
+
+    fn clear_bookmarks(&mut self) {
+        if persistence::save(&self.state_path, &[], &self.history).is_err() {
+            self.storage_warning = Some("Could not clear bookmarks. Try again.");
+            return;
+        }
+        self.bookmarks.clear();
+        self.storage_warning = None;
     }
 
     pub(super) fn stop(&mut self) {
@@ -45,11 +110,20 @@ impl ReadingRoom {
         self.page = None;
         self.error = None;
         self.filter = None;
+        self.review_selection.clear();
+        self.review_preview = None;
+        self.review_action = None;
+        self.destination = None;
+        self.delivery_status = None;
     }
 }
 
 impl HelpView {
     fn load_page(&mut self, query: Query, cx: &mut Context<Self>) {
+        self.load_page_with_history(query, true, cx);
+    }
+
+    fn load_page_with_history(&mut self, query: Query, record: bool, cx: &mut Context<Self>) {
         let Some(room) = self.room.as_mut() else {
             return;
         };
@@ -71,15 +145,18 @@ impl HelpView {
                 };
                 room.pending = None;
                 match result {
-                    Ok(page) => {
+                    Ok(mut page) => {
+                        page.query.revision = Some(page.revision.clone());
                         let mut saved = page.query.clone();
                         saved.revision = Some(page.revision.clone());
-                        if room.history.last() != Some(&saved) {
+                        if record && room.history.last() != Some(&saved) {
+                            room.forward.clear();
                             if room.history.len() >= 24 {
                                 room.history.remove(0);
                             }
                             room.history.push(saved);
                         }
+                        room.persist();
                         room.page = Some(page);
                     }
                     Err(error) => room.error = Some(error),
