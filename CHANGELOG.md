@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The proxy extracts the model and task preview together and avoids building object trees for entire request histories.
 
+- Narrow terminal views now fold rows in the existing snapshot buffer, reducing memory use while rendering remote sessions.
+
 - Desktop log and history cleanup skips irrelevant escape patterns and reuses the text buffer.
 
 - Remote frames use a single header write and unaligned little-endian reads. Decoding also supports frame slices with a nonzero start index.
