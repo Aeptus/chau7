@@ -182,3 +182,25 @@ test("telemetry retries cannot outlive queue eviction or a pairing change", () =
     assert.match(audit({ ...inputs, sources: { ...inputs.sources, [file]: broken } }).join(), /bound telemetry/);
   }
 });
+
+test("Swift references survive URLs and interpolation but literal labels cannot keep views alive", () => {
+  const sources = { "Chau7RemoteApp/Live.swift": "struct Live: View { var body: some View { EmptyView() } }" };
+  for (const use of ['let url = "https://example.com"; let v = Live()', 'let text = "https://x/\\(describe(Live(), "ok"))"']) {
+    assert.deepEqual(check("", { sources: { ...sources, "Chau7RemoteApp/App.swift": use } }), []);
+  }
+  for (const literal of ['"Live"', '"\\\\(Live())"', '#"Live"#']) {
+    const failures = check("", { sources: { ...sources, "Chau7RemoteApp/App.swift": "let title = " + literal } });
+    assert.match(failures.join(), /unreferenced Live/);
+  }
+  assert.match(check('private func label() {}\nlet text = "label"').join(), /unreferenced label/);
+  assert.deepEqual(check('private func label() -> String { "ok" }\nlet text = "\\(label())"'), []);
+});
+
+test("exported SwiftPM APIs retain their dependencies without hiding internal orphans", () => {
+  const core = {
+    "API.swift": "public struct Exported { private let helper = Helper() }",
+    "Helper.swift": "struct Helper {}",
+    "Unused.swift": "/* public struct Example {} */\nstruct Unused {}",
+  };
+  assert.deepEqual(check('let label = "Unused"', { core }), ["Chau7Core/Unused.swift has no app or widget consumer"]);
+});
