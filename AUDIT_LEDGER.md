@@ -1,0 +1,106 @@
+# Chau7 audit ledger
+
+Aeptus/chau7 · main · f067eb1d72741d75f2a4ede94d974ea25a3e4ef5
+
+Check an audit only after discovery, a demonstrated fast gate, remediation in 3–5 file batches, verification and contract review. Work in order. Keep routes, payloads, database names, package exports and native ABI stable.
+
+## Wave 1 · Subtract first
+- [ ] #4 Dead code, zombie exports and orphan artifacts (Green) — Phase A
+- [ ] #13 Bundle, dependency and supply-chain bloat (Green)
+
+## Wave 2 · Trust and architectural boundaries
+- [ ] #11 Configuration hygiene and secret isolation (Green)
+- [ ] #5 Type safety and boundary validation (Green)
+- [ ] #12 Redundant defensive checks (Green)
+- [ ] #14 Architectural layer boundaries (Red)
+
+## Wave 3 · Domain correctness and concurrency
+- [ ] #1 State machines and lifecycle flags (Red)
+- [ ] #7 Error swallowing and silent failures (Green)
+- [ ] #8 Races and concurrency hazards (Red)
+- [ ] #9 Duplicate business logic and semantic drift (Red)
+
+## Wave 4 · Latency, CPU and memory
+- [ ] #2 Memory leaks and resource cleanup (Yellow)
+- [ ] #3 Data fetching and sequential I/O (Yellow)
+- [ ] #6 Over-fetching and payload bloat (Green)
+- [ ] #10 CPU hotspots and render thrashing (Yellow)
+- [ ] #15 Cache invalidation, stampedes and bounds (Yellow)
+
+Yellow work covers one module at a time. Red work requires a reviewed design before patching on a lightweight worker.
+
+## #4 · Phase A discovery manifest
+
+**Status** · Read-only review complete on the lowercase repository. Only this ledger was written. No gate, dependency installation, build, test, source edit, commit or PR. Candidate confidence measures evidence of in-tree disuse. It does not establish safety for external consumers.
+
+### Runtime and tooling inventory
+
+- Root `package.json:5–21` pins pnpm 12.11.2 and runs Node and Python tests. No pnpm workspace manifest. Both Workers have private npm packages and lockfiles. Issues uses Node tests and Prettier. Relay adds Vitest and TypeScript with strict and unchecked-index checking, but JS checking is off and neither unused switch is set.
+- `scripts/quality/registry.mjs:653,687,728,795` registers Clippy, golangci-lint and SwiftLint. Go has package tests. The two Cargo workspaces are `crates/Cargo.toml` and `apps/chau7-next/Cargo.toml`. Desktop CI already runs a reachability check and its fixtures at `.github/workflows/chau7-next.yml:85–88`, then Clippy and Cargo tests. iOS uses Xcode, SwiftPM and a Node audit with fixtures in `scripts/quality/tests/ios-audit.test.mjs:20`.
+- Root AGENTS.md references Aethyme. The executable and local onboarding, repo-act and Aethyme skill files were unavailable. This review used Git, text searches and in-memory reference counts on a fresh checkout. No broker session or compiler-derived reachability graph was available.
+
+### Traced entry points and exclusions
+
+| Area | Evidence and disposition |
+|---|---|
+| Go | `services/chau7-proxy/main.go:41,110–128` mounts handlers including the root ServeHTTP path. `services/chau7-remote/cmd/chau7-remote/main.go:50–84` dispatches viewer, management and agent. No confirmed unmounted route or orphan ORM entity. Baseline remains configurable at `services/chau7-proxy/config.go:151` and read at `main.go:64`. Keep test callers in `billable_endpoint_test.go:38`, `attribution_pipeline_test.go:79` and remote `fixtures_test.go:26`. |
+| Workers | `services/chau7-issues/src/worker.js:9–16,184–199` imports relay auth and token helpers and handles issue intake. `services/chau7-relay/src/worker.ts:22–28,128–146` dispatches requests. Preserve IssueRateLimitDO, SessionDO and APNSTokenBrokerDO per respective `wrangler.toml:12` and `:32,36`. Both embedded landing pages use all five CSS selectors. No separate browser SPA, standalone CSS, page router or index.ts barrel found. |
+| Desktop | Under `apps/chau7-next/crates/`, roots are `chau7_next/src/main.rs:97`, `chau7_next_core/src/bin/chau7-next-cli.rs:3` and `chau7_next_mcp_bridge/src/main.rs:58,102`. No disconnected desktop source module confirmed. Keep conditional targets, native delegates, parity fixtures, reserved monitoring hooks in `scripts/check-rust-reachability.mjs:19–22`, and icons used by app and bundler. Exclude vendored GPUI. |
+| iOS | Under `apps/chau7-ios/`, traced `Chau7RemoteApp/Chau7RemoteApp.swift:17–25,186` and `Chau7RemoteWidget/Chau7RemoteWidget.swift:6–16,184` including DEBUG. Target lists include 33 app, one widget and six app-test Swift filenames. Reviewed shared sources and tests. Preserve QR delegate, generated activityLogo at widget line 88, Chau7Logo at app lines 420–421 and AppIcon build settings. Target membership alone cannot prove use. |
+| Shared and tooling | Preserve `crates/chau7_md/src/main.rs:7`, terminal C ABI in `crates/chau7_terminal/src/ffi.rs:44,95` and public graphics module at `src/lib.rs:9`. Kitty Delete is handled in `src/terminal.rs:1701`. Python tool registration occurs by module import at `tools/pentagi-mcp/pentagi_mcp/server.py:22–27`. Decorated functions are roots. |
+
+Searches included `HandleFunc|\.Handle\(|ServeHTTP\(`, `os.Getenv|flag\.|EnableBaseline`, `@main|fn main|export default|class_name`, `allow\(dead_code`, `^\s*//\s*(fn |let |const |function |export |impl |return |if \()` and `100% rollout|fully rolled out`. Compared declarations against whole-word uses including tests, project files and docs with `git grep -nE '\bNAME\b'`. Checked named imports, dynamic helper loading, native target membership and asset references. No confirmed retired rollout or commented-out executable block. Text scans can miss generated names, indirect registration and semantic aliases. Rollout status cannot be established from source alone.
+
+### Unused declaration candidates
+
+Desktop paths below are relative to `apps/chau7-next/crates/chau7_next/src/`.
+
+| File and line | Finding and confidence | Risk and proposed action |
+|---|---|---|
+| `services/chau7-proxy/aethyme.go:231` | High. ListContextPacks occurs only in declaration and comment. | Low. Remove unused outbound method only. Keep GetContextPack used at baseline.go:23. |
+| `services/chau7-proxy/task.go:17–18` | High. TaskStateNone and TaskStateCandidate have no references. Candidates are tracked separately at lines 88 and 212. | Low. Remove unused names only. Preserve existing strings, decoding and endpoints. |
+| `services/chau7-remote/internal/agent/agent.go:251` | High. InteractivePromptNotification has no callers. The active models occur at 288–289, 767–774 and 2086–2115. | Medium. Check wire fixtures before removing just the unused type. |
+| `workspace/debug.rs:261` | High. selected_debug_session has no callers. Snapshot uses debug_session(id) at debug/snapshot.rs:190. | Low. Remove wrapper only. |
+| `platform/process.rs:62,70,91,100` | High. child_process_count is the only caller of platform_child_count across targets and has no caller itself. Close warning uses observed names at pane.rs:1852. | Low. Remove the isolated functions, keep child_pids and correct platform/README.md:31 and docs/rust-port/inventory/Monitoring.md:26. |
+| `logging/mod.rs:80,291–292,327` | High. trace_enabled is the sole reader of the stored trace copy and has no callers. | Low. Remove getter and stored copy. Retain env.trace level selection at 301 and 306. |
+
+### Internal exports with no outside reference
+
+**24 export modifiers across ten files.** All named declarations have local uses. No other tracked file references those names as whole words. Both Worker packages and the quality package are private with no published export map. Confidence high, risk low for in-tree users. Verify any out-of-tree script consumers before dropping only the export modifiers. Preserve values, functions and CLI entry points. Relay paths start at `services/chau7-relay/src/`, quality paths at `scripts/quality/`.
+
+| File and lines | Local names in line order |
+|---|---|
+| `auth.js:3,102,103,137` | MAX_ROTATION_OVERLAP_SECONDS, MAX_PAIR_WINDOW_SECONDS, MAX_PHONES, isPairLabel |
+| `token.js:28,34` | TOKEN_VERSION, SCOPES |
+| `backpressure.js:3,6` | TERMINAL_GRID_SNAPSHOT_FRAME_TYPE, isReplaceableGridFrame |
+| `viewer.js:54` | isViewerFrame |
+| `apns.js:89` | APNS_CATEGORY_BY_KIND |
+| `ratelimit.js:44` | RATE_LIMITS |
+| `cache.mjs:38,50` | cacheRoot, attestationsRoot |
+| `helpers.mjs:9,10,33,68,79,126,163,167,285` | VALID_MODES, VALID_SCOPES, HIGH_IMPACT_PATTERNS, FRONTEND_GRAPH, GENERATED_PATH_PATTERNS, isIgnoredQualityPath, isZeroSha, highImpactReasons, mergeBase |
+| `registry.mjs:1027` | describeGate |
+| `run-duplication.mjs:61` | runDuplication |
+
+### Hold for review and gate coverage
+
+| File and line | Evidence, risk and proposed action |
+|---|---|
+| Desktop `terminal/session.rs:2064,2070,2370–2377` | High confidence prefill_input and write_restore_line have no callers and are the only positive setters for their flags. Medium behavior risk. Preserve pane.rs:592 → session.rs:1944 queue_restored_resume. Verify retries and event filters against TRM-010 in docs/rust-port/inventory/Terminal.md:28 before deciding whether to reconnect or remove. |
+| Desktop `logging/mod.rs:364,373,382` | No direct callers found for category and structured output controls. Medium risk because docs/rust-port/inventory/Logging.md:21,23 describes these capabilities. Keep pending feature review. |
+| `apps/chau7-ios/Chau7Core/Sources/Chau7Core/Remote/RemotePushComposition.swift:44,70` | High confidence withSpineSeq and withSeverity have no in-tree callers. High compatibility risk. Retain public extension at line 7 under Chau7Core/Package.swift:18. |
+| `apps/chau7-ios/Scripts/audit.mjs:42–44,78–85,115–136` | High confidence coverage gap. Counting target files as roots, pooling tests and matching image names to Swift types can conceal dead views and assets. Medium risk. Add disconnected view, test-only view and asset collision fixtures alongside valid generated references. |
+| `apps/chau7-next/scripts/check-rust-reachability.mjs:1–3,19–26` | High confidence limited coverage. Top-level core export check does not establish desktop method reachability. Medium risk of false positives from trait and macro calls. Test against the unused wrapper and a registered callback. |
+
+**Next checkpoint** · Phase B remains pending. Prove a failure and a valid exception in under two seconds before remediation. Include JS alongside TS and preserve Worker bindings and cross-service imports. Keep full compiler and native tests separate from gate timing.
+
+### #4 · Gate results and review
+
+The module-aware import scan found one more internal export at `services/chau7-relay/src/viewer.js:18`. HEADER_SIZE has homonyms in Rust, but only local uses in JS. High confidence, low risk. Keep framing logic and drop only export. Total 25 modifiers. The quality runner uses a dynamic import of an already statically imported helper module at runner.mjs:157. Use the same named import to make its consumers explicit.
+
+iOS now excludes tests from production references and checks disconnected views and asset keys. All 13 fixtures passed. In-memory removal of the widget image reference failed in 117 ms, and the clean checkout passed in 118 ms. Xcode unavailable.
+
+Go gate rejected all four unused declarations in 97 ms and passed in 96 ms after removal. Proxy passed on Go 1.27.5. Remote wire fixtures passed. Both original and revised remote suites failed only TestConfirmPendingPairPersistsOnlyTheProvenIdentity and TestKnownPeerRepairDoesNotRequireWritableState on Linux without ioreg. No state storage, endpoint, payload or error path changed.
+
+Desktop gate caught the three helpers in 424 ms, passed after cleanup in 372 ms and rejected a synthetic helper in 45 ms. Retained actual trace level selection, platform child PID enumeration, debug lookups, logging controls and restore behavior. The new method check covers three modules, with homonyms a possible false negative.
+
+Export gate detected all 25 in 58 ms and passed in 64 ms after removal. Both relay unused compiler switches enabled. Formatting, typecheck, Worker unit tests and 48 integration tests passed. Quality and Worker Node suites reported 271 passes and one missing Swift toolchain failure. Reviewed all removals for callers, wire fields, error propagation and ordering. The runner imports the same synchronous prepush classifier directly. No asynchronous mutations changed.
