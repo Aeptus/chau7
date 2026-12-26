@@ -559,8 +559,8 @@ export class SessionDO {
           body: JSON.stringify({ device_id: deviceId })
         })
       );
-    } catch (error) {
-      console.error('share registry error:', error);
+    } catch {
+      console.error('share registry error');
     }
     if (operation === 'unregister' && !(await this.state.storage.get(VIEWER_SHARE_KEY))) {
       await this.state.storage.delete(SHARE_OWNER_KEY);
@@ -945,8 +945,8 @@ export class SessionDO {
     let authToken: string;
     try {
       authToken = await this.getAPNSToken(APNS_TEAM_ID, APNS_KEY_ID);
-    } catch (error) {
-      console.warn(`APNs push deferred: provider token unavailable: ${String(error)}`);
+    } catch {
+      console.warn('APNs push deferred: provider token unavailable');
       return { status: 503, reason: 'apns_provider_token_unavailable' };
     }
     const body = buildApnsPayload(payload);
@@ -1019,8 +1019,8 @@ export class SessionDO {
       await this.env.APNS_TOKEN_BROKER.get(brokerID).fetch(
         new Request('https://apns-token-broker/provider-update-rate-limited', { method: 'POST' })
       );
-    } catch (error) {
-      console.warn(`APNs provider-token backoff report failed: ${String(error)}`);
+    } catch {
+      console.warn('APNs provider-token backoff report failed');
     }
   }
 }

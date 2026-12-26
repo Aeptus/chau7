@@ -281,8 +281,8 @@ async function handleIssueCreate(request, env) {
         body: rateLimitBody,
       }),
     );
-  } catch (error) {
-    console.error("Issue rate limit error:", error);
+  } catch {
+    console.error("Issue rate limit error");
     return jsonResponse({ error: "Rate limit check failed. Try again." }, 503);
   }
 
@@ -402,8 +402,8 @@ async function authenticateIssueRequest(request, env) {
       { deviceId, role, scope: "issues" },
       env,
     );
-  } catch (error) {
-    console.error("Issue intake token verification failed:", error);
+  } catch {
+    console.error("Issue intake token verification failed");
     return {
       response: jsonResponse(
         { error: "Issue reporting authentication failed." },
@@ -453,8 +453,8 @@ async function authenticateIssueRequest(request, env) {
         ),
       };
     }
-  } catch (error) {
-    console.error("Issue token nonce store failed:", error);
+  } catch {
+    console.error("Issue token nonce store failed");
     return {
       response: jsonResponse(
         { error: "Issue reporting authentication failed." },
