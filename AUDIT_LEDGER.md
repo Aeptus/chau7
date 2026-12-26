@@ -17,7 +17,7 @@ Check an audit only after discovery, a demonstrated fast gate, remediation in 3�
 ## Wave 3 · Domain correctness and concurrency
 - [x] #1 State machines and lifecycle flags (Red)
 - [x] #7 Error swallowing and silent failures (Green)
-- [ ] #8 Races and concurrency hazards (Red)
+- [x] #8 Races and concurrency hazards (Red)
 - [ ] #9 Duplicate business logic and semantic drift (Red)
 
 ## Wave 4 · Latency, CPU and memory
@@ -159,3 +159,9 @@ B–D · Gate rejected direct state changes in 89 ms and a three-flag fixture. P
 A · services/chau7-proxy/task.go:409,429–434,453 ignores metric, persistence and delivery failures, then returns success. High risk of lost outcomes. Write assessment and task completion together, publish only after commit, preserve wrapped cause internally and return sanitized assess_failed at task_endpoints.go:223. Best-effort candidate and task notifications and writes at task.go:234,266–269,300–336,378,467,583–594 need explicit diagnostics without changing signatures. No empty Worker catches or ignored allSettled identified. Existing iOS catch check retained.
 
 B–D · Static rule rejected ignored writes in 66 ms. Full proxy tests and static fixtures passed including forced failure after insert, rollback, sanitized error and successful retry. Reviewed post-commit ordering and unchanged HTTP status and JSON fields. Rust 1.99 desktop check including tests, locked metadata and formatting also passed on Linux.
+
+## #8 · Concurrent access
+
+A · services/chau7-proxy/task.go:479–503 mutates shared metrics under RLock, exposes live task and candidate pointers, and returns manager-owned start results at 319 and 527. High data race risk. Planner design returns detached snapshots including timestamps and pending ID slices under lock. Existing assessment lock and guarded SQL commit own writes. Test ten concurrent assess calls and reader isolation. Relay src/session.ts:596–610 reads and claims ownership without an explicit transaction. Move compare, put and delete inside one retryable storage callback, preserving response statuses and avoiding external I/O inside transaction. iOS existing guard checks late pending fetches and locked submissions.
+
+B–D · Both hazards rejected in 146 ms. Full proxy tests, 137 Node tests, four viewer integrations, formatting and typecheck passed. Ten goroutines produced one assessment. Ten parallel share requests produced one winner and nine conflicts. Diff review preserved internal locked mutation and kept network calls outside the transaction.
