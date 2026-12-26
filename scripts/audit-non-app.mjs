@@ -97,6 +97,14 @@ export function audit(sources) {
           fail(file, "model lifecycle flags as a state");
       }
     }
+    if (file.endsWith("/db.go")) {
+      if (/\bSELECT\s+(?:DISTINCT\s+)?(?:\w+\.)?\*\s*(?:,|FROM\b)/i.test(text))
+        fail(file, "project query fields");
+      for (const [, name, body] of text.matchAll(/func \(d \*Database\) (GetEvents|GetRecentCalls)\([^]*?\{([^]*?)\n\}/g)) {
+        if (!/LIMIT\s+\?/i.test(body) || !body.includes("validatePageLimit(limit)"))
+          fail(file, "bound page size in " + name);
+      }
+    }
     if (file.endsWith("/pricing.go") && /\brange\s+PricingTable\b/.test(text)) {
       fail(file, "resolve versioned rates in deterministic order");
     }
