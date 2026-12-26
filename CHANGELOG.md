@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Desktop notifications can read the legacy session index on Python builds that require explicit SQLite URI handling.
+
 - Proxy health and analytics failures now report HTTP status without copying provider response bodies into logs.
 
 - Removed unused desktop helpers for recording markers and reading repository metadata. Two helpers now compile only in tests. Restored unused code warnings in seven desktop modules.

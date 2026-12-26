@@ -306,6 +306,19 @@ class Hooks(unittest.TestCase):
         self.assertEqual(self.run_py(self.codex, raw).returncode, 0)
         self.assertEqual(self.events()[-1]["reliability"], "fallback")
 
+    def test_codex_legacy_index_requires_explicit_read_only_uri(self):
+        # Some SQLite builds enable URI parsing by default, masking a missing uri=True.
+        database = self.root / "codex" / "state_5.sqlite"
+        database.parent.mkdir()
+        database.touch()
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(sqlite3, "connect") as connect:
+            api = runpy.run_path(str(self.codex))
+            connect.return_value.execute.return_value.fetchone.return_value = None
+            self.assertFalse(api["foreground_session"](str(uuid.uuid4())))
+        connect.assert_called_once()
+        self.assertEqual(connect.call_args.args[0], database.absolute().as_uri() + "?mode=ro")
+        self.assertIs(connect.call_args.kwargs.get("uri"), True)
+
     def test_codex_legacy_uuid_uses_exact_read_only_index_and_refuses_foreign_path(self):
         session_id = str(uuid.uuid4())
         folder = self.root / "codex/sessions/2020/01/01"
