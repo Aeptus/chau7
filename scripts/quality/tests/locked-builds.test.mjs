@@ -105,3 +105,28 @@ test("offline Cargo uses the bounded, checksum-pinned sccache inside the contain
   assert.match(wrapper, /--env SCCACHE_DIR=\/sccache --env SCCACHE_CACHE_SIZE=\d+[MG]/);
   assert.match(wrapper, /sccache --show-stats/);
 });
+
+test("warm workspace edits use Cargo directly and cacheable CI builds use sccache", () => {
+  const mock = [
+    "git() { echo /repo; }", "rustc() { echo /rust; }",
+    "mkdir() { :; }", "exec() { printf '%s\\n' \"$@\"; }",
+  ].join("\n");
+  for (const useCache of ["", "true"]) {
+    const run = spawnSync("/bin/bash", ["-c", mock + "\n" + source(".github/desktop-check.sh"), "test", "cargo", "check"], {
+      env: { PATH: "/usr/bin:/bin", HOME: "/home", RUNNER_OS: "Linux", CHAU7_SCCACHE: useCache },
+      encoding: "utf8",
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.stdout.endsWith("cargo\ncheck\n"));
+    if (useCache) {
+      assert.match(run.stdout, /RUSTC_WRAPPER=\/usr\/local\/bin\/sccache/);
+      assert.match(run.stdout, /CARGO_INCREMENTAL=0/);
+    } else {
+      assert.doesNotMatch(run.stdout, /RUSTC_WRAPPER=|CARGO_INCREMENTAL=0|--show-stats/);
+      assert.match(run.stdout, /CARGO_INCREMENTAL\n/);
+    }
+  }
+  const desktop = source(".github/workflows/chau7-next.yml");
+  const enable = desktop.split(/^      - /m).find(step => step.includes("CHAU7_SCCACHE=true"));
+  assert.ok(enable.includes("steps.compiler.outputs.cache-hit == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main')"));
+});

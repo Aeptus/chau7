@@ -140,6 +140,10 @@ jobs:
           path: ${{ runner.temp }}/chau7-sccache
           key: chau7-sccache-v1-${{ runner.arch }}-${{ hashFiles('.github/desktop.Dockerfile', '.github/desktop-check.sh', 'apps/chau7-next/rust-toolchain.toml', 'apps/chau7-next/Cargo.lock') }}
 
+      - name: Use a restored compiler cache or seed one on main
+        if: runner.os == 'Linux' && (steps.compiler.outputs.cache-hit == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        run: echo "CHAU7_SCCACHE=true" >> "$GITHUB_ENV"
+
       - name: Format
         run: set -o pipefail; cargo fmt --all --check 2>&1 | tee "$RUNNER_TEMP/ci.log"
 
