@@ -84,7 +84,7 @@ test("exact Linux image hits skip the build and broken archives fall back to the
     ["true", "image", "load image build"],
     ["false", "build", "build"],
   ]) {
-    const run = spawnSync("bash", ["-c", docker + "\n" + script], {
+    const run = spawnSync("/bin/bash", ["-c", docker + "\n" + script], {
       env: { PATH: process.env.PATH, IMAGE_HIT: hit, RUNNER_TEMP: "temp", FAIL: fail },
       cwd: new URL("../../../apps/chau7-next/", import.meta.url),
       encoding: "utf8",
