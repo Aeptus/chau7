@@ -30,37 +30,71 @@ export function readInputs() {
   return { sources, images, resources, project, settings, core };
 }
 
+// Only executable tokens count as references. Track interpolation depth so
+// nested calls and quoted arguments survive without counting literal text.
+function swiftReferences(text) {
+  const tokens = /\/\*|\*\/|\/\/|\n|#*(?:"""|")#*|\\#*["\\(]|[()]|[A-Za-z_]\w*/g;
+  const words = [];
+  const strings = [];
+  let blockDepth = 0;
+  let lineComment = false;
+  for (const [token] of text.matchAll(tokens)) {
+    const string = strings.at(-1);
+    if (lineComment) {
+      if (token === "\n") lineComment = false;
+    } else if (blockDepth) {
+      if (token === "/*") blockDepth++;
+      if (token === "*/") blockDepth--;
+    } else if (string?.depth === 0) {
+      if (token === string.end) strings.pop();
+      else if (token === string.interpolation) string.depth++;
+    } else if (token === "//") lineComment = true;
+    else if (token === "/*") blockDepth++;
+    else if (token.includes('"') && !token.startsWith("\\")) {
+      const hashes = token.slice(0, token.indexOf('"'));
+      strings.push({ end: token.slice(hashes.length) + hashes, interpolation: "\\" + hashes + "(", depth: 0 });
+    } else if (string && token === "(") string.depth++;
+    else if (string && token === ")") string.depth--;
+    else if (/^[A-Za-z_]/.test(token)) words.push(token);
+  }
+  return words;
+}
+
 // Follow files through top-level Swift declarations starting at the two
 // shipped targets. Keep ambiguous references and skip unrecognized syntax.
 // A pair of files referenced only by one another is still unreachable.
 function unreachableFiles(sources, core) {
-  const identifiers = text => text.replace(/\/\/[^\n]*/g, "").match(/[A-Za-z_]\w*/g) ?? [];
   const declarations = /^(?:(?:public|package|open|internal|fileprivate|final|private|nonisolated|indirect|@MainActor)\s+)*(?:enum|typealias|class|protocol|actor|struct|func|let|var|extension)\s+(\w+)/gm;
   const references = new Map();
   const pending = new Map();
   const queue = [];
-  function index(file, text) {
+  function index(file, text, words) {
     const names = [...text.matchAll(declarations)].map(match => match[1]);
     if (!names.length || /@objc\b|@_cdecl\b/.test(text)) {
-      queue.push(text);
+      queue.push(words);
       return;
     }
-    pending.set(file, text);
+    pending.set(file, words);
     for (const name of names) {
       if (!references.has(name)) references.set(name, []);
       references.get(name).push(file);
     }
   }
-  for (const [file, text] of Object.entries(sources)) {
+  for (const [file, { code: text, words }] of Object.entries(sources)) {
     // Conservatively root non-UI files and framework entry points. A view
     // file must be reached from outside its own group of references.
     if (!/^(?:(?:private|fileprivate|internal) )?struct \w+:\s*View\b/m.test(text) ||
-        /@(?:main|UIApplicationMain)\b/.test(text)) queue.push(text);
-    else index(file, text);
+        /@(?:main|UIApplicationMain)\b/.test(text)) queue.push(words);
+    else index(file, text, words);
   }
-  for (const [file, text] of Object.entries(core)) index("Chau7Core/" + file, text);
+  for (const [file, text] of Object.entries(core)) {
+    // Public package API can be used outside the app and widget.
+    const words = swiftReferences(text);
+    if (words.includes("public") || words.includes("open")) queue.push(words);
+    else index("Chau7Core/" + file, text, words);
+  }
   while (queue.length) {
-    for (const word of identifiers(queue.pop())) {
+    for (const word of queue.pop()) {
       for (const file of references.get(word) ?? []) {
         if (pending.has(file)) {
           queue.push(pending.get(file));
@@ -89,14 +123,15 @@ export function audit({ sources, images, resources, project, settings = [], core
     if (file.startsWith("Chau7RemoteAppTests/")) continue;
     const code = text.replace(/"(?:\\.|[^"\\\n])*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
       match => match.startsWith('"') ? match : match.replace(/[^\n]/g, " "));
-    production[file] = code;
+    const words = swiftReferences(text);
+    production[file] = { code, words };
     // A type can share the asset name. Only string keys and generated
     // member references provide evidence that the asset is consumed.
     for (const match of code.matchAll(/"([^"\n]+)"|\.(\w+)/g)) {
       assetReferences.add(match[1] ?? match[2]);
     }
     const local = new Map();
-    for (const word of code.match(/[A-Za-z_]\w*/g) ?? []) {
+    for (const word of words) {
       local.set(word, (local.get(word) ?? 0) + 1);
       mentions.set(word, (mentions.get(word) ?? 0) + 1);
     }
