@@ -103,6 +103,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Removed unused proxy declarations and an unused remote notification type. Existing message formats are unchanged.
 
+- The iOS audit catches misplaced main actor annotations on the transport tests before the simulator build.
+
+- On iPhone, start the next draft while the previous command sends. Terminal and approval controls take up less space. Touch and hold the input field to paste. Changing the draft or destination cancels a held send.
+
 - iPhone keeps the last terminal view through reconnects. Settings → Terminal History enables encrypted offline reading for up to eight sessions. Saved output stays read-only until the Mac confirms the terminal.
 
 - The Mac can send only the terminal bytes an iPhone missed during a brief disconnect. Older phones still receive full snapshots. Closing a terminal or stopping the agent releases its replay buffer.

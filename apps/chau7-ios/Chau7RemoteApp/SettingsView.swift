@@ -107,7 +107,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Input")
                 } footer: {
-                    Text("Hold to Send is off by default; turn it on to require a long press before input is forwarded, guarding against accidental sends. Control Keys shows the esc / tab / ^C row above the input field. Send always submits; use the control keys for raw key presses.")
+                    Text("Drafts stay on this iPhone until you send. With Hold to Send on, Return inserts a new line. Control keys go straight to the terminal.")
                 }
 
                 Section {
