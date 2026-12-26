@@ -109,6 +109,8 @@ export function audit({ sources, images, resources, project, settings = [], core
     }
     if (file.endsWith("/RemoteClient.swift")) {
       const pairing = code.match(/var pairingInfo:[\s\S]*?\n    \}/)?.[0] ?? "";
+      if (/telemetrySendAttempts\s*:\s*\[String:\s*Int\]/.test(code) ||
+          !pairing.includes("telemetryBuffer.removeAll()")) failures.push(file + " bound telemetry retries and reset them on pairing change");
       if (!/approvalHistory\.removeAll\(/.test(pairing)) failures.push(file + " clear approval history on pairing change");
       if (!/approvalConfirmationTasks\.values[^\n]*\.cancel\(\)/.test(code) ||
           !/approvalConfirmationTasks\.removeAll\(/.test(code)) failures.push(file + " dispose confirmation tasks");
