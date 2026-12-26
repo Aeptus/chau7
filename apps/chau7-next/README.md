@@ -199,10 +199,9 @@ live here:
   trait under `crates/chau7_next/src/platform/` (macOS implementation plus a
   stub that returns "not supported"); see `src/platform/README.md`.
 - `chau7_terminal` (in the top-level `crates/` workspace) is shared with the
-  iOS app: never change its C API or its Swift-visible behavior. Rust-only
-  additions go in `src/rust_api.rs`; the generated header must stay identical (build without
-  `CHAU7_TERMINAL_SKIP_CBINDGEN` and check `git diff` of
-  `include/chau7_terminal.h`).
+  iOS app. Preserve its C API and Swift-visible behavior. Rust-only additions
+  go in `src/rust_api.rs`. From the top-level `crates/` directory, run
+  `cargo test --locked -p chau7_terminal --test header` to verify the generated header.
 
 ## Settings
 
