@@ -26,6 +26,11 @@ const loggingControls = new Set([
   "set_enabled_categories", "enabled_categories", "set_structured_output",
 ]);
 const declarations = [];
+const checkedAdapters = new Set([
+  "repository/mod", "history/recorder", "ai/events_out", "pane",
+  "notifications/mod", "monitoring_status", "remote/mod", "data_explorer", "mcp/sources",
+].map(name => `chau7_next/src/${name}.rs`));
+
 for (const [i, path] of files.entries()) {
   if (!path.startsWith(core) && !path.startsWith("chau7_next/src/")) continue;
   if (path.startsWith("chau7_next/src/") &&
@@ -55,8 +60,8 @@ for (const [i, path] of files.entries()) {
     }
   }
   // Common names such as metadata defeat global reference counts. Keep
-  // compiler dead-code diagnostics enabled in the two internal adapters.
-  if (/^chau7_next\/src\/(?:repository\/mod|history\/recorder)\.rs$/.test(path)) {
+  // compiler dead-code diagnostics enabled in internal adapters.
+  if (checkedAdapters.has(path)) {
     const suppression = /^[ \t]*#!?\s*\[\s*allow\s*\([^)]*\bdead_code\b[^)]*\)\s*\]/gm;
     for (const match of sources[i].matchAll(suppression)) {
       const line = sources[i].slice(0, match.index).split("\n").length;

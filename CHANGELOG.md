@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Removed unused desktop helpers for recording markers and reading repository metadata. Restored compiler checks in event and pane adapters. Two additional helpers now compile only in test builds.
+- Removed unused desktop helpers for recording markers and reading repository metadata. Two helpers now compile only in tests. Restored unused code warnings in seven desktop modules.
 
 - Worker builds report bundle size and enforce separate budgets for the relay and issue intake.
 

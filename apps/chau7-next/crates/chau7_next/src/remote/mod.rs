@@ -379,7 +379,6 @@ pub fn set_approval_resolver(resolver: ApprovalResolver, cx: &mut App) {
 
 /// Where iOS telemetry events go (default: the log). Set by the
 /// telemetry store (TEL-015).
-#[allow(dead_code)]
 pub fn set_telemetry_sink(sink: TelemetrySink, cx: &mut App) {
     if let Some(entity) = handle(cx) {
         entity.update(cx, |rc, _| rc.telemetry_sink = Some(sink));
