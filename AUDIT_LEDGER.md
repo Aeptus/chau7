@@ -11,7 +11,7 @@ Check an audit only after discovery, a demonstrated fast gate, remediation in 3�
 ## Wave 2 · Trust and architectural boundaries
 - [x] #11 Configuration hygiene and secret isolation (Green)
 - [x] #5 Type safety and boundary validation (Green)
-- [ ] #12 Redundant defensive checks (Green)
+- [x] #12 Redundant defensive checks (Green)
 - [ ] #14 Architectural layer boundaries (Red)
 
 ## Wave 3 · Domain correctness and concurrency
@@ -126,3 +126,9 @@ B–D · Static check caught six log sites in 100 ms. Synthetic private bundle k
 A · services/chau7-relay/src/session.ts:587 assumes a JSON object and can dereference null. worker.ts:249 trusts the registry response before routing. High risk of unhandled exceptions or invalid forwarding. Parse both through a shared nonempty device string guard. Preserve existing invalid input and missing lookup responses. Existing auth, APNs, viewer-frame and bounded body JSON decoders inspect values at ingress. Preserve native ABI and framework data. iOS already gates forced casts and untyped decoding.
 
 B–D · Gate caught both casts in 73 ms. Null, array, missing, empty, numeric and valid IDs covered. 132 tests, three viewer integrations, formatting and typecheck passed. No valid wire value, storage key or HTTP path changed.
+
+## #12 · Normalize once
+
+A · services/chau7-relay/src/validation.js:234–238,253–265 checks ordering metadata twice. Preserve tolerant sanitizer and strict write semantics by checking normalized output. session.ts:61 marks open_approvals optional and apns.js:84 defaults it again after validation.js:334 already guarantees a boolean. Low drift risk. Make the internal field required and feed tests through the public validator. Keep nullable legacy records, guest and optional display fields.
+
+B–D · Both sites flagged in 99 ms, clean after normalization. Typecheck, 133 tests and 17 integrations passed. Legacy absence and explicit false retained. No storage or retry changes.

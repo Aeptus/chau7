@@ -86,6 +86,10 @@ export function audit(sources) {
       if (!/await Promise\.all\(\[\s*storage\.get<PendingStatePayload>/.test(text)) fail(file, "start independent expiry reads together");
       if (text.includes("reason ?? text") || !text.includes("status >= 200 && status < 300")) fail(file, "classify push outcomes without raw provider text");
     }
+    if (file.endsWith("relay/src/validation.js") && (text.match(/typeof \w+\.session_epoch/g) ?? []).length > 1)
+      fail(file, "parse ordering metadata once");
+    if (file.endsWith("relay/src/apns.js") && /notify\.open_approvals\s*(?:\?\?|\|\|)/.test(text))
+      fail(file, "default open_approvals at ingress only");
     if (file.endsWith("relay/src/validation.js") &&
         (!text.includes("value.byteLength") || !text.includes("reader.releaseLock()") || /await request\.text\(/.test(text))) {
       fail(file, "cap streaming bytes and release the reader");
