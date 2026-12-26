@@ -544,3 +544,39 @@ func TestEventHistoryCorruption(t *testing.T) {
 		}
 	}
 }
+
+func TestCallInsertVariants(t *testing.T) {
+	db := testDB(t)
+	// Distinguish an omitted baseline from an explicit NULL.
+	if _, err := db.db.Exec(`
+		ALTER TABLE api_calls DROP COLUMN baseline_method;
+		ALTER TABLE api_calls ADD COLUMN baseline_method TEXT DEFAULT 'old';
+	`); err != nil {
+		t.Fatal(err)
+	}
+	r := &APICallRecord{}
+	check := func(id int64, err error, tab, method, saved any) {
+		t.Helper()
+		if err != nil || r.RequestID == "" {
+			t.Fatalf("insert: id=%q err=%v", r.RequestID, err)
+		}
+		var matches int
+		err = db.db.QueryRow(`SELECT COUNT(*) FROM api_calls WHERE id=? AND request_id=?
+			AND tab_id IS ? AND baseline_method IS ? AND tokens_saved IS ? AND input_tokens IS NULL`,
+			id, r.RequestID, tab, method, saved).Scan(&matches)
+		if err != nil || matches != 1 {
+			t.Fatalf("row %d: matches=%d err=%v", id, matches, err)
+		}
+	}
+	check(1, db.InsertAPICall(r), nil, "old", nil)
+	r.RequestID = "known"
+	id, err := db.InsertAPICallWithTask(r, "", "", "")
+	check(id, err, "", "old", nil)
+	id, err = db.InsertAPICallWithBaseline(r, "task", "tab", "/", &BaselineEstimate{Method: "pack"})
+	check(id, err, "tab", "pack", 0)
+	id, err = db.InsertAPICallWithBaseline(r, "task", "tab", "/", nil)
+	check(id, err, "tab", nil, nil)
+	if r.RequestID != "known" {
+		t.Fatal("request ID replaced")
+	}
+}

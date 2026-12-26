@@ -87,7 +87,8 @@ type APICallRecord struct {
 
 // Database wraps SQLite operations
 type Database struct {
-	db *sql.DB
+	db                                *sql.DB
+	plainCall, taskCall, baselineCall *sql.Stmt
 }
 
 // NewDatabase creates and initializes the SQLite database
@@ -114,7 +115,28 @@ func NewDatabase(dbPath string) (*Database, error) {
 		return nil, err
 	}
 
-	return &Database{db: db}, nil
+	// Keep each column list distinct: omitted columns use SQLite defaults,
+	// whereas a nil baseline explicitly writes NULL to the baseline fields.
+	const plain = `INSERT INTO api_calls (
+		request_id, session_id, provider, model, endpoint, input_tokens, output_tokens,
+		cache_creation_input_tokens, cache_read_input_tokens, reasoning_output_tokens,
+		latency_ms, ttft_ms, status_code, cost_usd, pricing_version, timestamp, error_message`
+	const task = plain + ", task_id, tab_id, project_path"
+	const baseline = task + `, baseline_input_tokens, baseline_output_tokens,
+		baseline_total_tokens, baseline_method, baseline_version, tokens_saved`
+	const values = ") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?"
+	d := &Database{db: db}
+	d.plainCall, err = db.Prepare(plain + values + ")")
+	if err == nil {
+		d.taskCall, err = db.Prepare(task + values + ",?,?,?)")
+	}
+	if err == nil {
+		d.baselineCall, err = db.Prepare(baseline + values + ",?,?,?,?,?,?,?,?,?)")
+	}
+	if err != nil {
+		return nil, errors.Join(err, d.Close())
+	}
+	return d, nil
 }
 
 // sqliteDSN applies connection-local settings whenever database/sql opens a
@@ -129,45 +151,60 @@ func sqliteDSN(dbPath string) string {
 
 // Close closes the database connection
 func (d *Database) Close() error {
-	if d.db != nil {
-		return d.db.Close()
+	var err error
+	for _, stmt := range []*sql.Stmt{d.plainCall, d.taskCall, d.baselineCall} {
+		if stmt != nil {
+			err = errors.Join(err, stmt.Close())
+		}
 	}
-	return nil
+	if d.db != nil {
+		return errors.Join(err, d.db.Close())
+	}
+	return err
 }
 
-// InsertAPICall inserts a new API call record
 func (d *Database) InsertAPICall(record *APICallRecord) error {
-	if record.RequestID == "" {
-		record.RequestID = rand.Text()
-	}
-	_, err := d.db.Exec(`
-		INSERT INTO api_calls (
-			request_id, session_id, provider, model, endpoint,
-			input_tokens, output_tokens,
-			cache_creation_input_tokens, cache_read_input_tokens, reasoning_output_tokens,
-			latency_ms, ttft_ms, status_code,
-			cost_usd, pricing_version, timestamp, error_message
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`,
-		record.RequestID,
-		record.SessionID,
-		string(record.Provider),
-		record.Model,
-		record.Endpoint,
-		record.InputTokens,
-		record.OutputTokens,
-		record.CacheCreationInputTokens,
-		record.CacheReadInputTokens,
-		record.ReasoningOutputTokens,
-		record.LatencyMs,
-		record.TTFTMs,
-		record.StatusCode,
-		record.CostUSD,
-		record.PricingVersion,
-		record.Timestamp.UTC().Format(time.RFC3339),
-		record.ErrorMessage,
-	)
+	_, err := record.insert(d.plainCall)
 	return err
+}
+
+func (d *Database) InsertAPICallWithTask(record *APICallRecord, taskID, tabID, projectPath string) (int64, error) {
+	return record.insert(d.taskCall, taskID, tabID, projectPath)
+}
+
+func (d *Database) InsertAPICallWithBaseline(record *APICallRecord, taskID, tabID, projectPath string, baseline *BaselineEstimate) (int64, error) {
+	if baseline == nil {
+		return record.insert(d.baselineCall, taskID, tabID, projectPath, nil, nil, nil, nil, nil, nil)
+	}
+	return record.insert(d.baselineCall, taskID, tabID, projectPath, baseline.InputTokens,
+		baseline.OutputTokens, baseline.TotalTokens, baseline.Method, baseline.Version, baseline.TokensSaved)
+}
+
+func (r *APICallRecord) insert(stmt *sql.Stmt, correlation ...any) (int64, error) {
+	if r.RequestID == "" {
+		r.RequestID = rand.Text()
+	}
+	args := append(make([]any, 0, 26),
+		r.RequestID, r.SessionID, string(r.Provider), r.Model, r.Endpoint, r.InputTokens, r.OutputTokens,
+		r.CacheCreationInputTokens, r.CacheReadInputTokens, r.ReasoningOutputTokens,
+		r.LatencyMs, r.TTFTMs, r.StatusCode, r.CostUSD, r.PricingVersion,
+		r.Timestamp.UTC().Format(time.RFC3339), r.ErrorMessage)
+	// Only correlated inserts retry busy writes and need a row ID.
+	if len(correlation) == 0 {
+		_, err := stmt.Exec(args...)
+		return 0, err
+	}
+	args = append(args, correlation...)
+	var result sql.Result
+	err := retryOnBusy(func() error {
+		var execErr error
+		result, execErr = stmt.Exec(args...)
+		return execErr
+	})
+	if err != nil {
+		return 0, err
+	}
+	return result.LastInsertId()
 }
 
 // GetDailyStats returns aggregated stats for today
@@ -676,52 +713,6 @@ func assignPendingCalls(writer taskWriter, ids []string, taskID string) error {
 	return err
 }
 
-// InsertAPICallWithTask inserts an API call with task correlation
-func (d *Database) InsertAPICallWithTask(record *APICallRecord, taskID, tabID, projectPath string) (int64, error) {
-	if record.RequestID == "" {
-		record.RequestID = rand.Text()
-	}
-	var result sql.Result
-	err := retryOnBusy(func() error {
-		var execErr error
-		result, execErr = d.db.Exec(`
-		INSERT INTO api_calls (
-			request_id, session_id, provider, model, endpoint,
-			input_tokens, output_tokens,
-			cache_creation_input_tokens, cache_read_input_tokens, reasoning_output_tokens,
-			latency_ms, ttft_ms, status_code,
-			cost_usd, pricing_version, timestamp, error_message, task_id, tab_id, project_path
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`,
-			record.RequestID,
-			record.SessionID,
-			string(record.Provider),
-			record.Model,
-			record.Endpoint,
-			record.InputTokens,
-			record.OutputTokens,
-			record.CacheCreationInputTokens,
-			record.CacheReadInputTokens,
-			record.ReasoningOutputTokens,
-			record.LatencyMs,
-			record.TTFTMs,
-			record.StatusCode,
-			record.CostUSD,
-			record.PricingVersion,
-			record.Timestamp.UTC().Format(time.RFC3339),
-			record.ErrorMessage,
-			taskID,
-			tabID,
-			projectPath,
-		)
-		return execErr
-	})
-	if err != nil {
-		return 0, err
-	}
-	return result.LastInsertId()
-}
-
 // InsertEvent stores an event in the database
 func (d *Database) InsertEvent(eventType string, data []byte) error {
 	_, err := d.db.Exec(`
@@ -778,73 +769,6 @@ func (d *Database) GetEvents(limit, offset int) ([]Event, int, error) {
 }
 
 // --- v1.2 Baseline Methods ---
-
-// InsertAPICallWithBaseline inserts an API call with task and baseline data
-func (d *Database) InsertAPICallWithBaseline(record *APICallRecord, taskID, tabID, projectPath string, baseline *BaselineEstimate) (int64, error) {
-	if record.RequestID == "" {
-		record.RequestID = rand.Text()
-	}
-	var baselineInput, baselineOutput, baselineTotal, tokensSaved *int
-	var baselineMethod, baselineVersion *string
-
-	if baseline != nil {
-		baselineInput = &baseline.InputTokens
-		baselineOutput = &baseline.OutputTokens
-		baselineTotal = &baseline.TotalTokens
-		tokensSaved = &baseline.TokensSaved
-		method := string(baseline.Method)
-		baselineMethod = &method
-		baselineVersion = &baseline.Version
-	}
-
-	var result sql.Result
-	err := retryOnBusy(func() error {
-		var execErr error
-		result, execErr = d.db.Exec(`
-		INSERT INTO api_calls (
-			request_id, session_id, provider, model, endpoint,
-			input_tokens, output_tokens,
-			cache_creation_input_tokens, cache_read_input_tokens, reasoning_output_tokens,
-			latency_ms, ttft_ms, status_code,
-			cost_usd, pricing_version, timestamp, error_message, task_id, tab_id, project_path,
-			baseline_input_tokens, baseline_output_tokens, baseline_total_tokens,
-			baseline_method, baseline_version, tokens_saved
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	`,
-			record.RequestID,
-			record.SessionID,
-			string(record.Provider),
-			record.Model,
-			record.Endpoint,
-			record.InputTokens,
-			record.OutputTokens,
-			record.CacheCreationInputTokens,
-			record.CacheReadInputTokens,
-			record.ReasoningOutputTokens,
-			record.LatencyMs,
-			record.TTFTMs,
-			record.StatusCode,
-			record.CostUSD,
-			record.PricingVersion,
-			record.Timestamp.UTC().Format(time.RFC3339),
-			record.ErrorMessage,
-			taskID,
-			tabID,
-			projectPath,
-			baselineInput,
-			baselineOutput,
-			baselineTotal,
-			baselineMethod,
-			baselineVersion,
-			tokensSaved,
-		)
-		return execErr
-	})
-	if err != nil {
-		return 0, err
-	}
-	return result.LastInsertId()
-}
 
 // GetTaskBaselineMetrics returns aggregated baseline metrics for a task
 func (d *Database) GetTaskBaselineMetrics(taskID string) (*TaskBaselineMetrics, error) {
