@@ -4874,15 +4874,19 @@ mod tests {
         assert_selection(&term, (5, 0), (0, 0), 1, "abcdef");
     }
 
-    #[test]
-    fn launch_args_and_cwd_reach_the_child() {
+    #[cfg(unix)]
+    fn assert_launch_directory(
+        home: &std::path::Path,
+        cwd: &std::path::Path,
+        expected: &std::path::Path,
+    ) {
         let term = Chau7Terminal::new_with_launch(
             80,
             24,
             "/bin/sh",
-            &[],
-            &["-c".to_string(), "pwd && echo CHAU7_ARGS_OK".to_string()],
-            Some("/private/tmp"),
+            &[("HOME", home.to_str().unwrap())],
+            &["-c".to_string(), "pwd -P && echo CHAU7_ARGS_OK".to_string()],
+            Some(cwd.to_str().unwrap()),
         )
         .expect("terminal with launch args");
 
@@ -4900,10 +4904,25 @@ mod tests {
             combined.contains("CHAU7_ARGS_OK"),
             "argv was not passed to the child: {combined:?}"
         );
-        assert!(
-            combined.contains("/private/tmp") || combined.contains("/tmp"),
-            "cwd was not applied: {combined:?}"
-        );
+        assert_eq!(combined.lines().next(), expected.to_str(), "{combined:?}");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn launch_args_and_cwd_reach_the_child() {
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path().canonicalize().unwrap();
+        let cwd = home.join("working dir");
+        std::fs::create_dir(&cwd).unwrap();
+        assert_launch_directory(&home, &cwd, &cwd);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn missing_launch_directory_falls_back_to_child_home() {
+        let fixture = tempfile::tempdir().unwrap();
+        let home = fixture.path().canonicalize().unwrap();
+        assert_launch_directory(&home, &home.join("missing"), &home);
     }
 
     #[test]
