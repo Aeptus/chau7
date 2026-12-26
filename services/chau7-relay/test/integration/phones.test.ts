@@ -1,5 +1,5 @@
 import { env } from 'cloudflare:workers';
-import { expect, it } from 'vitest';
+import { expect, it, onTestFinished } from 'vitest';
 import worker from '../../src/worker';
 import { derivePhoneCredential, deriveRoleCredential } from '../../src/auth.js';
 import { mintToken } from '../../src/token.js';
@@ -111,6 +111,7 @@ it('a pairing-window credential connects only while its window is open', async (
   const open = await connect(device, await phoneToken(device, `p${now + 300}`, 'connect'));
   expect(open.status).toBe(101);
   open.webSocket!.accept();
+  onTestFinished(() => open.webSocket!.close());
   const late = await connect(device, await phoneToken(device, `p${now - 5}`, 'connect'));
   expect(late.status).toBe(403);
 });
@@ -128,6 +129,7 @@ it('consumes an acknowledgement instead of forwarding it to the Mac', async () =
   );
   const mac = macResponse.webSocket!;
   mac.accept();
+  onTestFinished(() => mac.close());
   const received: number[] = [];
   mac.addEventListener('message', (event) => {
     const type = new Uint8Array(event.data as ArrayBuffer)[1];
@@ -136,6 +138,7 @@ it('consumes an acknowledgement instead of forwarding it to the Mac', async () =
   });
   const phone = (await connect(device, await sharedToken(device, 'connect'))).webSocket!;
   phone.accept();
+  onTestFinished(() => phone.close());
 
   const ack = new Uint8Array(28);
   ack[1] = 0x65;
