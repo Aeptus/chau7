@@ -6,6 +6,7 @@
  *   POST / or /issue    Create a GitHub issue using a device/role-scoped v3 bearer token
  */
 
+import { postIssue } from "./github.js";
 import {
   resolveAuthMode,
   verifyCredentialToken,
@@ -301,18 +302,10 @@ async function handleIssueCreate(request, env) {
 
   let githubResponse;
   try {
-    githubResponse = await fetch(
-      `https://api.github.com/repos/${env.GITHUB_ISSUE_REPO}/issues`,
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${env.GITHUB_ISSUE_PAT}`,
-          Accept: "application/vnd.github+json",
-          "User-Agent": "chau7-issues",
-          "X-GitHub-Api-Version": "2022-11-28",
-        },
-        body: JSON.stringify(validation.githubPayload),
-      },
+    githubResponse = await postIssue(
+      env.GITHUB_ISSUE_REPO,
+      env.GITHUB_ISSUE_PAT,
+      validation.githubPayload,
     );
   } catch {
     await releaseSlot();

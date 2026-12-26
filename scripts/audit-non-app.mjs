@@ -28,6 +28,26 @@ export function readSources() {
 
 export function audit(sources) {
   const failures = [];
+  const visited = new Set();
+  const active = new Set();
+  function visit(file) {
+    if (active.has(file)) {
+      failures.push(file + " circular Worker import");
+      return;
+    }
+    if (visited.has(file)) return;
+    active.add(file);
+    for (const [, spec] of sources[file].matchAll(/(?:\bfrom\s+|\bimport\s*(?:\(\s*)?)['"](\.[^'"]+)['"]/g)) {
+      const target = path.posix.join(path.posix.dirname(file), spec);
+      const child = [target, target + ".ts", target + ".js"].find(key => Object.hasOwn(sources, key));
+      if (child) visit(child);
+    }
+    active.delete(file);
+    visited.add(file);
+  }
+  for (const file of Object.keys(sources)) {
+    if (/^services\/.+\/src\//.test(file)) visit(file);
+  }
   const fail = (file, message) => failures.push(file + " " + message);
   // Only private named helpers with no reference anywhere in the runner.
   // Entry modules, convention exports and native public APIs are excluded.
@@ -95,6 +115,7 @@ export function audit(sources) {
       fail(file, "cap streaming bytes and release the reader");
     }
     if (file.endsWith("issues/src/worker.js")) {
+      if (/\bawait\s+fetch\s*\(|api\.github\.com/.test(text)) fail(file, "move GitHub transport into its adapter");
       if (!text.includes("Number.isSafeInteger(githubData.number)") || !text.includes("githubData.number <= 0")) fail(file, "require a positive issue number");
       if (/githubResponse\.text\(/.test(text) || !text.includes("!released.ok")) fail(file, "discard upstream errors and check release status");
     }
