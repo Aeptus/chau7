@@ -1159,6 +1159,7 @@ final class RemoteInputHoldTests: XCTestCase {
     }
 }
 
+@MainActor
 final class RemoteTransportTests: XCTestCase {
     func testComposerSubmissionRetainsDraftOnFailureAndNeverRetriesItAutomatically() {
         var submission = RemoteInputSubmissionState()

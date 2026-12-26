@@ -138,7 +138,14 @@ export function audit({ sources, images, resources, project, settings = [], core
   const mentions = new Map();
   const candidates = [];
   for (const [file, text] of Object.entries(sources)) {
-    if (file.startsWith("Chau7RemoteAppTests/")) continue;
+    if (file.startsWith("Chau7RemoteAppTests/")) {
+      // A new suite inserted after @MainActor can accidentally inherit it.
+      const suite = /^(?:final )?class RemoteTransportTests\s*:/m;
+      if (suite.test(text) && !/^@MainActor\s+(?:final )?class RemoteTransportTests\s*:/m.test(text)) {
+        failures.push(file + " keep RemoteTransportTests on the main actor");
+      }
+      continue;
+    }
     const code = text.replace(/"(?:\\.|[^"\\\n])*"|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
       match => match.startsWith('"') ? match : match.replace(/[^\n]/g, " "));
     const words = swiftReferences(text);

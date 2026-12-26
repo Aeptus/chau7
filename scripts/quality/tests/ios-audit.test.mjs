@@ -17,6 +17,15 @@ test("iOS audit runs before native work in affected and full CI", () => {
   assert.deepEqual(audit(inputs), []);
 });
 
+test("inserting another suite must not take the transport actor annotation", () => {
+  const file = "Chau7RemoteAppTests/RemoteClientCollaboratorTests.swift";
+  const suite = "final class RemoteTransportTests: XCTestCase {}";
+  const inspect = text => check("", { sources: { [file]: text } });
+  assert.deepEqual(inspect("@MainActor\n" + suite), []);
+  const misplaced = "@MainActor\nfinal class NewTests: XCTestCase {}\n" + suite;
+  assert.match(inspect(misplaced).join(), /keep RemoteTransportTests on the main actor/);
+});
+
 test("keep terminal editing local and available during a send", () => {
   const panel = "Chau7RemoteApp/TerminalInputPanel.swift";
   const editor = "Chau7RemoteApp/RemoteTerminalComposer.swift";
