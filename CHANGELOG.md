@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Reduced Rust development and test compilation time by restoring Cargo’s default development optimization level. Debug builds may run slower. Release settings are unchanged.
 
+- Reduced proxy allocation for requests and non-streaming responses with known lengths. Chunked and large payloads continue to forward in full.
+
 - Proxy routing avoids redundant header reads. HTTP and WebSocket forwarding now filter mixed-case correlation headers consistently.
 
 - Daily statistics use the existing timestamp index. Recent-call reads preserve nullable counters with fewer temporary allocations.
