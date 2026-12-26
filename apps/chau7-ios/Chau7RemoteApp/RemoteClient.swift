@@ -173,7 +173,6 @@ final class RemoteClient {
                 approvalHistory.removeAll()
                 approvalsNavigation = nil
                 telemetryBuffer.removeAll()
-                telemetrySendAttempts.removeAll(keepingCapacity: true)
                 deferredDecisions.reset()
                 pushDeliveredIDs.removeAll(keepingCapacity: true)
                 suppressedPromptIDs.removeAll(keepingCapacity: true)
@@ -235,9 +234,7 @@ final class RemoteClient {
     /// Diagnostic correlation for proving that admitted OUTPUT frames target
     /// the same tab the phone is actually presenting.
     private var lastReceivedOutputTabID: UInt32?
-    private var telemetryBuffer = RemoteTelemetryBuffer(maxEvents: RemoteClient.maxBufferedTelemetryEvents)
-    /// Per-event failed-send attempts (bounded retry for the drain-on-success path).
-    private var telemetrySendAttempts: [String: Int] = [:]
+    private var telemetryBuffer = TelemetryRetryBuffer(maxEvents: RemoteClient.maxBufferedTelemetryEvents)
     /// The latest tab navigation from a deep link, waiting for a session and
     /// a tab inventory. Only the newest matters, so repeated opens never
     /// accumulate.
@@ -3243,9 +3240,9 @@ private func handlePairAccept(_ data: Data) {
 
     private static let maxTelemetrySendAttempts = 3
 
-    private func enqueueOrSendTelemetryEvent(_ event: inout RemoteClientTelemetryEvent) {
+    private func enqueueOrSendTelemetryEvent(_ event: inout RemoteClientTelemetryEvent, attempts: Int = 0) {
         guard crypto != nil, isConnected else {
-            telemetryBuffer.append(event)
+            telemetryBuffer.append(event, attempts: attempts)
             return
         }
 
@@ -3266,33 +3263,30 @@ private func handlePairAccept(_ data: Data) {
                 guard let self else { return }
                 switch outcome {
                 case .transportCompleted:
-                    telemetrySendAttempts.removeValue(forKey: rebufferCandidate.id)
+                    break
                 case .failed, .indeterminate:
-                    rebufferTelemetryEvent(rebufferCandidate)
+                    rebufferTelemetryEvent(rebufferCandidate, attempts: attempts + 1)
                 }
             }
         )
         if !sent {
-            rebufferTelemetryEvent(rebufferCandidate)
+            rebufferTelemetryEvent(rebufferCandidate, attempts: attempts + 1)
         }
     }
 
-    private func rebufferTelemetryEvent(_ event: RemoteClientTelemetryEvent) {
-        let attempts = (telemetrySendAttempts[event.id] ?? 0) + 1
+    private func rebufferTelemetryEvent(_ event: RemoteClientTelemetryEvent, attempts: Int) {
         guard attempts < Self.maxTelemetrySendAttempts else {
-            telemetrySendAttempts.removeValue(forKey: event.id)
             log.warning("Dropping telemetry event after \(attempts) failed sends: \(event.eventType.rawValue)")
             return
         }
-        telemetrySendAttempts[event.id] = attempts
-        telemetryBuffer.append(event)
+        telemetryBuffer.append(event, attempts: attempts)
     }
 
     private func flushBufferedTelemetryEvents() {
         guard crypto != nil, isConnected, !telemetryBuffer.isEmpty else { return }
-        var pendingEvents = telemetryBuffer.drain()
-        for index in pendingEvents.indices {
-            enqueueOrSendTelemetryEvent(&pendingEvents[index])
+        for (original, attempts) in telemetryBuffer.drain() {
+            var event = original
+            enqueueOrSendTelemetryEvent(&event, attempts: attempts)
         }
     }
 

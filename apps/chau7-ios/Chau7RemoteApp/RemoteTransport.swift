@@ -743,3 +743,32 @@ final class RemoteTransport {
         log.warning("Inbound frame rate throttled (possible relay flood)")
     }
 }
+
+/// Retry counts follow the same FIFO order as their events. Transport-only
+/// metadata stays out of the encoded event and is discarded on eviction.
+struct TelemetryRetryBuffer {
+    private var events: RemoteTelemetryBuffer
+    private var attempts: [Int] = []
+
+    init(maxEvents: Int) {
+        events = RemoteTelemetryBuffer(maxEvents: maxEvents)
+    }
+
+    var isEmpty: Bool { events.isEmpty }
+
+    mutating func append(_ event: RemoteClientTelemetryEvent, attempts count: Int) {
+        events.append(event)
+        attempts.append(count)
+        attempts.removeFirst(attempts.count - events.count)
+    }
+
+    mutating func drain() -> [(RemoteClientTelemetryEvent, Int)] {
+        defer { attempts.removeAll(keepingCapacity: true) }
+        return Array(zip(events.drain(), attempts))
+    }
+
+    mutating func removeAll() {
+        events.removeAll()
+        attempts.removeAll()
+    }
+}
