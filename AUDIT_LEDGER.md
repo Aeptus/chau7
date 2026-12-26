@@ -12,11 +12,11 @@ Check an audit only after discovery, a demonstrated fast gate, remediation in 3�
 - [x] #11 Configuration hygiene and secret isolation (Green)
 - [x] #5 Type safety and boundary validation (Green)
 - [x] #12 Redundant defensive checks (Green)
-- [ ] #14 Architectural layer boundaries (Red)
+- [x] #14 Architectural layer boundaries (Red)
 
 ## Wave 3 · Domain correctness and concurrency
-- [ ] #1 State machines and lifecycle flags (Red)
-- [ ] #7 Error swallowing and silent failures (Green)
+- [x] #1 State machines and lifecycle flags (Red)
+- [x] #7 Error swallowing and silent failures (Green)
 - [ ] #8 Races and concurrency hazards (Red)
 - [ ] #9 Duplicate business logic and semantic drift (Red)
 
@@ -132,3 +132,30 @@ B–D · Gate caught both casts in 73 ms. Null, array, missing, empty, numeric a
 A · services/chau7-relay/src/validation.js:234–238,253–265 checks ordering metadata twice. Preserve tolerant sanitizer and strict write semantics by checking normalized output. session.ts:61 marks open_approvals optional and apns.js:84 defaults it again after validation.js:334 already guarantees a boolean. Low drift risk. Make the internal field required and feed tests through the public validator. Keep nullable legacy records, guest and optional display fields.
 
 B–D · Both sites flagged in 99 ms, clean after normalization. Typecheck, 133 tests and 17 integrations passed. Legacy absence and explicit false retained. No storage or retry changes.
+
+## #14 · Layer boundaries
+
+A · services/chau7-issues/src/worker.js:304–316 constructs provider-specific HTTP in the intake handler. Medium coupling risk. Planner design approved for this batch. Adapter postIssue(repo, token, payload) owns URL, headers and POST transport, returning the upstream Response. Handler retains status classification, reservation release, body cancellation and receipt validation to preserve concurrent cleanup. Dependency direction is handler → adapter, never reverse. SessionDO APNs transport is already isolated in a delivery method. Go endpoint files use repository methods. iOS view network gate remains. No external API or database change.
+
+B–D · Transport flagged in 119 ms. Synthetic three-module cycle rejected. Acyclic fixture, Worker suites, typecheck and issue dry run passed. Diff retains request fields, error statuses and concurrent release semantics.
+
+## #1 · State transitions
+
+A · services/chau7-proxy/task.go:245,310,385,568 writes terminal states separately from timestamps. Reassessment can move completion time and emit a second outcome. High risk. Planner design under the existing manager lock follows this table.
+
+| From | Event | Result |
+|---|---|---|
+| active | replace | abandoned, set timestamp once |
+| active | assess | completed, set timestamp once |
+| completed | repeat assessment | idempotent success, no new event |
+| any other state | terminal transition | typed invalid transition error, unchanged |
+
+Keep HTTP success shape, task state strings and column names. No mixed lifecycle flags found in iOS views via the existing app gate. Preserve independent visibility flags, viewer socket identities and feature settings.
+
+B–D · Gate rejected direct state changes in 89 ms and a three-flag fixture. Proxy and static tests passed. Transition tests preserve timestamps after invalid events. Review identified existing ignored storage errors requiring the next audit.
+
+## #7 · Error handling
+
+A · services/chau7-proxy/task.go:409,429–434,453 ignores metric, persistence and delivery failures, then returns success. High risk of lost outcomes. Write assessment and task completion together, publish only after commit, preserve wrapped cause internally and return sanitized assess_failed at task_endpoints.go:223. Best-effort candidate and task notifications and writes at task.go:234,266–269,300–336,378,467,583–594 need explicit diagnostics without changing signatures. No empty Worker catches or ignored allSettled identified. Existing iOS catch check retained.
+
+B–D · Static rule rejected ignored writes in 66 ms. Full proxy tests and static fixtures passed including forced failure after insert, rollback, sanitized error and successful retry. Reviewed post-commit ordering and unchanged HTTP status and JSON fields. Rust 1.99 desktop check including tests, locked metadata and formatting also passed on Linux.

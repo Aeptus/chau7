@@ -74,7 +74,11 @@ export function audit(sources) {
     if (file === "scripts/quality/runner.mjs" && !text.includes("hashExistingFiles(root, LOCKFILE_INPUTS)")) {
       fail(file, "share lockfile inputs with the result cache");
     }
+    if (/^services\/.+\/src\//.test(file) && /\bcatch\s*(?:\([^)]*\))?\s*(?:=>\s*)?\{\s*\}|\.catch\(\s*\(\)\s*=>\s*\{\s*\}/.test(text))
+      fail(file, "handle rejected operations");
     if (file.endsWith("/task.go")) {
+      if (/(?:_\s*=|,\s*_\s*:=)\s*tm\.(?:db|ipc|mockup)\./.test(text))
+        fail(file, "handle task persistence and notification errors");
       if (/\.State\s*=\s*TaskState/.test(text)) fail(file, "use the task transition method");
       for (const [, body] of text.matchAll(/type \w+ struct\s*\{([^{}]*)\}/g)) {
         if ((body.match(/\b(?:Is)?(?:Pending|Processing|Completed|Failed|Started|Running)\s+bool\b/g) ?? []).length >= 3)

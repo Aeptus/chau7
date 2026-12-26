@@ -115,3 +115,8 @@ test("terminal task states must transition together with their timestamps", () =
   assert.match(review("type Job struct { Pending bool; Running bool; Failed bool }").join(), /flags/);
   assert.deepEqual(review("type Job struct { State TaskState; Enabled bool }"), []);
 });
+
+test("task writes and Worker promise errors cannot silently disappear", () => {
+  assert.match(audit({ "services/chau7-proxy/task.go": "_ = tm.db.UpdateTask(task)" }).join(), /persistence/);
+  assert.match(audit({ "services/chau7-relay/src/a.js": "send().catch(() => {})" }).join(), /rejected/);
+});
