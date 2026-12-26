@@ -63,16 +63,17 @@ const HIGH_IMPACT_PATTERNS = [
   /(^|\/)(env|environment|settings|config|build|tooling|generator)[^/]*\.(swift|go|rs|ts|js|py|json|toml|ya?ml)$/,
 ];
 
+export const WORKER_BUILD_POLICY = "scripts/quality/worker-build.mjs";
 export const ISSUE_SHARED_INPUTS = ["services/chau7-relay/src/auth.js", "services/chau7-relay/src/token.js"];
 
 const FRONTEND_GRAPH = {
   "relay": {
     roots: ["services/chau7-relay/"],
-    dependsOn: [],
+    dependsOn: [WORKER_BUILD_POLICY],
   },
   "issues": {
     roots: ["services/chau7-issues/"],
-    dependsOn: ISSUE_SHARED_INPUTS,
+    dependsOn: [WORKER_BUILD_POLICY, ...ISSUE_SHARED_INPUTS],
   },
 };
 

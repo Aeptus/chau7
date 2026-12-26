@@ -649,3 +649,11 @@ for (const pkg of ["services/chau7-relay", "services/chau7-issues"]) {
     });
   }
 }
+
+test("changing the shared bundle policy invalidates both Worker builds", () => {
+  const policy = "scripts/quality/worker-build.mjs";
+  for (const id of ["relay-typecheck-test-build", "issues-worker-build"]) {
+    assert.ok(gate(id).applies({ changedFiles: [policy] }), id);
+    assert.ok(gate(id).inputs.includes(policy), id);
+  }
+});
