@@ -710,15 +710,16 @@ func TestRequestDetails(t *testing.T) {
 }
 
 func TestForwardHeaders(t *testing.T) {
+	cookies := []string{"a", "b"}
 	src := http.Header{
 		"x-chau7-session": {"private"},
 		"X-CHAU7-PROJECT": {"private"},
 		"connection":      {"close"},
-		"cookie":          {"a", "b"},
+		"cookie":          cookies,
 	}
 	dst := http.Header{"Cookie": {"first"}}
 	copyHeaders(src, dst, true)
-	src["cookie"][0] = "changed"
+	cookies[0] = "changed"
 	if len(dst) != 1 || strings.Join(dst.Values("Cookie"), ",") != "first,a,b" {
 		t.Errorf("forwarded headers %v", dst)
 	}
