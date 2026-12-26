@@ -8,7 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 export const WAVE_ORDER = ["preflight", "static", "build", "postbuild", "tests", "audit"];
 const VALID_MODES = ["staged", "prepush", "prepush-full", "local", "cloud-parity"];
 const VALID_SCOPES = ["staged", "changed", "repo"];
-export const CACHE_SCHEMA_VERSION = "quality-cache-v1";
+export const CACHE_SCHEMA_VERSION = "quality-cache-v2";
 export const QUALITY_CACHE_DIR = ".aeptus-cache/quality";
 
 const ZERO_SHA_RE = /^0+$/;
@@ -100,11 +100,12 @@ export function repoRoot() {
 }
 
 export function runGit(args, options = {}) {
-  return execFileSync(gitExecutable(), args, {
+  const output = execFileSync(gitExecutable(), args, {
     cwd: options.cwd ?? repoRoot(),
     encoding: "utf8",
     stdio: options.stdio ?? ["ignore", "pipe", "pipe"],
-  }).trim();
+  });
+  return options.raw ? output : output.trim();
 }
 
 export function stableJson(value) {

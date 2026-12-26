@@ -28,7 +28,6 @@ import {
   LOCKFILE_INPUTS,
   acceptedAttestation,
   buildCacheKey,
-  cacheDisabled,
   initCache,
   outputLogPath,
   pruneOldLogs,
@@ -305,9 +304,12 @@ async function executeGate(gate, baseContext, printer, options, timestamp) {
     result = { status: "failed", summary: error.stack || error.message };
   }
 
-  const key = gate.cacheable && !cacheDisabled() ? buildCacheKey(gate, context) : "";
-  if (result.status === "passed") {
-    writeCacheEntry(gate, context, result, key);
+  if (result.status === "passed" && cacheInfo.key) {
+    if (buildCacheKey(gate, context) !== cacheInfo.key) {
+      result = { status: "failed", summary: "Gate inputs changed during execution. Rerun on a stable checkout." };
+    } else {
+      writeCacheEntry(gate, context, result, cacheInfo.key);
+    }
   }
 
   let logFile = "";

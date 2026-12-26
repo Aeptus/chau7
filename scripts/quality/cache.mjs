@@ -68,6 +68,7 @@ function fileFingerprint(root, relPath) {
   }
   return {
     path: relPath,
+    executable: Boolean(stat.mode & 0o111),
     sha256: sha256(fs.readFileSync(absolute)),
   };
 }
@@ -75,10 +76,8 @@ function fileFingerprint(root, relPath) {
 function directoryFingerprint(root, relDir) {
   let files = [];
   try {
-    const tracked = runGit(["ls-files", "--", relDir], { cwd: root });
-    files = tracked ? tracked.split(/\r?\n/) : [];
-    const untracked = runGit(["ls-files", "--others", "--exclude-standard", "--", relDir], { cwd: root });
-    if (untracked) files.push(...untracked.split(/\r?\n/));
+    files = runGit(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", relDir],
+      { cwd: root, raw: true }).split("\0");
   } catch {
     files = walkFiles(path.join(root, relDir)).map((file) => path.relative(root, file).replaceAll(path.sep, "/"));
   }
