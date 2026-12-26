@@ -297,3 +297,8 @@ The 34 original merges #497–530 are present in first-parent history. The first
 
 - A · src/validation.js:59 rejects declared oversize without cancelling the request. src/worker.ts:234,239 and src/session.ts:530,943,970,992 leave unused internal responses unread. Cancel owned bodies without buffering and report cancellation failures without changing status handling. Leave forwarded WebSockets and consumed error payloads with their existing owners.
 - B–D · The subrequest check rejected discarded responses in 71 ms. The size fixture failed before cancellation, then passed with the same 413. All 102 relay unit tests, 52 integrations, typecheck, format and build passed. Cancelled only discarded streams. No successful body or upgraded socket was cancelled.
+
+### Wave 4 · #3 · services/chau7-relay
+
+- A · src/session.ts:699–707,922 requests the same APNs broker token per recipient. Fetch once after confirming recipients exist, then fan out concurrently. Keep failures isolated per delivery. Lines 602,826,844 repeat the nonce, registration and pending reads already issued at 754. Return the retained values from expiry inside the transaction. Preserve nonce expiry inclusivity, lock ordering, and register-after-unregister sequencing.
+- B–D · The per-recipient token check failed in 106 ms before the change. Two-recipient mixed success and failure tests assert exactly one broker request. All 102 relay unit tests, 52 integrations, typecheck, formatting and dry run passed. Empty deliveries skip provider access and existing failure responses are preserved.
