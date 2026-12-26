@@ -118,6 +118,8 @@ export function audit(sources) {
     if (file.endsWith("/task_endpoints.go") && /_ = json\.NewEncoder\(|GetTaskBaselineMetrics\([^)]*\); err == nil/.test(text))
       fail(file, "report optional query and response failures");
     if (file.endsWith("/db.go")) {
+      if (/_,\s*_\s*=\s*db\.Exec\(/.test(text))
+        fail(file, "propagate migration failures");
       if (/_ = json\.Unmarshal\(|, _ = time\.Parse\(|rows\.Scan\(&eventType[^\n]+\{\s*continue/.test(text))
         fail(file, "surface corrupt rows");
       if (/\bSELECT\s+(?:DISTINCT\s+)?(?:\w+\.)?\*\s*(?:,|FROM\b)/i.test(text))

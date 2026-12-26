@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Proxy startup repairs partial database upgrades and reports schema changes that fail.
+
 - Invalid event records and call timestamps now produce errors. SQLite UTC and RFC3339 timestamps remain supported.
 
 - Failed call reassignment now keeps the task candidate available for retry.
