@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[3]
 APP = "apps/chau7-next/"
 IOS = "apps/chau7-ios/"
 RUST = APP + "crates/"
+GUIDE = "docs/behavior-sources.md"
 README = APP + "README.md"
 UX = IOS + "docs/REMOTE-UX.md"
 REGISTRY = RUST + "chau7_next_core/src/command_detection.rs"
@@ -28,9 +29,9 @@ PASSAGES = [
     (
         "viewport",
         "Phone viewport and verification",
-        README,
-        "**Phone viewport.",
-        "preserving Mac focus.",
+        GUIDE,
+        "## Why the phone resizes a live terminal",
+        "backgrounding. A renewed lease",
         ["scrolling", "protocol", "replay"],
     ),
     ("scrolling", "Terminal scrolling on iPhone", UX, "## Terminal scrolling", "- Alternate-screen grids", []),
@@ -53,17 +54,17 @@ PASSAGES = [
     (
         "pairing-review",
         "Multiple Macs require maintainer review",
-        README,
-        "**Multiple Macs require review.",
-        "claiming support or changing",
+        GUIDE,
+        "**Multiple Macs remain disputed.",
+        "support as unconfirmed",
         [],
     ),
     (
         "agents",
         "Agent detection and resume capabilities",
-        README,
-        "**Agent detection.",
-        "in a live terminal.",
+        GUIDE,
+        "## What AI detection means",
+        "exists, a session can resume",
         ["detection"],
     ),
     (
@@ -124,7 +125,7 @@ def locate(lines, marker):
     return hits[0]
 
 
-def capabilities(source):
+def capabilities(source, guide):
     table = source.split("pub const AI_TOOLS: &[AiToolEntry] = &[", 1)[1].split("\n];", 1)[0]
     entries = table.split("AiToolEntry {")[1:]
     tools = {}
@@ -133,13 +134,27 @@ def capabilities(source):
         command = re.search(r"command_names: &\[(.*?)\],", entry, re.S)
         output = re.search(r"output_patterns: &\[(.*?)\],", entry, re.S)
         resume = re.search(r"resume_format: (Some\(|None,)", entry)
-        if not (name and command and output and resume) or name[1] in tools:
+        event = re.search(r"event_source_raw_value: (Some\(|None,)", entry)
+        if not (name and command and output and resume and event) or name[1] in tools:
             raise ValueError("review AI registry format")
         tools[name[1]] = dict(
-            commands=re.findall(r'"([^"]+)"', command[1]), banner=bool(output[1].strip()), resume=resume[1] == "Some("
+            commands=re.findall(r'"([^"]+)"', command[1]),
+            banner=bool(output[1].strip()),
+            patterns=len(re.findall(r'"([^"]+)"', output[1])),
+            resume=resume[1] == "Some(",
+            event=event[1] == "Some(",
         )
     if not tools:
         raise ValueError("empty AI registry")
+    block = guide.split("| Tool | Command names | Output patterns | Resume format | Event source |", 1)[1]
+    recorded = block.strip().split("\n\n", 1)[0].splitlines()[1:]
+    expected = []
+    for name, row in tools.items():
+        resume_text = "Yes" if row["resume"] else "No"
+        event_text = "Yes" if row["event"] else "No"
+        expected.append(f"| {name} | {len(row['commands'])} | {row['patterns']} | {resume_text} | {event_text} |")
+    if recorded != expected:
+        raise ValueError("review registry drift in docs/behavior-sources.md")
     return tools
 
 
@@ -164,7 +179,7 @@ def inventory():
     return dict(
         revision=revision,
         evidence=checks,
-        tools=capabilities(sources[REGISTRY]),
+        tools=capabilities(sources[REGISTRY], sources[GUIDE]),
         excluded=["legacy Swift desktop instructions", "archived MAGI protocol"],
         requires_review=["pairing-review"],
         selection=dict(domain="chau7", documents=docs),

@@ -129,7 +129,9 @@ fn summary(op: &str, result: &Value) -> Vec<String> {
         _ => {
             let mut rows = Vec::new();
             if op == "review" {
-                rows.push("Review preview only. No request submitted and no claim changed.".into());
+                rows.push(
+                    "Review preview only. Opening a record leaves the original unchanged.".into(),
+                );
             }
             let trust = &result["trust_policy"];
             if trust["safe_to_use_as_answer"] != true || trust["degraded"] == true {

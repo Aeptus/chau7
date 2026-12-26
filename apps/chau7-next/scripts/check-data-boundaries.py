@@ -44,9 +44,19 @@ for path in [
             (
                 path,
                 r"--allow-write|rusqlite\b|\.aethyme/(?:graph|logs|cache|broker\.db)",
-                "library readers must use the read-only Aethyme service",
+                "keep raw mutation authority and catalogue storage out of Help",
             )
         )
+controls = core / "library/controls.rs"
+rules.append(
+    (
+        controls,
+        r'Command::new\(\s*"|\.arg\(frame|std::fs::|\.env\(',
+        "operator processes require fixed host configuration",
+    )
+)
+if 'cmd.args(["knowledge", "editorial"])' not in controls.read_text():
+    sys.exit("editorial controls must use the scoped proposal transport")
 # Never discard errors when publishing bookmarks or clearing search history.
 reader = app / "views/help_window/reader"
 for path in [reader.with_suffix(".rs"), reader / "navigation.rs", reader / "persistence.rs"]:

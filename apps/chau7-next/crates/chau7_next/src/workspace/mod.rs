@@ -58,8 +58,8 @@ mod selection_tests;
 pub(crate) use native_accessibility_fixture::verify as verify_native_accessibility_fixture;
 #[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
 pub(crate) use native_restore_fixture::{
-    dispose as dispose_native_fixture, verify as verify_native_restore_fixture,
-    verify_keyboard as verify_native_keyboard_fixture,
+    dispose as dispose_native_fixture, send_owned_key_event,
+    verify as verify_native_restore_fixture, verify_keyboard as verify_native_keyboard_fixture,
 };
 mod restore_lifecycle;
 mod shell_loading;

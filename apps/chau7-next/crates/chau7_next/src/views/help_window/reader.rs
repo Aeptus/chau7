@@ -1,15 +1,27 @@
 //! Reading room lives alongside bundled Help. Treat all returned content as text.
 use super::*;
-use crate::debug::ui::button;
+fn button(
+    id: impl Into<gpui::ElementId>,
+    label: impl Into<SharedString>,
+    chrome: Chrome,
+) -> impl gpui::StatefulInteractiveElement + IntoElement + Styled {
+    observed(crate::debug::ui::button(id, label, chrome))
+}
 use chau7_next_core::library::{Cancellation, Failure, Library, Page, Query};
 mod delivery;
 mod handoff;
+#[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
+mod native;
 mod navigation;
+mod operator;
 mod persistence;
 mod results;
+#[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
+pub(crate) use native::verify_native_fixture;
 
 pub(super) struct ReadingRoom {
     client: Library,
+    operator: operator::State,
     pending: Option<Cancellation>,
     page: Option<Page>,
     error: Option<Failure>,
@@ -43,6 +55,7 @@ impl ReadingRoom {
         let saved = persistence::load(&state_path);
         Some(Self {
             client,
+            operator: Default::default(),
             pending: None,
             page: None,
             error: None,
@@ -107,6 +120,7 @@ impl ReadingRoom {
 
     pub(super) fn reset(&mut self) {
         self.stop();
+        self.operator.reset();
         self.page = None;
         self.error = None;
         self.filter = None;
