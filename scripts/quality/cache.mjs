@@ -35,7 +35,7 @@ export function cacheDisabled() {
   return CACHE_DISABLE_ENVS.some((key) => process.env[key] && process.env[key] !== "0");
 }
 
-export function cacheRoot(root = repoRoot()) {
+function cacheRoot(root = repoRoot()) {
   return path.join(root, QUALITY_CACHE_DIR);
 }
 
@@ -47,7 +47,7 @@ export function outputLogPath(gateId, timestamp, root = repoRoot()) {
   return path.join(cacheRoot(root), "outputs", `${gateId}-${timestamp}.log`);
 }
 
-export function attestationsRoot(root = repoRoot()) {
+function attestationsRoot(root = repoRoot()) {
   return path.join(cacheRoot(root), "attestations");
 }
 

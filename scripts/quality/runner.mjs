@@ -20,6 +20,7 @@ import {
   resolveChangedFilesFromPrepush,
   resolveFallbackBase,
   sha256,
+  shouldForceFullPrepush,
   spawnCapture,
   stableJson,
 } from "./helpers.mjs";
@@ -154,9 +155,7 @@ async function buildContext(options, stdin) {
       if (base) prepushRanges.push({ base, head: "HEAD", update: null });
     }
 
-    const highImpact = await import("./helpers.mjs").then((helpers) =>
-      helpers.shouldForceFullPrepush({ explicitFull: options.full || mode === "prepush-full", changedFiles }),
-    );
+    const highImpact = shouldForceFullPrepush({ explicitFull: options.full || mode === "prepush-full", changedFiles });
     if (highImpact.full) {
       mode = "prepush-full";
       fullReasons = highImpact.reasons;

@@ -1024,7 +1024,7 @@ export const gates = [
   },
 ];
 
-export function describeGate(gate) {
+function describeGate(gate) {
   return {
     id: gate.id,
     modes: gate.modes,
