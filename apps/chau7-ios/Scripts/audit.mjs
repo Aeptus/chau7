@@ -100,6 +100,13 @@ export function audit({ sources, images, resources, project, settings = [], core
         failures.push(file + " keep the draft editable during delivery");
       }
     }
+    if (file.endsWith("/TerminalInputPanel.swift") && code.includes(".onLongPressGesture")) {
+      const hold = code.match(/\.onLongPressGesture\b[\s\S]*?onPressingChanged:[\s\S]*?hold\.begin\(intent\)/)?.[0];
+      if (!hold?.includes("hold.finish(for: intent)") || !hold.includes("onFire(held)") ||
+          !/func submitInput\([^{]+\{\s*guard intent == inputIntent\b/.test(code)) {
+        failures.push(file + " pin terminal input to the original hold target");
+      }
+    }
     if (file.endsWith("/RemoteClient.swift")) {
       const pairing = code.match(/var pairingInfo:[\s\S]*?\n    \}/)?.[0] ?? "";
       if (!/approvalHistory\.removeAll\(/.test(pairing)) failures.push(file + " clear approval history on pairing change");

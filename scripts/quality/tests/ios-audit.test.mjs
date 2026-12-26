@@ -33,6 +33,21 @@ test("keep terminal editing local and available during a send", () => {
   } }), []);
 });
 
+test("terminal holds must capture the command and revalidate it at dispatch", () => {
+  const panel = "Chau7RemoteApp/TerminalInputPanel.swift";
+  const valid = inputs.sources[panel];
+  const inspect = code => check("", { sources: {
+    [panel]: code, "Chau7RemoteApp/Host.swift": "let editor = TerminalInputPanel()",
+  } });
+  assert.deepEqual(inspect(valid), []);
+  for (const unsafe of [
+    valid.replace("hold.begin(intent)", ""),
+    valid.replace("hold.finish(for: intent)", "Optional(intent)"),
+    valid.replace("onFire(held)", "onFire(intent)"),
+    valid.replaceAll("intent == inputIntent, ", ""),
+  ]) assert.match(inspect(unsafe).join(), /pin terminal input/);
+});
+
 test("reject dead UI, stale recovery text and orphan assets but keep generated images and framework callbacks", () => {
   assert.deepEqual(check("func metadataOutput() {}\nlet image = Image(.activityLogo)", { images: ["ActivityLogo"] }), []);
   assert.match(check("struct NeverShown: View {} // NeverShown()").join(), /unreferenced NeverShown/);

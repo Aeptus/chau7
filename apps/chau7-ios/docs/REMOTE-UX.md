@@ -57,7 +57,7 @@ The transport and payload contract live in
 ## Slash commands and terminal menus
 
 1. Open a terminal running an interactive app such as Codex. Tap the Command (⌘) button to show the terminal shortcuts.
-2. Enter `/sta` in the composer, then tap **Type Text**. This sends a single line of text without pressing Return. Hold the button if Hold to Send is enabled.
+2. Enter `/sta` in the composer, then tap **Type Text**. This sends a single line of text without pressing Return. Hold the button if Hold to Send is enabled. If the pairing, tab, pane or draft changes during the hold, release it and review the command before trying again.
 3. In Codex, the completions include `/status` and `/statusline`. Use the shortcut arrows to highlight `/status`, then use the shortcut **Return** to open it. Use **Esc** when the terminal app offers cancellation. **Tab** and **Backspace** go directly to the running terminal app.
 4. To check a follow-up menu, type `/model` the same way, then press the shortcut **Return** to open the picker. Move the highlight and press **Esc** to close the picker.
 
