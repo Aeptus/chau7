@@ -108,13 +108,27 @@ func TestStreamingRateFragmentsPreserveUnicodeCounts(t *testing.T) {
 	input := []byte(strings.Repeat(frame, 10) + "data: malformed\ndata: [DONE]\n")
 	for _, size := range []int{1, 7, 32768} {
 		ipc := NewIPCNotifier("")
-		observer := &streamingRateObserver{provider: ProviderAnthropic, notifier: ipc}
+		rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: ipc}
+		observer := &streamingMetadataObserver{provider: ProviderAnthropic, rate: rate}
 		for offset := 0; offset < len(input); offset += size {
 			_, _ = observer.Write(input[offset:min(offset+size, len(input))])
 		}
 		_ = ipc.Close()
-		if observer.textRunes != 30 {
-			t.Fatalf("chunk size %d counted %d text runes, want 30", size, observer.textRunes)
+		if rate.textRunes != 30 {
+			t.Fatalf("chunk size %d counted %d text runes, want 30", size, rate.textRunes)
 		}
+	}
+}
+
+func TestOversizedDeltaStillAccountsAndResumesProgress(t *testing.T) {
+	ipc := NewIPCNotifier("")
+	defer ipc.Close()
+	rate := &streamingRateObserver{provider: ProviderAnthropic, notifier: ipc}
+	observer := &streamingMetadataObserver{provider: ProviderAnthropic, rate: rate}
+	const prefix = `data: {"type":"content_block_delta","delta":{"type":"text_delta","text":"`
+	_, _ = observer.Write([]byte(prefix + strings.Repeat("x", maxPendingSSELineBytes)))
+	_, _ = observer.Write([]byte(`"},"usage":{"output_tokens":71}}` + "\n" + prefix + `next"}}` + "\n"))
+	if got := observer.finish(); got.OutputTokens != 71 || rate.textRunes != 4 {
+		t.Fatalf("usage=%d runes=%d", got.OutputTokens, rate.textRunes)
 	}
 }

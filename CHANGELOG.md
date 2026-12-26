@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Live generation rate and usage accounting now share one stream buffer. Large completion events still contribute usage.
+
 - The proxy extracts the model and task preview together and avoids building object trees for entire request histories.
 
 - Desktop log and history cleanup skips irrelevant escape patterns and reuses the text buffer.
