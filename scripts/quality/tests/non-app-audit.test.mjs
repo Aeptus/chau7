@@ -91,6 +91,7 @@ test("pricing requires ordered resolution and startup configuration", () => {
 test("Worker JSON is narrowed before use", () => {
   const review = text => audit({ "services/chau7-relay/src/api.ts": text });
   assert.match(review("const x = (await res.json()) as Input;").join(), /narrow/);
+  assert.match(review("const x = ws.deserializeAttachment() as SocketAttachment;").join(), /narrow/);
   assert.deepEqual(review("const x: unknown = await res.json();"), []);
 });
 
@@ -212,4 +213,30 @@ test("relay fan-out and expiry do not repeat I/O", () => {
   assert.match(audit({ [file]: repeated }).join(), /reuse retained/);
   const perRecipient = code.replace("const host =", "await this.getAPNSToken(team, key); const host =");
   assert.match(audit({ [file]: perRecipient }).join(), /one provider token/);
+});
+
+test("proxy writes, candidate ownership and indexed lookups reject prior failure modes", () => {
+  for (const [file, code, issue] of [
+    ["task", "task.Name = newName\nreturn tm.db.UpdateTask(task)", /after persistence/],
+    ["task", 'reportTaskError("update", tm.db.updateCallTasks(ids, id))', /persist task transitions/],
+    ["task", "for _, task := range tm.tasks {", /index task ID/],
+    ["task", "func (tm *TaskManager) detectTrigger() {\nif tm.tasks[tabID] == nil {}\n}", /terminal tasks/],
+    ["proxy", "p.taskManager.AddPendingCall(headers.TabID, id)", /original candidate/],
+    ["proxy", "taskID, pending, _ := p.taskManager.ProcessAPICall(headers, prompt)", /tracking failures/],
+    ["db", "_, _ = db.Exec(migration)", /migration failures/],
+    ["db", "_ = json.Unmarshal(data, &event)", /corrupt rows/],
+    ["task_endpoints", "_ = json.NewEncoder(w).Encode(data)", /response failures/],
+  ]) {
+    assert.match(audit({ ["services/chau7-proxy/" + file + ".go"]: code }).join(), issue);
+  }
+});
+
+test("metadata, repository misses and in-flight retries stay bounded", () => {
+  const sources = readSources();
+  const file = "services/chau7-proxy/bounded_cache.go";
+  for (const token of ["len(c.entries) >= c.limit", "c.entries[key] != entry", "sync.OnceValues(", "Before(entry.expires)"]) {
+    assert.match(audit({ [file]: sources[file].replace(token, "") }).join(), /cache capacity/);
+  }
+  assert.match(audit({ "services/chau7-proxy/inject.go": "repoCache map[string]repoRuleEntry" }).join(), /per-project/);
+  assert.match(audit({ "services/chau7-proxy/mockup.go": "c.batch = append(c.batch, event)" }).join(), /queue admission/);
 });

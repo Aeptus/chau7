@@ -1,6 +1,8 @@
 # Chau7 audit ledger
 
-Aeptus/chau7 · main · f067eb1d72741d75f2a4ede94d974ea25a3e4ef5
+Aeptus/chau7 · original base f067eb1d72741d75f2a4ede94d974ea25a3e4ef5
+
+[Repeat audit from f1eb96a](#repeat-audit--main-f1eb96a) · [Final checks and limitations](#repeat-audit-verification)
 
 Each checkmark records the completed implementation batch described below. Coverage is scoped to the listed findings and modules. It does not certify every repository path or every proposed lint rule. Later sections supersede the initial read-only status. Line numbers refer to the revision at discovery.
 
@@ -258,7 +260,7 @@ The 34 original merges #497–530 are present in first-parent history. The first
 
 ### Wave 2 · #14
 
-- A · scripts/audit-non-app.mjs:38,180 misses cycles via directory index modules, rejects valid parent imports inside a Worker and allows escapes spelled with ./../. No direct SQL in Go endpoint files or direct network in checked Swift views. Planner design uses one relative resolver for both Worker graphs. Normalize each target inside its own src root. Only issue worker.js may cross into the two published-in-tree auth and token helpers. Forbid adapters importing a Worker entry. Preserve routing and transport interfaces.
+- A · scripts/audit-non-app.mjs:38,180 misses cycles via directory index modules, rejects valid parent imports inside a Worker and allows escapes spelled with ./../. No direct SQL in Go endpoint files or direct network in checked Swift views. Planner design uses one relative resolver for both Worker graphs. Normalize each target inside its own src root. Only issue worker.js may cross into the two shared auth and token helpers. Forbid adapters importing a Worker entry. Preserve routing and transport interfaces.
 - B–D · New nested import fixture failed first. The revised service check passed in 96 ms, 28 service, export and bundle checks passed, as did iOS preflight and relay typecheck. Confirmed no application changes and no new cycles.
 
 ### Wave 3 · #1
@@ -318,9 +320,26 @@ The 34 original merges #497–530 are present in first-parent history. The first
 
 - A · aethyme.go:53–66,97–225 stores unbounded maps, shares mutable pointers, repeats concurrent cold reads and can repopulate stale results after ClearCache. inject.go:366–430 retains every path including negative entries. Use a client-local or injector-local TTL/LRU with bounded in-flight records and per-key coalescing. Keep the existing five-minute metadata and 30-second injection lifetimes. Start with 256 entries per cache. Preserve independent client credentials, resource types and override roots. Cache missing injection files only within the prior TTL. Avoid caching transport or parse errors.
 - A · mockup.go:93,259 caps retries only after failure. The live queue can grow while a flush is blocked. Apply the existing ten-batch limit at admission, report overload and test a stalled sender. Active tasks, durable records and session-trigger state are not evictable metadata caches.
-- B–D · Gates caught unbounded admission and metadata maps in 133 ms and the repo map in 80 ms. Reproduced caller mutation, a stale post-clear refill and stale parse failure. Verified ten callers, TTL, LRU, retry, clear, isolation, repaired documents and blocked queue recovery. Full proxy race suite passed. New distinct keys bypass retention when all slots are in flight. Limits count entries, not bytes. No client logout mechanism exists in this module. Long-lived tab state and external file changes within the original TTL remain separate concerns.
+- B–D · Gates caught unbounded admission and metadata maps in 133 ms and the repo map in 80 ms. Reproduced caller mutation, a stale post-clear refill and stale parse failure. Verified ten callers, TTL, LRU, retry, clear, isolation, repaired documents and blocked queue recovery. Full proxy race suite passed. New distinct keys bypass retention when all slots are in flight. Limits count entries. Individual payload sizes can vary. No client logout mechanism exists in this module. Long-lived tab state and external file changes within the original TTL remain separate concerns.
 
 ### Verification follow-up · remote pairing tests
 
 - A · services/chau7-remote/internal/agent/agent_test.go:350,1038,1058 uses the host identity even for isolated persistence fixtures. Two tests failed on Linux and the unwritable-directory case stopped earlier than intended. state.go:140 already supports a UUID lookup dependency, with fixtureUUID in state_test.go:14. Feed that fixture only to tests. Production must keep using machineUUID with no fallback. Assert both a persisted round trip and rejection on lookup failure.
 - B–D · The two baseline failures now pass, the fixture verifies encrypted state reload and the added unavailable-identity case confirms no new trust or file. The entire remote Go test suite passed both normally and under the race detector. Reviewed the production call chain. It still supplies machineUUID and uses the existing persistence implementation with no alternate runtime source or fallback.
+
+## Repeat audit verification
+
+The second pass covers all 15 topics in sequence from f1eb96a. The earlier merged checklist remains historical. This series contains 34 local commits, each touching three to five files. It changes no public route, JSON field, database column or published package export. Operational differences include explicit storage failures, bounded queues, and rejection of malformed or oversized internal messages.
+
+| Check | Result |
+|---|---|
+| Node quality and Worker tests | 303 passed |
+| Relay | 52 integrations passed, typecheck passed |
+| Worker formatting and dry builds | Both passed. Relay 79,854 / 90,112 bytes. Issues 27,775 / 32,768 bytes |
+| Go proxy and remote | Both normal and race suites passed, both vet runs passed, changed Go files formatted |
+| Rust desktop | Linux binary and test compilation, formatting and gate fixtures passed. Core suite 2,633 passed, four ignored. Existing GPUI documentation warnings remain |
+| Python | Repository scripts smoke test passed. All 25 desktop hook fixtures passed on both Python builds |
+| Fast source gates | Services 51 ms, Go 108 ms, Worker exports 129 ms, iOS 172 ms, desktop 325 ms in a local run |
+| Duplication and secrets | jscpd 1.14% with 60 tokens and 2% limit. Gitleaks ran with redaction over the audit range |
+
+The new static rules are targeted source checks with negative fixtures. They cannot establish full reachability, detect every scheduling error or certify all dependencies and inputs. The yellow passes cover the named modules. No full Apple simulator, Xcode or macOS app run was available. The remote tests use the repository identity fixture for persistence and still require an actual machine identity in production. No live provider delivery or production deployment was performed. The broker was unavailable. Local Git, compiler and test results do not constitute a hosted CI run for the second pass.

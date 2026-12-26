@@ -7,51 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Remote pairing tests now verify saved state and unavailable machine identity on Linux as well as macOS.
-
-- Project rule lookups now share a bounded cache and retry corrected invalid rules promptly.
-
-- The analytics queue reserves space for in-flight retries and reports overload at ten batches.
-
-- The proxy bounds provider metadata caches, combines concurrent lookups and keeps stale responses out after a cache clear.
-
-- The proxy looks up tasks by ID directly during assessments and renames.
-
-- The relay bounds share-registry and push-provider payloads before decoding them.
-
-- The relay reuses live records from expiry checks instead of reading them a second time.
-
-- Push notifications now fetch the APNs provider token once per notification across all recipients.
-
-- The relay releases oversized request bodies and unused internal responses promptly.
-
-- Relay admission and restored sockets now interpret spacing around bearer tokens consistently.
-
-- Slow requests retain their original task assignment across confirmation, dismissal and tab reuse.
-
-- Proxy startup repairs partial database upgrades and reports schema changes that fail.
-
-- Invalid event records and call timestamps now produce errors. SQLite UTC and RFC3339 timestamps remain supported.
-
-- Failed call reassignment now keeps the task candidate available for retry.
-
-- New tasks appear only after the database saves the task, previous state and pending calls together.
-
-- Failed task renames leave the saved name visible. The proxy reports tracking failures and continues forwarding requests.
-
-- Manual task starts refresh project activity. A new session after completion can start a candidate.
-
-- Task summaries and assessments now apply the same call, token and cost totals.
-
-- The relay checks restored WebSocket metadata before authorizing devices, updating phone access or routing viewers.
-
-- Clarified both settings required to opt into unauthenticated relay access in local development.
-
-- Desktop notifications can read the legacy session index on Python builds that require explicit SQLite URI handling.
-
-- Proxy health and analytics failures now report HTTP status without copying provider response bodies into logs.
-
-- Removed unused desktop helpers for recording markers and reading repository metadata. Two helpers now compile only in tests. Restored unused code warnings in seven desktop modules.
+- Task starts, replacements and pending calls commit together. Failed renames and dismissals leave the previous state available for retry. Late calls keep their original task across tab reuse.
+- Manual starts refresh project activity. A new session after completion can start a candidate. Task summaries and assessments use the same totals and look up tasks by ID directly.
+- The proxy repairs partial upgrades and reports schema failures, corrupt event rows and invalid timestamps. HTTP diagnostics omit provider response bodies.
+- Provider metadata and project rule caches have size limits and share concurrent lookups. Clearing metadata prevents stale refills. The analytics queue reserves space for retries and reports overload at ten batches.
+- The relay validates restored sockets and handles bearer token spacing consistently. Local development settings document both switches for unauthenticated access.
+- The relay releases unused streams, bounds internal payload reads and reuses records from expiry checks. Push deliveries share one APNs token lookup per notification.
+- Desktop notifications can read the legacy session index across Python SQLite builds. Remote pairing tests now verify saved state and unavailable machine identity on Linux.
+- Removed unused desktop helpers, restricted two helpers to tests and restored unused code warnings in seven modules.
 
 - Worker builds report bundle size and enforce separate budgets for the relay and issue intake.
 
