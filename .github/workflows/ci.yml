@@ -30,6 +30,11 @@ jobs:
         with:
           node-version: 26.11.1
 
+      - name: Check internal reachability
+        run: |
+          node scripts/quality/check-go-unused.mjs
+          node scripts/quality/check-exports.mjs
+
       - name: Prepare an iOS simulator for the selected Xcode
         run: node scripts/quality/ios-simulator.mjs
 
