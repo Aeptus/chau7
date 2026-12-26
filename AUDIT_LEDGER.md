@@ -217,3 +217,16 @@ B–D · Regression test failed before the graph and input change in 253 ms, pas
 - The checklist tracks one scoped pass per topic. In particular #2, #3 and #10 focus on the proxy. #15 covers the iOS peer queue and quality runner. No production deployment, external publication or remote merge was performed.
 
 Final staged review flagged the build diagnostic at scripts/quality/worker-build.mjs:34 for console.log. Switched to the repository CLI output convention and added a cross-target budget test. Both builds and all affected gates passed after correction.
+
+## Repeat audit · main f1eb96a
+
+The 34 original merges #497–530 are present in first-parent history. The first-pass checklist above describes those batches. This review repeats discovery, verifies gate behavior and records new changes separately. Baseline verification passed 289 Node tests, 49 relay integration tests, the relay typecheck and the proxy race suite. Two remote pairing tests depend on macOS ioreg and failed on Linux.
+
+### Wave 1 · #4
+
+- A · scripts/quality/check-exports.mjs:9–26 missed isolated cycles, nested Worker modules and private issue exports. Traverse relative production edges from both Worker roots. Keep named imports used by tests and framework bindings.
+- A · apps/chau7-ios/Scripts/audit.mjs:37–61,90–92 counted strings as references and misread URL literals as comments. Keep public SwiftPM exports and extension providers under manual review. Preserve RemotePushComposition.swift:44,70.
+- A · scripts/quality/check-go-unused.mjs:6,23–29 missed self-recursive declarations and could flag interface methods. Exclude reflected JSON fields and preserve agent.go:991 for tests.
+- A · apps/chau7-next/crates/chau7_next/src/repository/mod.rs:682 and history/recorder.rs:103 have suppressed unused wrappers. Remove only those wrappers, keeping adopt_metadata and the persisted Marker tag. Test-only helpers in monitoring/file_monitor.rs:38 and logging/mod.rs:381 can be test-gated. Review allow attributes on live methods separately.
+
+- B–D · The disconnected Worker fixture failed before the graph change. The gate passed in 124 ms and both Worker reachability fixtures passed. Only static relative paths and literal dynamic imports are resolved. Worker bindings, routes and data flow are unchanged.
