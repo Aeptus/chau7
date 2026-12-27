@@ -42,6 +42,9 @@ fn negotiate_only_supported_reads() {
     caps["result"]["collections"] = json!(["public"]);
     caps["revision"] = json!("new");
     assert_eq!(wire::negotiate(&caps, &query()), Err(Failure::Stale));
+    caps["revision"] = json!("r\nother");
+    assert_eq!(wire::negotiate(&caps, &query()), Err(Failure::Incompatible));
+    caps["revision"] = json!("r");
     caps["schema_version"] = json!(2);
     assert_eq!(wire::negotiate(&caps, &query()), Err(Failure::Incompatible));
 }

@@ -452,3 +452,20 @@ The starting tree includes all eight reconciled drafts. Locations below refer to
 - A · The two Worker entries, both Go executables, Rust library and GPUI entries, and iOS app and widget passed existing preflights. The reader is mounted from views/help_window.rs:18,91 and the input controls from TerminalView.swift:74,205. Keep platform fixtures, framework callbacks and external SDK exports. No deletion was justified.
 - A · apps/chau7-ios/Scripts/audit.mjs:89,209 treats every ButtonStyle as an entry. An unused copy of RemoteActionStyle passes. Follow style declarations from real controls and preserve makeBody callbacks.
 - B–D · New fixtures rejected the old gates for both SwiftUI style protocols, four Worker examples and a disconnected Rust module pair. The repaired checks passed on 284 core and 327 GPUI files in 498 ms, Worker exports in 97 ms, Go in 116 ms and iOS in 137 ms. All 28 named Node cases and the Rust fixtures passed. Reviewed only tooling changes. The Worker scanner remains lexical and cannot resolve computed paths.
+
+#### #13 · Dependencies and delivery
+
+- A · services/chau7-{relay,issues}/package.json contain only developer tooling. SQLite, WebSocket, crypto and renderer dependencies serve native features. Chau7Core/Package.swift:10–20 adds no runtime package. Neither new feature adds a manifest or lockfile. No new deferred browser chunk or SPA entry exists.
+- B–D · scripts/audit-non-app.mjs:205–209 rejected optional and peer dependencies and the nested import fixture (68 ms on the live tree). All 33 service, bundle and budget checks passed. Locked dry runs measured 79,715 / 90,112 relay bytes and 27,775 / 32,768 issue bytes. Desktop assets measured 203,120 bytes in 49 ms. No safe dependency removal or packaging change identified.
+
+### Wave 2
+
+#### #11 · Configuration and secrets
+
+- A · services/chau7-proxy/main.go:67–82 prints configured endpoint paths and URL parser errors. baseline.go:25 and mockup.go:324,330,335 print wrapped transport errors containing paths or context-pack identifiers. Remove URL values at startup. Classify network errors for logging while preserving original errors for callers and HTTP status diagnostics. The Help controls require exact flags and absolute paths. Live editor permissions are checked again at use. Gitleaks found no leak in the 27 commits since 52a6e505.
+- B–D · The new log rule flagged eight sites in 52 ms and passed in 62 ms after remediation. Wrapped URL, timeout and status cases, configuration and provider race tests, vet and 31 Worker gates passed. The log adapter preserves errors for callers. No changes to routing, retries, or API responses.
+
+#### #5 · Boundary validation
+
+- A · apps/chau7-next/crates/chau7_next/src/views/help_window/reader/persistence.rs:93–98 silently coerces a negative, fractional or nonnumeric stored cursor to zero. A narrowing cast can also truncate on small platforms. Require an unsigned in-range cursor when present and retain old first-page records with no cursor. chau7_next_core/src/library/wire.rs:30–33 accepts revision control characters that the persistence reader rejects. Reject them during negotiation. Keep actual source revisions separate from page revisions. The relay has strict indexing and a typed attachment reader. Worker JSON is parsed inside admission and validation adapters.
+- B–D · Tests reproduced a negative cursor becoming zero and a control character being misclassified as a stale pin. Both now reject invalid inputs. A focused harness compiled the actual reader, persistence and atomic-file modules. It passed 22 tests in 0.53 s with two external integrations ignored, plus Clippy. The live boundary guard, formatting, relay typecheck, 102 relay units, 55 Worker integrations and 20 issue tests passed. No changes to the saved schema or wire format.

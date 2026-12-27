@@ -90,10 +90,10 @@ fn queries(value: Option<&serde_json::Value>) -> Vec<Query> {
                 return None;
             }
             let revision = Some(pin.to_owned());
-            let cursor = row
-                .get("cursor")
-                .and_then(serde_json::Value::as_u64)
-                .unwrap_or(0) as usize;
+            let cursor = match row.get("cursor") {
+                Some(value) => usize::try_from(value.as_u64()?).ok()?,
+                None => 0,
+            };
             (cursor < 32).then(|| Query {
                 operation,
                 text: text.to_owned(),
@@ -161,5 +161,22 @@ mod tests {
         assert_eq!(state.bookmarks.len(), 1);
         assert_eq!(state.bookmarks[0].text, "ok");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn rejects_malformed_saved_cursors_without_rewinding() {
+        let entry = serde_json::json!({"operation":"search","text":"term","revision":"r"});
+        assert_eq!(queries(Some(&serde_json::json!([entry])))[0].cursor, 0);
+        for value in serde_json::json!([-1, 0.1, "1", null, 32, 4294967296u64])
+            .as_array()
+            .unwrap()
+        {
+            let mut row = entry.clone();
+            row["cursor"] = value.clone();
+            assert!(
+                queries(Some(&serde_json::json!([row]))).is_empty(),
+                "{value}"
+            );
+        }
     }
 }
