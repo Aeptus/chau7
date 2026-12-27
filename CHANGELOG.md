@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The proxy skips rate calculations when notifications are disabled and avoids decoding Anthropic deltas that cannot contain accounting fields.
 
+- Help rechecks the confirmed draft destination after loading evidence. A delayed response cannot consume a newer selection.
+
 - Live generation rate and usage accounting now share one stream buffer. Large completion events still contribute usage.
 
 - The proxy extracts the model and task preview together and avoids building object trees for entire request histories.

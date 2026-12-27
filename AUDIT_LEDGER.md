@@ -479,3 +479,29 @@ The starting tree includes all eight reconciled drafts. Locations below refer to
 
 - A · apps/chau7-next/crates/chau7_next/src/views/help_window/reader.rs:49–54 rereads CHAU7_KNOWLEDGE_ROOT after core Library::configured validated the path. Separate reads can disagree about which repository owns saved state. Reviewed design uses a borrowed repository path on the internal desktop Library. The UI passes it to persistence and has no independent authority over the root. Preserve DataRoot and all public SDK and protocol interfaces. Core remains independent of GPUI and the CLI stays in its adapter.
 - B–D · The new reader check rejected the second root lookup in 49 ms. Boundary checks passed in 45 ms and native layering in 83 ms. All 27 service fixtures, including Worker cycles and root escapes, passed alongside the focused reader suite and Clippy. Reviewed dependency direction and lifetime of the borrowed path. No new dependency or changed key encoding.
+
+### Wave 3
+
+#### #1 · State transitions
+
+- A · apps/chau7-next/crates/chau7_next/src/views/help_window/reader/results.rs:97–109,131–158 stores an error inside a copyable preview string and tracks the action independently. The old copy button can copy a rejection. Reviewed transition design below. The operator ticket is independent of terminal draft delivery. Preserve the Swift Delivery enum and proxy task literals.
+
+| Prior preview | Event | Result | Allowed actions |
+| --- | --- | --- | --- |
+| Any | Selection change or page reset | Empty | None |
+| Any | Prepare fails | Rejected with explanation | Retry |
+| Any | Prepare succeeds | Ready with action and text | Copy or choose destination |
+| Ready | Confirm after recheck | Remain ready and clear destination | Insert only on exact match |
+| Empty or rejected | Stale copy or confirm callback | Unchanged | None |
+- B–D · The old optional fields triggered the new rule in 54 ms. The enum has exhaustive Ready, Rejected and Empty rendering. Copy and delivery read the current Ready value and recheck the selected action. The extracted transition and handoff tests plus reader modules passed 25 tests with two opt-ins ignored. Clippy, formatting and live gates passed. No change to terminal submission or clipboard text for valid previews.
+
+#### #7 · Error handling
+
+- A · apps/chau7-next/crates/chau7_next/src/views/help_window/reader/persistence.rs:19–40 treats unreadable, malformed or newer saved data as empty. reader.rs:173 then overwrites it after an ordinary page read. Treat only a missing file as fresh. Keep an unreadable or unknown-version store intact, explain that the session is memory-only and surface read failures in the native fixture. Drop malformed individual records from supported files as before. Proxy SQL readers propagate row and decode errors. The Worker rejection and task persistence fixtures remain active.
+- B–D · The old silent load fallback failed preflight in 51 ms. The loader caps bytes during the read and withholds the write path on read or format errors. Native verification propagates failures. Supported files retain their version and per-record filtering. The reader harness passed 26 tests with two opt-ins ignored, including missing files, bad data, symlinks, oversized input and future versions. Formatting, Clippy, both desktop gates and whitespace review passed.
+
+#### #8 · Concurrent mutations and stale responses
+
+- A · services/chau7-proxy/db_concurrency_test.go:110 covers 16 simultaneous writers, task_test.go:753 checks snapshot isolation, services/chau7-relay/src/session.ts:369,571,597 serialize shared storage updates. apps/chau7-next/crates/chau7_next/src/views/help_window/reader/delivery.rs:73–123 can accept a queued target change between confirmation and redraw. The previous callback then unconditionally clears the new choice and can still send to the previously confirmed destination. Blocking the redraw alone is insufficient.
+- Target design · An idle choice may change. Confirmation acquires the pending slot synchronously. A queued choice cannot mutate a pending delivery. Completion must pass cancellation, destination, selection, preview, live tab and page checks before sending anything. A stale completion cannot clear a different choice. Keep the existing input guard and manual submission.
+- B–D · The new gate caught the unconditional clear at line 121 in 54 ms. The stale-target test verifies a changed revision survives, the correct destination is consumed once and duplicate confirmation fails. The reader harness passed 27 tests with two opt-ins ignored, Clippy and formatting passed. The proxy passed ten race-detector runs of the concurrent and snapshot tests. The relay integration suite includes ten parallel registrations followed by concurrent revocations at test/integration/session.test.ts:156. Reviewed that cancellation precedes all changes to pending state and all sends remain guarded.
