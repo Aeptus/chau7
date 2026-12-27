@@ -1,14 +1,10 @@
-# Chau7 Next
+# Chau7 for macOS
 
-Picking this up? Start with [`docs/rust-port/HANDOFF.md`](../../docs/rust-port/HANDOFF.md).
-
-Chau7 for macOS, built with Rust and GPUI. The former SwiftUI/AppKit app has
-been removed from the repository; it remains in git history and prior release
-tags.
+Chau7 uses Rust and GPUI. The directory and some internal identifiers retain the historical name `chau7-next`.
 
 Two channels build from this directory:
 
-- **Next** (default for local and CI builds): "Chau7 Next.app", bundle id
+- **Isolated development build** (local and CI default): "Chau7 Next.app", bundle id
   `com.chau7.next`, its own data folders, so it runs next to an installed
   production app.
 - **Production** (`CHANNEL=production`): "Chau7.app", bundle id `com.chau7.app`,
@@ -20,7 +16,7 @@ and [parity status](../../docs/rust-port/PARITY.md).
 
 ## Install on macOS
 
-### From CI (no toolchain needed)
+### Isolated development build from CI
 
 1. Open the latest **Chau7 Next** workflow run on this branch (GitHub, Actions tab).
 2. Download the `Chau7-Next-macOS-arm64` artifact and unzip it.

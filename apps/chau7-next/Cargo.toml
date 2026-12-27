@@ -6,7 +6,7 @@ exclude = ["vendor/gpui-pre", "vendor/gpui-pre-macos", "vendor/gpui-pre-apple"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "UNLICENSED"
+license-file = "../../LICENSE"
 
 [workspace.dependencies]
 # Pinned on purpose. gpui-kit 0.8.0 bundles the matching set: gpui-pre 0.3.9

@@ -1,21 +1,14 @@
 # Privacy
 
-Chau7 runs entirely on your machine. No analytics, no crash reporting, no usage tracking. The only time data leaves your device is when you explicitly submit a bug report or use the remote control feature.
+Chau7 saves sessions and usage statistics locally. Programs you run in a terminal, including AI agents, can send commands, prompts, files and tool results to services you configure. Those services have their own privacy and retention policies.
 
-## What stays local
+## Local data on macOS
 
-Everything, by default:
+The Rust production app uses `~/Library/Application Support/Chau7/RustV1/` and `~/.chau7/rust-v1/`. An upgrade can leave earlier profiles and dated backups on disk. A backup can contain the same sensitive data as the original profile.
 
-| Data | Location | Leaves your machine? |
-|------|----------|---------------------|
-| Terminal output and scrollback | Memory + `~/.chau7/` | Never |
-| Command history | SQLite at `~/.chau7/` | Never |
-| Telemetry (token counts, cost, tool calls) | SQLite at `~/.chau7/telemetry/` | Never |
-| AI event logs | `~/.chau7/claude-events.jsonl` | Never |
-| Settings and preferences | `UserDefaults` | Never (unless iCloud sync is enabled) |
-| API keys | Forwarded by proxy, never stored | Never stored or logged |
-| Scrollback restore files | `~/.chau7/` | Never |
-| Bug report drafts | `~/.chau7/reports/` | Only when you hit Submit |
+- Session restoration can save terminal output, working directories, tab names and identifiers used to resume AI conversations.
+- Command history, event logs and usage records can reveal project names, commands, models, token counts and costs.
+- Treat these files as private. Review diagnostics before sharing them and keep backups out of public issues and repositories.
 
 ## Bug reports
 
@@ -26,7 +19,7 @@ When you use the in-app bug reporter (Option+Cmd+I):
 3. **No data is sent until you hit Submit.** The report is composed locally and you can preview the full markdown content before sending.
 4. **Rate limited.** The relay enforces a maximum of 5 reports per hour per IP to prevent abuse.
 
-The in-app privacy page ([`issue_privacy.rs`](apps/chau7-next/crates/chau7_next_core/src/issue_privacy.rs)) provides a full GDPR-compliant disclosure accessible from the bug report dialog.
+The in-app privacy page ([`issue_privacy.rs`](apps/chau7-next/crates/chau7_next_core/src/issue_privacy.rs)) provides further details accessible from the bug report dialog.
 
 ### Sub-processors
 
@@ -45,7 +38,7 @@ Bug report processing is based on legitimate interest (GDPR Art. 6(1)(f)) — yo
 
 ## API proxy
 
-The local Go proxy (`chau7-proxy`) intercepts AI API calls on `localhost:18080` for token counting and cost analytics. Your API keys pass through to the original provider (Anthropic, OpenAI, etc.) and are **never stored, logged, or transmitted elsewhere**. The proxy is opt-in and can be disabled in Settings.
+When enabled, the local Go proxy forwards requests, including their authentication headers and request bodies, to the configured upstream service. It records usage information such as model, token counts, latency and estimated cost. Check the destination before configuring a proxy or using a custom endpoint.
 
 Source: [`services/chau7-proxy/`](services/chau7-proxy/)
 
@@ -73,14 +66,6 @@ Protocol: [`services/chau7-remote/docs/PROTOCOL.md`](services/chau7-remote/docs/
 
 ## MCP server
 
-The MCP server exposes tools over a Unix socket at `~/.chau7/rust-v1/mcp.sock` (`~/.chau7-next/mcp.sock` for the side-by-side Chau7 Next build) with permissions `0600` (owner-only). Any process running as your user can connect. The tools can read terminal output, send input, manage tabs, and query history. All communication is local — nothing crosses the network.
+The MCP server exposes tools over a Unix socket at `~/.chau7/rust-v1/mcp.sock` (`~/.chau7-next/mcp.sock` for isolated development builds) with permissions `0600` (owner-only). Any process running as your user can connect. The tools can read terminal output, send input, manage tabs, and query history. The socket is local. A connected client can pass tool results to a remote AI provider or run network commands.
 
 Source: [`apps/chau7-next/crates/chau7_next/src/mcp/`](apps/chau7-next/crates/chau7_next/src/mcp/)
-
-## What Chau7 does not do
-
-- Phone home. No analytics endpoints, no heartbeats, no "anonymous" usage data.
-- Store API keys. The proxy forwards them in-flight. Nothing is persisted.
-- Run background daemons after you quit (unless you configure start-at-login).
-- Send terminal output without your opt-in to remote control or an explicitly submitted diagnostic report.
-- Use cookies, fingerprinting, or tracking of any kind.

@@ -131,6 +131,12 @@ source revision, receipt, executable hashes and signatures before waiting for
 you to quit Chau7 normally. It does not quit or launch Chau7 itself. Keep the
 app closed until the updater reports completion.
 
+When a saved Codex pane has no session ID, check for a pending request first.
+If you accept that its conversation cannot resume automatically, pass
+`--allow-missing-codex-pane <tab-uuid>:<pane-id>` once per affected pane to
+both the dry run and apply. Review the acknowledged count. A stale or duplicate
+pair, an omitted pane or an unavailable history with a known ID stops the update.
+
 The updater requires existing Rust state, preserves both Rust profile directories,
 backs up the current application and saved data, and stages the complete candidate
 on the destination volume before replacing the app. It retains a rollback bundle
@@ -162,11 +168,9 @@ hashes. Distribution then requires Developer ID signing, hardened runtime,
 notarization, stapling, package checksums and provenance. Ad-hoc local signing is
 insufficient for a public stable release.
 
-Prepare `0.6.0-rc.1` as a candidate once these checks pass. Keep existing stable
-tag behavior until migration and the candidate have release acceptance. The
-current `v*` tag workflow still builds Swift. Before creating the Rust stable
-tag, land and verify the explicit stable-pipeline switch; creating a new tag
-alone does not select the Rust app. Publish the stable tag and update the
+Prepare `0.6.0-rc.1` as a candidate once these checks pass. The `v*` tag workflow publishes Rust directly. Confirm migration and
+candidate acceptance before pushing a tag. Use the manual workflow for a
+dry run or signed candidate. Publish the stable tag and update the
 website's download availability together only after the candidate is accepted. Never advertise an unreleased artifact as the
 stable download. Keep Linux and Windows support claims tied to actual platform
 acceptance rather than compilation alone.

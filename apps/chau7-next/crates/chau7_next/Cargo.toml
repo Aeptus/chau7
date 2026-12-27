@@ -2,7 +2,7 @@
 name = "chau7_next"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [[bin]]
 name = "chau7-next"

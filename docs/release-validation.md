@@ -33,3 +33,11 @@ after success/failure/cancellation. GitHub's hard runner termination cannot exec
 cleanup; the ephemeral runner is the remaining boundary in that case. The optional
 Homebrew token controls only the tap job; missing it produces an explicit summary
 while release downloads remain available. Jobs are bounded to 10/60/60/10/60 minutes.
+
+## Before publishing the first Rust stable release
+
+1. Confirm the release team matches the Developer ID Application certificate. Check its expiration and verify notarization access for that team. An agreement error from Apple requires account review even when the certificate is valid.
+2. Check the names of the six [required Actions secrets](../scripts/release/RUST-RC.md). Verify private key import and notarization with a signed candidate. Secret names alone do not prove the credentials work.
+3. Run the [migration and rollback checks](rust-port/PRODUCTION-RELEASE.md#required-release-evidence) on private copies. Record the results before acknowledging migration in the manual workflow.
+4. For the candidate revision, review the production Cargo dependency tree and the modules reported by `go version -m` for both helpers. Check attribution and source availability. Compare the packaged license and notices with the repository and verify the link in `Contents/Resources/licenses/SOURCE.txt`.
+5. Check the candidate signature, stapled tickets, checksums, provenance and launch behavior. Confirm the exact version has a nonempty changelog entry before pushing a stable tag. Verify the stable downloads and the optional Homebrew cask after publication.

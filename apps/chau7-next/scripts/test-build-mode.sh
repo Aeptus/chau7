@@ -320,6 +320,7 @@ mkdir -p \
   "$FIXTURE_ROOT/services/chau7-remote"
 sed "s|/usr/bin/xcrun|$FAKE_BIN/xcrun|" "$APP_ROOT/scripts/bundle-macos.sh" > "$FIXTURE_APP/scripts/bundle-macos.sh"
 chmod 755 "$FIXTURE_APP/scripts/bundle-macos.sh"
+cp "$APP_ROOT/../../LICENSE" "$APP_ROOT/../../THIRD_PARTY_NOTICES.md" "$FIXTURE_ROOT/"
 cp "$APP_ROOT/scripts/build-mode.sh" "$FIXTURE_APP/scripts/build-mode.sh"
 cp "$APP_ROOT/scripts/install-chau7-next-cli.sh" "$FIXTURE_APP/scripts/install-chau7-next-cli.sh"
 printf 'version = "0.1.0"\n' > "$FIXTURE_APP/Cargo.toml"
@@ -380,6 +381,12 @@ run_fake_bundle() {
   ) || return $?
   # Bundling must preserve both upstream license notices and their provenance.
   local notice
+  local licenses="$output_dir/$app_name.app/Contents/Resources/licenses"
+  for notice in LICENSE THIRD_PARTY_NOTICES.md; do
+    cmp "$FIXTURE_ROOT/$notice" "$licenses/$notice" || fail "bundled notice differs: $notice"
+  done
+  grep -Fxq 'https://github.com/Aeptus/chau7/tree/0123456789abcdef0123456789abcdef01234567' \
+    "$licenses/SOURCE.txt" || fail "missing or incorrect source revision"
   for notice in LICENSE-ONDINE LICENSE-PELE UPSTREAM.md; do
     cmp "$APP_ROOT/resources/licenses/ondine/$notice" \
       "$output_dir/$app_name.app/Contents/Resources/licenses/ondine/$notice" \

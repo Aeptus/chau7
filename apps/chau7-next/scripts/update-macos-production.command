@@ -1085,11 +1085,10 @@ def audit_codex_resume_histories(state, home, *, approved_archive=None, approved
 
 def require_codex_resume_histories(state, home, report_path=None, *,
                                   approved_archive=None, approved_days=(), required_panes=(),
-                                  allowed_missing_pane=None):
+                                  allowed_missing_panes=()):
     entries = audit_codex_resume_histories(state, home, approved_archive=approved_archive,
                                            approved_days=approved_days)
-    if allowed_missing_pane is not None:
-        tab_uuid, pane_id = allowed_missing_pane
+    for tab_uuid, pane_id in allowed_missing_panes:
         tab = state["identity"]["tabs"].get(tab_uuid)
         require(tab is not None and pane_id in tab["panes"],
                 "acknowledged Codex pane is absent from the specified saved tab")
@@ -1859,7 +1858,7 @@ def require_terminal():
 
 def apply_update(candidate, receipt_path, expected_sha, wait_seconds, info, home, *,
                  approved_archive=None, approved_days=(), required_panes=(),
-                 allowed_missing_pane=None):
+                 allowed_missing_panes=()):
     require_terminal()
     roots = state_roots(home)
     run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + str(os.getpid()) + "-" + uuid.uuid4().hex[:8]
@@ -1881,7 +1880,7 @@ def apply_update(candidate, receipt_path, expected_sha, wait_seconds, info, home
         require_codex_resume_histories(prequit, home, backup / "native-resume-audit.json",
                                        approved_archive=approved_archive, approved_days=approved_days,
                                        required_panes=required_panes,
-                                       allowed_missing_pane=allowed_missing_pane)
+                                       allowed_missing_panes=allowed_missing_panes)
     except UpdateError as error:
         try:
             _record_blocked_before_quit(backup, run_id, prequit)
@@ -2083,8 +2082,8 @@ def make_parser():
                         help="absolute target of a linked Codex YYYY/MM/DD folder (repeatable)")
     parser.add_argument("--require-codex-pane", type=parse_saved_pane, action="append", default=[],
                         help="require a verified live history for a saved tab UUID:pane ID (repeatable)")
-    parser.add_argument("--allow-missing-codex-pane", type=parse_saved_pane,
-                        help="acknowledge a single saved tab UUID:pane ID whose Codex identity is missing")
+    parser.add_argument("--allow-missing-codex-pane", type=parse_saved_pane, action="append", default=[],
+                        help="acknowledge one saved tab UUID:pane ID with no Codex identity (repeatable)")
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dry-run", action="store_true", help="validate and report without writing")
     mode.add_argument("--apply", action="store_true", help="snapshot restore state, wait for normal quit, verify and install")
@@ -2133,7 +2132,7 @@ def main(argv=None):
             current_state["snapshot_root"] = state_root
             require_codex_resume_histories(current_state, home, approved_archive=args.codex_archive,
                                            approved_days=args.codex_session_day, required_panes=args.require_codex_pane,
-                                           allowed_missing_pane=args.allow_missing_codex_pane)
+                                           allowed_missing_panes=args.allow_missing_codex_pane)
             try:
                 recovered_count = inspect_prior_restore_losses(home, current_state)
             except UpdateError:
@@ -2154,7 +2153,7 @@ def main(argv=None):
         apply_update(candidate, receipt_path, args.expected_sha, args.wait_seconds,
                      candidate_info, home, approved_archive=args.codex_archive,
                      approved_days=args.codex_session_day, required_panes=args.require_codex_pane,
-                     allowed_missing_pane=args.allow_missing_codex_pane)
+                     allowed_missing_panes=args.allow_missing_codex_pane)
         return 0
     except UpdateError as error:
         print(f"error: {error}", file=sys.stderr)

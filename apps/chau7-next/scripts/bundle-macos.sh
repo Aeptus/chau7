@@ -147,6 +147,12 @@ if [ "$CHANNEL" = "next" ]; then
 fi
 cp "$ROOT/resources/AppDockIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
+# Ship the license and link to the exact source used by this build.
+LICENSE_DIR="$APP/Contents/Resources/licenses"
+mkdir -p "$LICENSE_DIR"
+cp "$ROOT/../../LICENSE" "$ROOT/../../THIRD_PARTY_NOTICES.md" "$LICENSE_DIR/"
+printf 'https://github.com/Aeptus/chau7/tree/%s\n' "$SOURCE_REVISION" > "$LICENSE_DIR/SOURCE.txt"
+
 # Ship attribution and the source audit trail for the three modified, locked
 # Apache-2.0 GPUI packages. Missing required notices fail packaging before signing.
 GPUI_LICENSES="$APP/Contents/Resources/licenses/gpui"
