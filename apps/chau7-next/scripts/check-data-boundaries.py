@@ -59,6 +59,13 @@ if 'cmd.args(["knowledge", "editorial"])' not in controls.read_text():
     sys.exit("editorial controls must use the scoped proposal transport")
 # Never discard errors when publishing bookmarks or clearing search history.
 reader = app / "views/help_window/reader"
+rules.append(
+    (
+        reader.with_suffix(".rs"),
+        r"let\s+mut\s+(\w+)\s*=\s*page\.query\.clone\(\);\s*\1\.revision\s*=",
+        "reuse the pinned page query when recording history",
+    )
+)
 for path in [reader.with_suffix(".rs"), reader / "navigation.rs", reader / "persistence.rs"]:
     rules.append(
         (

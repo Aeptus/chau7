@@ -161,14 +161,12 @@ impl HelpView {
                 match result {
                     Ok(mut page) => {
                         page.query.revision = Some(page.revision.clone());
-                        let mut saved = page.query.clone();
-                        saved.revision = Some(page.revision.clone());
-                        if record && room.history.last() != Some(&saved) {
+                        if record && room.history.last() != Some(&page.query) {
                             room.forward.clear();
                             if room.history.len() >= 24 {
                                 room.history.remove(0);
                             }
-                            room.history.push(saved);
+                            room.history.push(page.query.clone());
                         }
                         room.persist();
                         room.page = Some(page);
