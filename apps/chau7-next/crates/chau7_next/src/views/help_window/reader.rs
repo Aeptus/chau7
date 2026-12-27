@@ -73,10 +73,7 @@ impl ReadingRoom {
     pub(super) fn configured() -> Option<Self> {
         let client = Library::configured()?;
         let root = chau7_next_core::data_root::DataRoot::from_env();
-        let state_path = persistence::path(
-            root.config_dir(),
-            std::path::Path::new(&std::env::var_os("CHAU7_KNOWLEDGE_ROOT")?),
-        );
+        let state_path = persistence::path(root.config_dir(), client.repository_root());
         let saved = persistence::load(&state_path);
         Some(Self {
             client,
