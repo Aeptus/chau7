@@ -31,6 +31,40 @@ fn rejects_stale_responses_and_cursors() {
     }
 }
 #[test]
+fn bounds_pages_before_converting_citations() {
+    let mut reply = response();
+    reply["result"]["citations"] = json!([null, null, null, null, null, null, null]);
+    assert_eq!(
+        wire::decode(reply, query(), "r".into()).unwrap_err(),
+        Failure::TooLarge
+    );
+    let mut reply = response();
+    reply["next_cursor"] = Value::Null;
+    let last = Query {
+        cursor: 31,
+        ..query()
+    };
+    assert!(
+        wire::decode(reply.clone(), last, "r".into())
+            .unwrap()
+            .next
+            .is_none()
+    );
+    for cursor in [32, usize::MAX] {
+        let q = Query { cursor, ..query() };
+        assert_eq!(
+            wire::decode(reply.clone(), q, "r".into()).unwrap_err(),
+            Failure::TooLarge
+        );
+    }
+    reply["result"]["citations"] = Value::Null;
+    assert_eq!(
+        wire::decode(reply, query(), "r".into()).unwrap_err(),
+        Failure::Incompatible
+    );
+}
+
+#[test]
 fn negotiate_only_supported_reads() {
     let mut caps = json!({"ok":true,"schema_version":1,"status":"ok","revision":"r","result":{"server":"aethyme-knowledge","write_authorized":false,"collections":["public"],"input_schema":{"properties":{"operation":{"enum":["search"]}}}}});
     assert_eq!(wire::negotiate(&caps, &query()).unwrap(), "r");

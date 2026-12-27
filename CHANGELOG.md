@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Narrow terminal views now fold rows in the existing snapshot buffer, reducing memory use while rendering remote sessions.
 
+- Help checks page limits before decoding individual citations in a library reply.
+
 - Desktop log and history cleanup skips irrelevant escape patterns and reuses the text buffer.
 
 - Remote frames use a single header write and unaligned little-endian reads. Decoding also supports frame slices with a nonzero start index.

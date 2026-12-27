@@ -9,6 +9,11 @@ core = crates / "chau7_next_core/src"
 app = crates / "chau7_next/src"
 rules = [
     (
+        core / "library/wire.rs",
+        r"items\.len\(\)\s*>\s*6|query\.cursor\s*\+\s*items\.len\(\)",
+        "enforce page capacity before decoding citation objects",
+    ),
+    (
         core / "telemetry/store.rs",
         r'col\(\s*row\s*,\s*"(?:turn|call)_index"\s*\)\s*\.\s*(?:unwrap_or\w*|or_else|or)\b',
         "reject missing telemetry indices",
