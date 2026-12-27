@@ -13,6 +13,13 @@ pub(super) struct Target {
     pub revision: String,
 }
 
+impl Target {
+    /// A delayed confirmation cannot consume a newer destination.
+    pub(super) fn consume(&self, selected: &mut Option<Self>) -> bool {
+        selected.take_if(|target| target == self).is_some()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Handoff {
     pub tab_id: String,
@@ -179,6 +186,18 @@ mod tests {
             tab_id: "tab-1".into(),
             revision: "tab-r1".into(),
         }
+    }
+
+    #[test]
+    fn only_the_current_destination_can_be_consumed_once() {
+        let expected = target();
+        let mut newer = target();
+        newer.revision = "tab-r2".into();
+        let mut selected = Some(newer.clone());
+        assert!(!expected.consume(&mut selected));
+        assert_eq!(selected.as_ref(), Some(&newer));
+        assert!(newer.consume(&mut selected));
+        assert!(!newer.consume(&mut selected));
     }
 
     #[test]

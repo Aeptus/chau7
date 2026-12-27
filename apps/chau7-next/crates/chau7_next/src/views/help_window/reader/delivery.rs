@@ -77,6 +77,9 @@ impl HelpView {
                         if selected {
                             this.insert_review(target.clone(), cx);
                         } else if let Some(room) = this.room.as_mut() {
+                            if room.pending.is_some() {
+                                return;
+                            }
                             room.destination = Some(target.clone());
                             room.delivery_status = None;
                             cx.notify();
@@ -118,7 +121,10 @@ impl HelpView {
                     return;
                 };
                 room.pending = None;
-                room.destination = None;
+                if !expected.consume(&mut room.destination) {
+                    cx.notify();
+                    return;
+                }
                 let accepted = result.ok().is_some_and(|page| {
                     if selected != room.review_selection
                         || room.review_preview.ready() != Some((action, preview.as_str()))

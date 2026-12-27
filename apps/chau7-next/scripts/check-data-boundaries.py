@@ -107,6 +107,13 @@ for path in [reader.with_suffix(".rs"), reader / "navigation.rs", reader / "pers
             "report reading-room storage failures before changing saved state",
         )
     )
+rules.append(
+    (
+        reader / "delivery.rs",
+        r"room\.destination\s*=\s*None\s*;",
+        "only consume the confirmed destination on async return",
+    )
+)
 # A review draft must use guarded, single-recipient input without submitting.
 for path in sorted(reader.rglob("*.rs")):
     rules.append(
