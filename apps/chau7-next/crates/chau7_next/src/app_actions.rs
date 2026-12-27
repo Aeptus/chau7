@@ -239,41 +239,18 @@ fn register_window_fallbacks(cx: &mut App) {
             None => show_overlay(cx),
         }
     });
-    forward::<CloseTab>(cx);
-    forward::<CloseOtherTabs>(cx);
-    forward::<ReopenClosedTab>(cx);
-    forward::<NextTab>(cx);
-    forward::<PreviousTab>(cx);
-    forward::<MoveTabLeft>(cx);
-    forward::<MoveTabRight>(cx);
-    forward::<RenameTab>(cx);
-    forward::<SelectTabNumber>(cx);
-    forward::<SplitRight>(cx);
     forward::<OpenTextEditor>(cx);
     forward::<OpenFilePreview>(cx);
-    forward::<OpenDiffViewer>(cx);
     forward::<OpenRepositoryPane>(cx);
-    forward::<AppendSelectionToEditor>(cx);
-    forward::<ShowChangedFiles>(cx);
-    forward::<SplitDown>(cx);
-    forward::<ClosePane>(cx);
-    forward::<FocusNextPane>(cx);
-    forward::<FocusPreviousPane>(cx);
     forward::<ToggleSearch>(cx);
-    forward::<FindNext>(cx);
-    forward::<FindPrevious>(cx);
     forward::<ToggleSnippets>(cx);
     forward::<ToggleCommandPalette>(cx);
     forward::<ShowClipboardHistory>(cx);
     forward::<ShowCommandHistory>(cx);
     forward::<ShowSshHosts>(cx);
-    forward::<ToggleBroadcast>(cx);
     forward::<IncreaseFontSize>(cx);
     forward::<DecreaseFontSize>(cx);
     forward::<ResetFontSize>(cx);
-    forward::<ExportText>(cx);
-    forward::<ClearScreen>(cx);
-    forward::<ClearScrollback>(cx);
 }
 
 // ----- quit ----------------------------------------------------------------

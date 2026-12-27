@@ -43,8 +43,14 @@ pub(super) fn toggle(window: &mut Window, cx: &mut App) {
     if close_open_palette(cx) {
         return;
     }
+    open(window, palette::commands(window, cx), "Command Palette", cx);
+}
+pub(super) fn overview(window: &mut Window, cx: &mut App) {
+    close_open_palette(cx);
+    open(window, palette::overview(cx), "Show All Tabs…", cx);
+}
+fn open(window: &mut Window, commands: Vec<PaletteCommand>, title: &'static str, cx: &mut App) {
     let target = window.window_handle();
-    let commands = palette::commands(window, cx);
     let display = window.display(cx);
     let area = display
         .as_ref()
@@ -70,7 +76,7 @@ pub(super) fn toggle(window: &mut Window, cx: &mut App) {
         ..Default::default()
     };
     match gpui_kit::open_window(options, cx, move |window, cx| {
-        window.set_window_title(&crate::l10n::tr("Command Palette"));
+        window.set_window_title(&crate::l10n::tr(title));
         cx.new(|cx| PalettePanel::new(commands, target, window, cx))
     }) {
         Ok((handle, _)) => {

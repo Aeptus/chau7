@@ -56,7 +56,7 @@ pub struct AppData {
     /// `DataRoot::clipboard_history_file`.
     pub clipboard: ClipboardHistory,
     /// Tab names currently listed in Window > Select Tab.
-    pub menu_titles: Vec<String>,
+    pub menu_titles: crate::actions::MenuState,
     /// Windows closed but not ended, oldest first (APP-004).
     pub hidden: Vec<ParkedWindow>,
 }
@@ -74,7 +74,7 @@ impl AppData {
             next_tab_id: 1,
             started: Instant::now(),
             clipboard,
-            menu_titles: Vec::new(),
+            menu_titles: Default::default(),
             hidden: Vec::new(),
         }
     }

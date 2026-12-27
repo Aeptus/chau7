@@ -13,6 +13,9 @@ pub(super) fn register_debug_actions(
     div: Stateful<Div>,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
+    if chau7_next_core::data_root::PRODUCTION_CHANNEL {
+        return div;
+    }
     div.on_action(
         cx.listener(|this, _: &SeedDebugTabs, window, cx| this.seed_debug_tabs(window, cx)),
     )

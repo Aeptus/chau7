@@ -85,6 +85,9 @@ fn default_bindings() -> Vec<KeyBinding> {
     } else {
         bindings.extend(other_platform_bindings());
     }
+    if chau7_next_core::data_root::PRODUCTION_CHANNEL {
+        bindings.retain(|b| !b.action().partial_eq(&SeedDebugTabs));
+    }
     bindings
 }
 
@@ -226,7 +229,20 @@ fn other_platform_tab_bindings() -> Vec<KeyBinding> {
 /// remapped shortcut stops working at once and nothing accumulates.
 pub fn bind_shortcut_settings(input: &InputSettings, cx: &mut App) {
     if let Some(defaults) = cx.try_global::<DefaultKeymap>() {
-        let defaults = defaults.0.clone();
+        let remapped: Vec<_> = shortcuts::changed_from_defaults(&input.shortcuts())
+            .iter()
+            .filter_map(|s| action_for_swift_name(&s.action))
+            .collect();
+        let mut defaults = defaults.0.clone();
+        defaults.retain(|binding| {
+            binding
+                .keystrokes()
+                .iter()
+                .any(|key| matches!(key.key(), "escape" | "enter"))
+                || !remapped
+                    .iter()
+                    .any(|action| binding.action().partial_eq(action.as_ref()))
+        });
         cx.clear_key_bindings();
         cx.bind_keys(defaults);
     }
@@ -246,6 +262,9 @@ pub fn bind_shortcut_settings(input: &InputSettings, cx: &mut App) {
         .map(|s| (s.config_keys(), s.action))
         .collect();
     bind_custom_keys(&custom, cx);
+    if let Some(data) = cx.try_global::<crate::workspace::AppData>() {
+        cx.set_menus(app_menus(&data.menu_titles));
+    }
 }
 
 /// Default shortcuts on macOS: `Chau7App.swift` (menu key equivalents) and
@@ -262,14 +281,14 @@ fn macos_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-shift-s", ExportText, Some("Workspace")),
         KeyBinding::new("cmd-p", PrintTerminal, Some("Workspace")),
         // Edit.
-        KeyBinding::new("cmd-x", Cut, Some("Terminal")),
+        KeyBinding::new("cmd-?", ShowHelp, None),
+        KeyBinding::new("cmd-shift-?", ShowHelp, None),
         KeyBinding::new("cmd-alt-v", PasteEscaped, Some("Terminal")),
         KeyBinding::new("cmd-shift-g", FindPrevious, Some("Workspace")),
         KeyBinding::new("cmd-e", UseSelectionForFind, Some("Workspace")),
         // Swift handles this one in OverlayWindow.performKeyEquivalent, not in the menu.
         KeyBinding::new("cmd-;", ToggleSnippets, Some("Workspace")),
         KeyBinding::new("cmd-alt-p", ToggleCommandPalette, Some("Workspace")),
-        // Chau7 Next extras that do not collide with a Swift shortcut.
         KeyBinding::new("cmd-shift-p", ToggleCommandPalette, Some("Workspace")),
         // The palette is its own window: the same keys close it there.
         KeyBinding::new("cmd-alt-p", ToggleCommandPalette, Some("Palette")),
@@ -361,6 +380,16 @@ pub fn action_for_swift_name(name: &str) -> Option<Box<dyn Action>> {
         "newWindow" => Box::new(NewWindow),
         "debugConsole" => Box::new(ToggleDebugConsole),
         "openTextEditor" => Box::new(OpenTextEditor),
+        "closePane" => Box::new(ClosePane),
+        "commandPalette" => Box::new(ToggleCommandPalette),
+        "tabOverview" => Box::new(TabOverview),
+        "mergeWindows" => Box::new(MergeWindows),
+        "checkUpdates" => Box::new(CheckUpdates),
+        "keyboardShortcuts" => Box::new(ShowKeyboardShortcuts),
+        "minimalMode" => Box::new(ToggleMinimalMode),
+        "clearScreen" => Box::new(ClearScreen),
+        "showHelp" => Box::new(ShowHelp),
+        "closeOtherTabs" => Box::new(CloseOtherTabs),
         other => {
             let n = other.strip_prefix("selectTab")?.parse::<usize>().ok()?;
             Box::new(SelectTabNumber(n))
@@ -596,7 +625,8 @@ mod tests {
             ("cmd-shift-o", "ShowSshManager"),
             ("cmd-shift-s", "ExportText"),
             ("cmd-p", "PrintTerminal"),
-            ("cmd-x", "Cut"),
+            ("cmd-?", "ShowHelp"),
+            ("cmd-shift-p", "ToggleCommandPalette"),
             ("cmd-c", "Copy"),
             ("cmd-v", "Paste"),
             ("cmd-alt-v", "PasteEscaped"),

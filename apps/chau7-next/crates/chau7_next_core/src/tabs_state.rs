@@ -504,7 +504,16 @@ impl TabsState {
     /// original index (clamped), selected. The caller recreates the session
     /// using `directory`. The reopened tab gets `new_id`.
     pub fn reopen_closed(&mut self, new_id: TabId) -> Option<ClosedTab> {
-        let mut entry = self.closed.pop()?;
+        let uuid = self.closed.last()?.meta.uuid;
+        self.reopen_by_id(new_id, uuid)
+    }
+
+    pub fn reopen_by_id(&mut self, new_id: TabId, uuid: uuid::Uuid) -> Option<ClosedTab> {
+        let index = self
+            .closed
+            .iter()
+            .rposition(|entry| entry.meta.uuid == uuid)?;
+        let mut entry = self.closed.remove(index);
         entry.meta.id = new_id;
         let index = entry.original_index.min(self.tabs.len());
         self.tabs.insert(index, entry.meta.clone());

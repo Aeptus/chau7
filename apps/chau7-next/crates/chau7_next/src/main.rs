@@ -289,8 +289,9 @@ fn main() {
             commands::register(cx);
             workspace::start_clipboard_watch(cx);
             notifications::init(cx);
-            cx.set_menus(actions::app_menus(&[]));
+            cx.set_menus(actions::app_menus(&Default::default()));
             register_app_actions(cx);
+            actions::register_releases(cx);
             // The first keystroke after a pause must not wait for App Nap.
             platform::power::begin_latency_critical(
                 "Terminal requires low-latency input processing",

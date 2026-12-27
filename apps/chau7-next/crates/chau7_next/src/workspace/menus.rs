@@ -13,7 +13,19 @@ pub(super) fn register_menu_actions(
     div: Stateful<Div>,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
+    use crate::actions::{ActivateTab, MergeWindows, ReopenById, TabOverview};
     div.on_action(cx.listener(Workspace::on_tab_menu))
+        .on_action(cx.listener(|this, a: &ActivateTab, w, cx| {
+            if this.state.get(a.0).is_some() {
+                this.select_tab(a.0, w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, a: &ReopenById, w, cx| this.reopen_closed(Some(a.0), w, cx)))
+        .on_action(cx.listener(|this, _: &MergeWindows, _, cx| this.merge_windows(cx)))
+        .on_action(cx.listener(|this, _: &TabOverview, w, cx| {
+            this.sync_window_menu(cx);
+            super::palette_window::overview(w, cx)
+        }))
         .on_action(cx.listener(Workspace::on_group_menu))
 }
 
@@ -187,6 +199,9 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let id = action.tab;
+        if self.state.get(id).is_none() {
+            return;
+        }
         log::info!("TABBAR menu tab={id} op={:?}", action.op);
         match &action.op {
             TabMenuOp::Rename => self.begin_rename(id, window, cx),

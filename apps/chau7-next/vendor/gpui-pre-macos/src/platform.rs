@@ -341,7 +341,16 @@ impl MacPlatform {
                 menu_item.setSubmenu_(menu);
                 application_menu.addItem_(menu_item);
 
-                if menu_config.name == "Window" {
+                let contains = |role: &str| {
+                    menu_config.items.iter().any(
+                        |entry| matches!(entry, MenuItem::Action{action,..} if action.name()==role),
+                    )
+                };
+                if contains("chau7::ShowHelp") {
+                    let app: id = msg_send![APP_CLASS, sharedApplication];
+                    let _: () = msg_send![app, setHelpMenu: menu];
+                }
+                if menu_config.name == "Window" || contains("chau7::BringAllToFront") {
                     let app: id = msg_send![APP_CLASS, sharedApplication];
                     app.setWindowsMenu_(menu);
                 }
@@ -397,6 +406,7 @@ impl MacPlatform {
                     // https://github.com/zed-industries/zed/issues/23621
                     let keystrokes = keymap
                         .bindings_for_action(action.as_ref())
+                        .rev()
                         .find_or_first(|binding| {
                             binding.predicate().is_none_or(|predicate| {
                                 predicate.eval(DEFAULT_CONTEXT.get_or_init(|| {
@@ -490,7 +500,11 @@ impl MacPlatform {
                     }
                     item.setEnabled_(if *disabled { NO } else { YES });
 
-                    let tag = actions.len() as NSInteger;
+                    let tag = if *disabled {
+                        -1
+                    } else {
+                        actions.len() as NSInteger
+                    };
                     let _: () = msg_send![item, setTag: tag];
                     actions.push(action.boxed_clone());
                     item

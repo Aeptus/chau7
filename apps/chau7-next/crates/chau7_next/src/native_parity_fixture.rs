@@ -367,7 +367,7 @@ pub(crate) fn run_if_requested() -> Option<i32> {
             })
             .detach();
             crate::commands::register(cx);
-            cx.set_menus(crate::actions::app_menus(&[]));
+            cx.set_menus(crate::actions::app_menus(&Default::default()));
             crate::register_app_actions(cx);
         }
         cx.spawn(async move |cx| {
