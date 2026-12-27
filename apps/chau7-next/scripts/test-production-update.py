@@ -4,6 +4,7 @@
 import fcntl
 import hashlib
 import json
+import os
 import plistlib
 import re
 import shutil
@@ -548,7 +549,13 @@ class ProductionUpdaterTests(AcknowledgementTests, unittest.TestCase):
 
             allowed = {socket_relative}
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
-                listener.bind(str(socket_path))
+                # Darwin limits AF_UNIX addresses even when the fixture root is long.
+                previous = Path.cwd()
+                try:
+                    os.chdir(socket_path.parent)
+                    listener.bind(socket_path.name)
+                finally:
+                    os.chdir(previous)
                 before = CORE.tree_manifest(state, allowed)
                 backup = short_root / "backup" / CORE.STATE_RELATIVES[0]
                 backup.parent.mkdir(parents=True)
@@ -564,7 +571,13 @@ class ProductionUpdaterTests(AcknowledgementTests, unittest.TestCase):
             unexpected.mkdir(parents=True)
             unknown_socket = unexpected / "other.sock"
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as other_listener:
-                other_listener.bind(str(unknown_socket))
+                # Darwin limits AF_UNIX addresses even when the fixture root is long.
+                previous = Path.cwd()
+                try:
+                    os.chdir(unknown_socket.parent)
+                    other_listener.bind(unknown_socket.name)
+                finally:
+                    os.chdir(previous)
                 with self.assertRaises(CORE.UpdateError):
                     CORE.tree_manifest(unexpected, CORE.KNOWN_RUNTIME_SOCKETS[config_relative])
 
