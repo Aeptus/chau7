@@ -46,14 +46,7 @@ impl Drop for Fixture {
 }
 
 fn setup() -> (Fixture, Library) {
-    let root = std::env::temp_dir().join(format!(
-        "reading-room-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    let root = std::env::temp_dir().join(format!("reading-room-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir(&root).unwrap();
     let binary = root.join("fixture");
     std::fs::write(&binary, FIXTURE).unwrap();
