@@ -39,3 +39,8 @@ allocated per terminal frame and the memory held by both screen grids.
 Report runner queue delays separately from active build time. Keep a cold
 and a populated cache series. The [Bazel pilot](bazel/README.md) exercises a
 single graphics target and has no bearing on the end-to-end CI result.
+
+## Recorded measurements
+
+The [27 December 2026 audit](results-2026-12-27.md) lists raw samples,
+target decisions and the limits of the hosted CI comparison.
