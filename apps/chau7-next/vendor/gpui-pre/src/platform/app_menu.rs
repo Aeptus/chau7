@@ -328,6 +328,17 @@ pub enum OsAction {
     Redo,
 }
 
+/// Optional application-specific validation in addition to focused action dispatch.
+pub struct MenuValidator(pub fn(&dyn Action, &mut App) -> bool);
+impl crate::Global for MenuValidator {}
+fn menu_enabled(action: &dyn Action, cx: &mut App) -> bool {
+    if !cx.is_action_available(action) {
+        return false;
+    }
+    let validate = cx.try_global::<MenuValidator>().map(|v| v.0);
+    validate.is_none_or(|check| check(action, cx))
+}
+
 pub(crate) fn init_app_menus(platform: &dyn Platform, cx: &App) {
     platform.on_will_open_app_menu(Box::new({
         let cx = cx.to_async();
@@ -343,7 +354,7 @@ pub(crate) fn init_app_menus(platform: &dyn Platform, cx: &App) {
         move |action| {
             cx.app
                 .upgrade()
-                .map(|app| app.borrow_mut().update(|cx| cx.is_action_available(action)))
+                .map(|app| app.borrow_mut().update(|cx| menu_enabled(action, cx)))
                 .unwrap_or(false)
         }
     }));

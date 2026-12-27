@@ -652,7 +652,7 @@ impl TerminalView {
         session.record_input_dispatch(dispatch_started);
         self.cursor_on = true;
         self.note_user_input(bytes, cx);
-        if broadcast {
+        if broadcast && !self.session.read(cx).is_echo_disabled() {
             cx.emit(TerminalViewEvent::Input(bytes.to_vec()));
         }
     }

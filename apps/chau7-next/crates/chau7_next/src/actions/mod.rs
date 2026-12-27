@@ -4,13 +4,26 @@
 //! `workspace/` (or `main.rs` for app-wide actions).
 
 mod keymap;
-mod menus;
+pub(crate) mod menus;
 mod tab_actions;
 
 use gpui::{Action, EntityId, actions};
 
+pub(crate) use keymap::action_for_swift_name;
 pub use keymap::{bind_keys, bind_shortcut_settings, capture_default_keymap};
-pub use menus::app_menus;
+pub use menus::{MenuState, app_menus};
+mod releases;
+pub use releases::register_releases;
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace=chau7,no_json)]
+pub struct ReopenById(pub uuid::Uuid);
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace=chau7,no_json)]
+pub struct ActivateTab(pub TabId);
+actions!(
+    chau7,
+    [TabOverview, MergeWindows, ReleaseNotes, CheckUpdates]
+);
 pub use tab_actions::*;
 
 use crate::tab_bar::TabId;
@@ -86,7 +99,6 @@ actions!(
 actions!(
     chau7,
     [
-        Cut,
         PasteEscaped,
         ClearScreen,
         UseSelectionForFind,

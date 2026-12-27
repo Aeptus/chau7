@@ -9,7 +9,6 @@
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::time::Duration;
 
 use chau7_next_core::app_shell::{self, AppUrl};
 use gpui::{Action, AnyWindowHandle, App, Entity, PromptLevel};
@@ -40,6 +39,18 @@ pub fn register(cx: &mut App) {
     cx.on_action(|_: &HideOtherApps, cx| cx.hide_other_apps());
     cx.on_action(|_: &ShowAllApps, cx| cx.unhide_other_apps());
     register_window_fallbacks(cx);
+    cx.set_global(gpui::MenuValidator(|action, cx| {
+        if !crate::actions::menus::needs_edit_validation(action) {
+            return true;
+        }
+        cx.active_window().is_some_and(|handle| {
+            handle
+                .update(cx, |_, window, cx| {
+                    crate::actions::menus::edit_enabled(action, window, cx)
+                })
+                .unwrap_or(false)
+        })
+    }));
     crate::views::register(cx);
     crate::migration::register(cx);
     cx.on_action(|_: &DataExplorer, cx| crate::data_explorer::open(cx));
@@ -197,33 +208,6 @@ fn deliver_forwarded_action(handle: AnyWindowHandle, action: Box<dyn Action>, cx
 /// brought forward and the action is delivered to it. The workspace handles
 /// these actions itself first, so this only runs when it was not reached.
 fn register_window_fallbacks(cx: &mut App) {
-    fn forward<A: Action + Clone>(cx: &mut App) {
-        cx.on_action(move |action: &A, cx| {
-            if FORWARDING.with(Cell::get) {
-                return;
-            }
-            let Some((handle, _, created)) = ensure_workspace(cx) else {
-                return;
-            };
-            let boxed = action.boxed_clone();
-            FORWARDING.with(|f| f.set(true));
-            let deliver = move |cx: &mut App| {
-                deliver_forwarded_action(handle, boxed, cx);
-            };
-            if created {
-                // Let the new window draw once, so its handlers exist.
-                cx.spawn(async move |cx| {
-                    cx.background_executor()
-                        .timer(Duration::from_millis(150))
-                        .await;
-                    cx.update(deliver);
-                })
-                .detach();
-            } else {
-                cx.defer(deliver);
-            }
-        });
-    }
     // A new window already starts with one tab: creating it is the action.
     cx.on_action(|_: &NewTab, cx| {
         if FORWARDING.with(Cell::get) {
@@ -239,41 +223,6 @@ fn register_window_fallbacks(cx: &mut App) {
             None => show_overlay(cx),
         }
     });
-    forward::<CloseTab>(cx);
-    forward::<CloseOtherTabs>(cx);
-    forward::<ReopenClosedTab>(cx);
-    forward::<NextTab>(cx);
-    forward::<PreviousTab>(cx);
-    forward::<MoveTabLeft>(cx);
-    forward::<MoveTabRight>(cx);
-    forward::<RenameTab>(cx);
-    forward::<SelectTabNumber>(cx);
-    forward::<SplitRight>(cx);
-    forward::<OpenTextEditor>(cx);
-    forward::<OpenFilePreview>(cx);
-    forward::<OpenDiffViewer>(cx);
-    forward::<OpenRepositoryPane>(cx);
-    forward::<AppendSelectionToEditor>(cx);
-    forward::<ShowChangedFiles>(cx);
-    forward::<SplitDown>(cx);
-    forward::<ClosePane>(cx);
-    forward::<FocusNextPane>(cx);
-    forward::<FocusPreviousPane>(cx);
-    forward::<ToggleSearch>(cx);
-    forward::<FindNext>(cx);
-    forward::<FindPrevious>(cx);
-    forward::<ToggleSnippets>(cx);
-    forward::<ToggleCommandPalette>(cx);
-    forward::<ShowClipboardHistory>(cx);
-    forward::<ShowCommandHistory>(cx);
-    forward::<ShowSshHosts>(cx);
-    forward::<ToggleBroadcast>(cx);
-    forward::<IncreaseFontSize>(cx);
-    forward::<DecreaseFontSize>(cx);
-    forward::<ResetFontSize>(cx);
-    forward::<ExportText>(cx);
-    forward::<ClearScreen>(cx);
-    forward::<ClearScrollback>(cx);
 }
 
 // ----- quit ----------------------------------------------------------------

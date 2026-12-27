@@ -117,10 +117,7 @@ impl ShortcutsView {
         let list = Settings::get(cx).input.shortcuts();
         let conflicts = shortcuts::conflicts(&list, &updated);
         if !conflicts.is_empty() {
-            let names: Vec<String> = conflicts
-                .iter()
-                .map(|s| shortcuts::action_display_name(&s.action))
-                .collect();
+            let names: Vec<String> = conflicts.iter().map(|s| command_name(&s.action)).collect();
             let detail = format!("This shortcut is already used by: {}", names.join(", "));
             let answer = crate::l10n::prompt(
                 window,
@@ -187,18 +184,64 @@ fn unshifted_punctuation(key: &str) -> Option<&'static str> {
     })
 }
 
+// Build the static label index once per language, not once per shortcut row.
+fn command_name(key: &str) -> String {
+    use chau7_next_core::l10n::{Lang, current};
+    use std::collections::HashMap;
+    thread_local! {
+        static LABELS: std::cell::RefCell<(Lang, HashMap<String, String>)> =
+            std::cell::RefCell::new((Lang::En, HashMap::new()));
+    }
+    LABELS.with_borrow_mut(|(lang, names)| {
+        if *lang != current() || names.is_empty() {
+            *lang = current();
+            names.clear();
+            for menu in crate::actions::app_menus(&Default::default()) {
+                crate::actions::menus::visit(menu.items, "", &mut |title, action, _| {
+                    names.insert(action.name().to_owned(), title);
+                });
+            }
+        }
+        crate::actions::action_for_swift_name(key)
+            .and_then(|action| names.get(action.name()).cloned())
+            .unwrap_or_else(|| crate::l10n::tr(&shortcuts::action_display_name(key)))
+    })
+}
 impl Render for ShortcutsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         window.set_window_title(&crate::l10n::tr("Keyboard Shortcuts"));
         let chrome = Chrome::get(cx);
-        let list = Settings::get(cx).input.shortcuts();
+        let mut list = Settings::get(cx).input.shortcuts();
+        for action in [
+            "checkUpdates",
+            "mergeWindows",
+            "tabOverview",
+            "toggleBroadcast",
+        ] {
+            if !list.iter().any(|row| row.action == action) {
+                list.push(KeyboardShortcut::new(action, "", &[]));
+            }
+        }
         let query = self.search.read(cx).value().to_string();
-        let filtered = shortcuts::filter(&list, &query);
+        let mut filtered = shortcuts::filter(&list, &query);
+        for row in &list {
+            if !filtered.contains(&row)
+                && command_name(&row.action)
+                    .to_lowercase()
+                    .contains(&query.to_lowercase())
+            {
+                filtered.push(row);
+            }
+        }
         let mut groups = Vec::new();
         for (name, actions) in shortcuts::EDITOR_GROUPS {
             let rows: Vec<gpui::AnyElement> = filtered
                 .iter()
-                .filter(|s| actions.contains(&s.action.as_str()))
+                .filter(|s| {
+                    actions.iter().any(|name| {
+                        shortcuts::canonical_action(name) == shortcuts::canonical_action(&s.action)
+                    })
+                })
                 .map(|s| self.render_row(s, &list, chrome, cx))
                 .collect();
             if rows.is_empty() {
@@ -214,7 +257,13 @@ impl Render for ShortcutsView {
                             .text_xs()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(chrome.text_muted)
-                            .child(name.to_uppercase()),
+                            .child(
+                                crate::actions::menus::category(
+                                    chau7_next_core::l10n::current(),
+                                    name,
+                                )
+                                .to_uppercase(),
+                            ),
                     )
                     .child(
                         div()
@@ -304,7 +353,8 @@ impl ShortcutsView {
         let conflicts: Vec<String> = {
             let mut names: Vec<String> = shortcuts::conflicts(list, shortcut)
                 .iter()
-                .map(|s| shortcuts::action_display_name(&s.action))
+                .filter(|s| !s.key.is_empty())
+                .map(|s| command_name(&s.action))
                 .collect();
             names.sort();
             names
@@ -319,6 +369,8 @@ impl ShortcutsView {
                 .display_string(),
                 None => "Press shortcut...".to_string(),
             }
+        } else if shortcut.key.is_empty() {
+            "—".to_string()
         } else {
             shortcut.display_string()
         };
@@ -390,11 +442,7 @@ impl ShortcutsView {
                     .flex()
                     .justify_between()
                     .items_center()
-                    .child(
-                        div()
-                            .text_sm()
-                            .child(shortcuts::action_display_name(&shortcut.action)),
-                    )
+                    .child(div().text_sm().child(command_name(&shortcut.action)))
                     .child(controls),
             )
             .when(!conflicts.is_empty(), |d| {

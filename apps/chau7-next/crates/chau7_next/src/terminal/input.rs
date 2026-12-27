@@ -28,9 +28,9 @@ use gpui::{
 
 use super::TerminalView;
 use crate::actions::{
-    AutoFillFromPasswords, ClearLine, ClearScreen, ClearScrollback, ClearWord, Copy, Cut,
-    NextInputLine, Paste, PasteEscaped, PreviousInputLine, SelectAll, SendEndOfFile, SendInterrupt,
-    SendSuspend, TerminalMenu, TerminalMenuOp,
+    AutoFillFromPasswords, ClearLine, ClearScreen, ClearScrollback, ClearWord, Copy, NextInputLine,
+    Paste, PasteEscaped, PreviousInputLine, SelectAll, SendEndOfFile, SendInterrupt, SendSuspend,
+    TerminalMenu, TerminalMenuOp,
 };
 use crate::settings::Settings;
 use crate::terminal::session::{SelectionKind, SessionEvent};
@@ -185,7 +185,23 @@ impl TerminalView {
         div.on_key_down(cx.listener(Self::on_key_down))
             .on_key_up(cx.listener(Self::on_key_up))
             .on_action(cx.listener(Self::copy))
-            .on_action(cx.listener(|this, _: &Cut, window, cx| this.copy(&Copy, window, cx)))
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::component::input::Copy, _, cx| {
+                    if let Some(text) = this.selection_for_copy(cx) {
+                        this.copy_selection_to_clipboard(&text, cx);
+                    }
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &gpui_kit::component::input::Paste, window, cx| {
+                    this.paste(&Paste, window, cx)
+                }),
+            )
+            .on_action(cx.listener(
+                |this, _: &gpui_kit::component::input::SelectAll, window, cx| {
+                    this.select_all(&SelectAll, window, cx)
+                },
+            ))
             .on_action(cx.listener(Self::paste))
             .on_action(
                 cx.listener(|this, _: &PasteEscaped, window, cx| this.paste_escaped(window, cx)),
@@ -498,7 +514,7 @@ impl TerminalView {
     }
 
     /// Cmd+C: copy the selection, or send Ctrl-C (interrupt) when nothing
-    /// is selected (`RustTerminalView.copy`). Cmd+X does the same.
+    /// is selected (`RustTerminalView.copy`).
     fn copy(&mut self, _: &Copy, _window: &mut Window, cx: &mut Context<Self>) {
         if let Some(selection) = self.selection_for_copy(cx) {
             self.copy_selection_to_clipboard(&selection, cx);
@@ -616,7 +632,11 @@ impl TerminalView {
         cx: &mut Context<Self>,
     ) {
         match action.0 {
-            TerminalMenuOp::Copy => self.copy(&Copy, window, cx),
+            TerminalMenuOp::Copy => {
+                if let Some(text) = self.selection_for_copy(cx) {
+                    self.copy_selection_to_clipboard(&text, cx)
+                }
+            }
             TerminalMenuOp::Paste => self.paste(&Paste, window, cx),
             TerminalMenuOp::PasteEscaped => self.paste_escaped(window, cx),
             TerminalMenuOp::SelectAll => {
@@ -737,7 +757,11 @@ impl EntityInputHandler for TerminalView {
                 self.apply_local_echo(text.as_bytes(), cx);
                 self.write(text.as_bytes(), cx);
             } else {
-                self.paste_text(text, cx);
+                // System insertions can be credentials, including native Passwords.
+                let bytes =
+                    key_encoding::encode_paste(text, self.session.read(cx).is_bracketed_paste());
+                self.input.line_sensitive = true;
+                self.write_without_broadcast(&bytes, cx);
             }
         }
         cx.notify();

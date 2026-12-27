@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Fixed a macOS freeze while inspecting disabled menu items and released obsolete commands after menu changes.
+- Keyboard Shortcuts supports assigning keys to the tab overview, Merge All Windows, broadcast and update checks. Remapped number-row actions release their old bindings.
+- Edit commands check the focused terminal selection and clipboard. Utility windows no longer create terminals for unrelated commands.
+- Localized new commands and kept macOS AutoFill and detected password entry out of broadcast input.
+- Reorganized the menus around terminal, tab and window tasks. Search open tabs, reopen a specific closed tab, merge windows and see broadcast destinations before sharing input.
+
 ## [0.6.0] - Prepared for release
 
 Chau7 for Apple Silicon now uses Rust and GPUI. Help includes a reading room with links to sources. Remote tabs show SSH hosts, and the proxy keeps optional provider URLs and context identifiers out of startup and transport failure logs.

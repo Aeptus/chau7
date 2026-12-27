@@ -13,7 +13,19 @@ pub(super) fn register_menu_actions(
     div: Stateful<Div>,
     cx: &mut Context<Workspace>,
 ) -> Stateful<Div> {
+    use crate::actions::{ActivateTab, MergeWindows, ReopenById, TabOverview};
     div.on_action(cx.listener(Workspace::on_tab_menu))
+        .on_action(cx.listener(|this, a: &ActivateTab, w, cx| {
+            if this.state.get(a.0).is_some() {
+                this.select_tab(a.0, w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, a: &ReopenById, w, cx| this.reopen_closed(Some(a.0), w, cx)))
+        .on_action(cx.listener(|this, _: &MergeWindows, _, cx| this.merge_windows(cx)))
+        .on_action(cx.listener(|this, _: &TabOverview, w, cx| {
+            this.sync_window_menu(cx);
+            super::palette_window::overview(w, cx)
+        }))
         .on_action(cx.listener(Workspace::on_group_menu))
 }
 
@@ -36,7 +48,9 @@ impl Workspace {
         for color in TabColor::ALL {
             colors = colors.menu(capitalize(color.name()), op(TabMenuOp::SetColor(color)));
         }
-        menu = menu.submenu(crate::l10n::tr("Color"), colors).separator();
+        menu = menu
+            .submenu(crate::l10n::tr("Tab Color…"), colors)
+            .separator();
         if let Some(group) = meta.repo_group_id.clone() {
             if self.state.group_members(&group).len() > 1 {
                 menu = menu
@@ -68,7 +82,7 @@ impl Workspace {
         }
         menu = menu
             .submenu(
-                crate::l10n::tr("Move to Window"),
+                crate::l10n::tr("Move Tab to Window"),
                 self.window_submenu(cx, |index| op(TabMenuOp::MoveToWindow(index))),
             )
             .separator();
@@ -78,7 +92,10 @@ impl Workspace {
             } else {
                 "Exclude from Broadcast"
             };
-            menu = menu.menu(label, op(TabMenuOp::ToggleBroadcastInclusion));
+            menu = menu.menu(
+                crate::l10n::tr(label),
+                op(TabMenuOp::ToggleBroadcastInclusion),
+            );
         }
         menu = menu.menu(crate::l10n::tr("Close Tab"), op(TabMenuOp::Close));
         menu.show(position, window, cx);
@@ -187,11 +204,17 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let id = action.tab;
+        if self.state.get(id).is_none() {
+            return;
+        }
         log::info!("TABBAR menu tab={id} op={:?}", action.op);
         match &action.op {
             TabMenuOp::Rename => self.begin_rename(id, window, cx),
             TabMenuOp::Close => self.request_close_tab(id, window, cx),
             TabMenuOp::ToggleBroadcastInclusion => {
+                if !self.broadcast {
+                    return;
+                }
                 if !self.broadcast_excluded.remove(&id) {
                     self.broadcast_excluded.insert(id);
                 }

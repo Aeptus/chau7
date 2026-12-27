@@ -73,7 +73,7 @@ fn common_bindings(p: &str) -> Vec<KeyBinding> {
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(default_bindings());
-    bind_layout_keys(cx);
+    bind_layout_keys(cx, &[]);
 }
 
 /// The fixed default bindings of this platform (without the
@@ -84,6 +84,9 @@ fn default_bindings() -> Vec<KeyBinding> {
         bindings.extend(macos_bindings());
     } else {
         bindings.extend(other_platform_bindings());
+    }
+    if chau7_next_core::data_root::PRODUCTION_CHANNEL {
+        bindings.retain(|b| !b.action().partial_eq(&SeedDebugTabs));
     }
     bindings
 }
@@ -163,7 +166,7 @@ fn layout_actions() -> Vec<Box<dyn Action>> {
 /// on AZERTY Cmd+& selects tab 1 and Cmd+à resets the size, as in Swift
 /// (`tabNumberForKeyCode`). GPUI's key equivalents map the US key to the
 /// key at the same place in the current layout. Off macOS, Alt+N.
-fn bind_layout_keys(cx: &mut App) {
+fn bind_layout_keys(cx: &mut App, remapped: &[Box<dyn Action>]) {
     let select_mod = if cfg!(target_os = "macos") {
         "cmd"
     } else {
@@ -187,6 +190,11 @@ fn bind_layout_keys(cx: &mut App) {
     }
     load(format!("{}-0", primary()), Box::new(ResetFontSize));
     bindings.extend(tab_bindings());
+    bindings.retain(|binding| {
+        !remapped
+            .iter()
+            .any(|a| binding.action().partial_eq(a.as_ref()))
+    });
     cx.bind_keys(bindings);
 }
 
@@ -225,13 +233,26 @@ fn other_platform_tab_bindings() -> Vec<KeyBinding> {
 /// defaults captured at startup ([`capture_default_keymap`]): a removed or
 /// remapped shortcut stops working at once and nothing accumulates.
 pub fn bind_shortcut_settings(input: &InputSettings, cx: &mut App) {
+    let list = input.shortcuts();
+    let remapped: Vec<_> = shortcuts::changed_from_defaults(&list)
+        .iter()
+        .filter_map(|s| action_for_swift_name(&s.action))
+        .collect();
     if let Some(defaults) = cx.try_global::<DefaultKeymap>() {
-        let defaults = defaults.0.clone();
+        let mut defaults = defaults.0.clone();
+        defaults.retain(|binding| {
+            binding
+                .keystrokes()
+                .iter()
+                .any(|key| matches!(key.key(), "escape" | "enter"))
+                || !remapped
+                    .iter()
+                    .any(|action| binding.action().partial_eq(action.as_ref()))
+        });
         cx.clear_key_bindings();
         cx.bind_keys(defaults);
     }
-    bind_layout_keys(cx);
-    let list = input.shortcuts();
+    bind_layout_keys(cx, &remapped);
     let tabs_customized = shortcuts::changed_from_defaults(&list)
         .iter()
         .any(|s| s.action == "nextTab" || s.action == "previousTab");
@@ -246,6 +267,9 @@ pub fn bind_shortcut_settings(input: &InputSettings, cx: &mut App) {
         .map(|s| (s.config_keys(), s.action))
         .collect();
     bind_custom_keys(&custom, cx);
+    if let Some(data) = cx.try_global::<crate::workspace::AppData>() {
+        cx.set_menus(app_menus(&data.menu_titles));
+    }
 }
 
 /// Default shortcuts on macOS: `Chau7App.swift` (menu key equivalents) and
@@ -262,14 +286,14 @@ fn macos_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-shift-s", ExportText, Some("Workspace")),
         KeyBinding::new("cmd-p", PrintTerminal, Some("Workspace")),
         // Edit.
-        KeyBinding::new("cmd-x", Cut, Some("Terminal")),
+        KeyBinding::new("cmd-?", ShowHelp, None),
+        KeyBinding::new("cmd-shift-?", ShowHelp, None),
         KeyBinding::new("cmd-alt-v", PasteEscaped, Some("Terminal")),
         KeyBinding::new("cmd-shift-g", FindPrevious, Some("Workspace")),
         KeyBinding::new("cmd-e", UseSelectionForFind, Some("Workspace")),
         // Swift handles this one in OverlayWindow.performKeyEquivalent, not in the menu.
         KeyBinding::new("cmd-;", ToggleSnippets, Some("Workspace")),
         KeyBinding::new("cmd-alt-p", ToggleCommandPalette, Some("Workspace")),
-        // Chau7 Next extras that do not collide with a Swift shortcut.
         KeyBinding::new("cmd-shift-p", ToggleCommandPalette, Some("Workspace")),
         // The palette is its own window: the same keys close it there.
         KeyBinding::new("cmd-alt-p", ToggleCommandPalette, Some("Palette")),
@@ -361,6 +385,16 @@ pub fn action_for_swift_name(name: &str) -> Option<Box<dyn Action>> {
         "newWindow" => Box::new(NewWindow),
         "debugConsole" => Box::new(ToggleDebugConsole),
         "openTextEditor" => Box::new(OpenTextEditor),
+        "closePane" => Box::new(ClosePane),
+        "commandPalette" => Box::new(ToggleCommandPalette),
+        "tabOverview" => Box::new(TabOverview),
+        "mergeWindows" => Box::new(MergeWindows),
+        "checkUpdates" => Box::new(CheckUpdates),
+        "keyboardShortcuts" => Box::new(ShowKeyboardShortcuts),
+        "minimalMode" => Box::new(ToggleMinimalMode),
+        "clearScreen" => Box::new(ClearScreen),
+        "showHelp" => Box::new(ShowHelp),
+        "closeOtherTabs" => Box::new(CloseOtherTabs),
         other => {
             let n = other.strip_prefix("selectTab")?.parse::<usize>().ok()?;
             Box::new(SelectTabNumber(n))
@@ -596,7 +630,8 @@ mod tests {
             ("cmd-shift-o", "ShowSshManager"),
             ("cmd-shift-s", "ExportText"),
             ("cmd-p", "PrintTerminal"),
-            ("cmd-x", "Cut"),
+            ("cmd-?", "ShowHelp"),
+            ("cmd-shift-p", "ToggleCommandPalette"),
             ("cmd-c", "Copy"),
             ("cmd-v", "Paste"),
             ("cmd-alt-v", "PasteEscaped"),
@@ -717,6 +752,16 @@ mod tests {
 
             bind_shortcut_settings(&InputSettings::default(), cx);
             assert!(bound(cx).is_empty());
+            input.keybindings = vec![("cmd+shift+u".into(), "zoomReset".into())];
+            bind_shortcut_settings(&input, cx);
+            assert_eq!(
+                cx.key_bindings()
+                    .borrow()
+                    .bindings()
+                    .filter(|b| b.action().partial_eq(&ResetFontSize))
+                    .count(),
+                1
+            );
         });
     }
 

@@ -37,6 +37,7 @@ mod font;
 mod hover_card;
 mod keys;
 pub(crate) mod mcp;
+mod menu_state;
 mod menus;
 #[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
 mod native_accessibility_fixture;
@@ -781,6 +782,9 @@ impl Workspace {
                 }
             }
         });
+        if self.broadcast {
+            self.broadcast_excluded.insert(id);
+        }
         self.entries.insert(
             id,
             TabEntry {
@@ -820,21 +824,6 @@ impl Workspace {
             selected,
             bounds,
         })
-    }
-
-    /// Keep Window > Select Tab in step with this window's tabs.
-    fn sync_window_menu(&self, cx: &mut Context<Self>) {
-        let titles: Vec<String> = self
-            .state
-            .tabs()
-            .iter()
-            .map(|t| self.tab_title(t.id, cx))
-            .collect();
-        if cx.global::<AppData>().menu_titles == titles {
-            return;
-        }
-        cx.global_mut::<AppData>().menu_titles = titles.clone();
-        cx.defer(move |cx| cx.set_menus(crate::actions::app_menus(&titles)));
     }
 
     /// Names of the processes running in any tab of this window.
@@ -1311,9 +1300,17 @@ impl Workspace {
     /// `reopenClosedTab`: the last closed tab comes back at its position
     /// with its title, color, directory, split layout, scrollback and AI
     /// session resume, under the same tab UUID.
-    fn reopen_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn reopen_closed(
+        &mut self,
+        uuid: Option<uuid::Uuid>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let new_id = AppData::next_tab_id(cx);
-        let Some(entry) = self.state.reopen_closed(new_id) else {
+        let Some(entry) = (match uuid {
+            Some(id) => self.state.reopen_by_id(new_id, id),
+            None => self.state.reopen_closed(new_id),
+        }) else {
             return;
         };
         if let Some(meta) = self.state.get_mut(new_id) {
@@ -1648,12 +1645,12 @@ fn register_tab_actions(div: Stateful<Div>, cx: &mut Context<Workspace>) -> Stat
             this.request_close_tab(id, window, cx);
         }
     }))
-    .on_action(cx.listener(|this, _: &ToggleBroadcast, _, cx| {
-        this.broadcast = !this.broadcast;
-        log::info!("broadcast mode: {}", this.broadcast);
-        cx.notify();
-    }))
-    .on_action(cx.listener(|this, _: &ReopenClosedTab, window, cx| this.reopen_closed(window, cx)))
+    .on_action(
+        cx.listener(|this, _: &ToggleBroadcast, window, cx| this.toggle_broadcast(window, cx)),
+    )
+    .on_action(
+        cx.listener(|this, _: &ReopenClosedTab, window, cx| this.reopen_closed(None, window, cx)),
+    )
     .on_action(
         cx.listener(|this, _: &CloseOtherTabs, window, cx| this.close_other_tabs(window, cx)),
     )

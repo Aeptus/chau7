@@ -1729,18 +1729,26 @@ impl Render for EditorPane {
             .map(|pane| {
                 #[cfg(target_os = "macos")]
                 let pane = pane
-                    .on_action(cx.listener(|this, _: &crate::actions::Cut, _, cx| {
-                        this.native_menu_command(native_markdown::MenuCommand::Cut, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &crate::actions::Copy, _, cx| {
-                        this.native_menu_command(native_markdown::MenuCommand::Copy, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &crate::actions::Paste, _, cx| {
-                        this.native_menu_command(native_markdown::MenuCommand::Paste, cx)
-                    }))
-                    .on_action(cx.listener(|this, _: &crate::actions::SelectAll, _, cx| {
-                        this.native_menu_command(native_markdown::MenuCommand::SelectAll, cx)
-                    }))
+                    .on_action(
+                        cx.listener(|this, _: &gpui_kit::component::input::Cut, _, cx| {
+                            this.native_menu_command(native_markdown::MenuCommand::Cut, cx)
+                        }),
+                    )
+                    .on_action(
+                        cx.listener(|this, _: &gpui_kit::component::input::Copy, _, cx| {
+                            this.native_menu_command(native_markdown::MenuCommand::Copy, cx)
+                        }),
+                    )
+                    .on_action(
+                        cx.listener(|this, _: &gpui_kit::component::input::Paste, _, cx| {
+                            this.native_menu_command(native_markdown::MenuCommand::Paste, cx)
+                        }),
+                    )
+                    .on_action(cx.listener(
+                        |this, _: &gpui_kit::component::input::SelectAll, _, cx| {
+                            this.native_menu_command(native_markdown::MenuCommand::SelectAll, cx)
+                        },
+                    ))
                     .on_action(
                         cx.listener(|this, _: &crate::actions::ToggleSearch, _, cx| {
                             this.native_menu_command(native_markdown::MenuCommand::Find, cx)

@@ -58,5 +58,7 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &ReportIssue, cx| report_window::open(cx));
     cx.on_action(|_: &ShowChangedFiles, cx| changed_files::open(cx));
     // The Feature Profiler of Swift is the Perf tab here.
-    cx.on_action(|_: &ShowFeatureProfiler, cx| console::open(Some(Tab::Perf), cx));
+    if !chau7_next_core::data_root::PRODUCTION_CHANNEL {
+        cx.on_action(|_: &ShowFeatureProfiler, cx| console::open(Some(Tab::Perf), cx));
+    }
 }

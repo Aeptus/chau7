@@ -504,7 +504,16 @@ impl TabsState {
     /// original index (clamped), selected. The caller recreates the session
     /// using `directory`. The reopened tab gets `new_id`.
     pub fn reopen_closed(&mut self, new_id: TabId) -> Option<ClosedTab> {
-        let mut entry = self.closed.pop()?;
+        let uuid = self.closed.last()?.meta.uuid;
+        self.reopen_by_id(new_id, uuid)
+    }
+
+    pub fn reopen_by_id(&mut self, new_id: TabId, uuid: uuid::Uuid) -> Option<ClosedTab> {
+        let index = self
+            .closed
+            .iter()
+            .rposition(|entry| entry.meta.uuid == uuid)?;
+        let mut entry = self.closed.remove(index);
         entry.meta.id = new_id;
         let index = entry.original_index.min(self.tabs.len());
         self.tabs.insert(index, entry.meta.clone());
@@ -1000,6 +1009,19 @@ mod tests {
         assert_eq!(s.get(7).unwrap().custom_title, None);
         assert_eq!(s.closed_count(), 0);
         assert!(!s.replace(1, TabMeta::new(8, TabColor::Blue)));
+    }
+
+    #[test]
+    fn reopen_specific_preserves_newer_entries() {
+        let mut s = state_with(4);
+        let id = s.get(2).unwrap().uuid;
+        s.close(2, None);
+        s.close(3, None);
+        assert_eq!(s.reopen_by_id(20, id).unwrap().meta.uuid, id);
+        assert!(s.reopen_by_id(21, id).is_none());
+        assert_eq!(s.closed_count(), 1);
+        assert!(s.reopen_closed(22).is_some());
+        assert_eq!(s.closed_count(), 0);
     }
 
     #[test]

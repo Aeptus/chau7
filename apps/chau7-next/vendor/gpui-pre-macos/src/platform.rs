@@ -201,7 +201,8 @@ pub(crate) struct MacPlatformState {
     menu_command: Option<MenuCommandCallback>,
     validate_menu_command: Option<ValidateMenuCommandCallback>,
     will_open_menu: Option<Box<dyn FnMut()>>,
-    menu_actions: Vec<Box<dyn Action>>,
+    menu_actions: MenuActions,
+    dock_actions: MenuActions,
     open_urls: Option<Box<dyn FnMut(Vec<String>)>>,
     finish_launching: Option<Box<dyn FnOnce()>>,
     dock_menu: Option<id>,
@@ -293,6 +294,7 @@ impl MacPlatform {
             validate_menu_command: None,
             will_open_menu: None,
             menu_actions: Default::default(),
+            dock_actions: Default::default(),
             open_urls: None,
             finish_launching: None,
             dock_menu: None,
@@ -314,7 +316,7 @@ impl MacPlatform {
         &self,
         menus: &Vec<Menu>,
         delegate: id,
-        actions: &mut Vec<Box<dyn Action>>,
+        actions: &mut MenuActions,
         keymap: &Keymap,
     ) -> id {
         unsafe {
@@ -341,7 +343,16 @@ impl MacPlatform {
                 menu_item.setSubmenu_(menu);
                 application_menu.addItem_(menu_item);
 
-                if menu_config.name == "Window" {
+                let contains = |role: &str| {
+                    menu_config.items.iter().any(
+                        |entry| matches!(entry, MenuItem::Action{action,..} if action.name()==role),
+                    )
+                };
+                if contains("chau7::ShowHelp") {
+                    let app: id = msg_send![APP_CLASS, sharedApplication];
+                    let _: () = msg_send![app, setHelpMenu: menu];
+                }
+                if menu_config.name == "Window" || contains("chau7::BringAllToFront") {
                     let app: id = msg_send![APP_CLASS, sharedApplication];
                     app.setWindowsMenu_(menu);
                 }
@@ -355,7 +366,7 @@ impl MacPlatform {
         &self,
         menu_items: Vec<MenuItem>,
         delegate: id,
-        actions: &mut Vec<Box<dyn Action>>,
+        actions: &mut MenuActions,
         keymap: &Keymap,
     ) -> id {
         unsafe {
@@ -377,7 +388,7 @@ impl MacPlatform {
     unsafe fn create_menu_item(
         item: &MenuItem,
         delegate: id,
-        actions: &mut Vec<Box<dyn Action>>,
+        actions: &mut MenuActions,
         keymap: &Keymap,
     ) -> id {
         static DEFAULT_CONTEXT: OnceLock<Vec<KeyContext>> = OnceLock::new();
@@ -397,6 +408,7 @@ impl MacPlatform {
                     // https://github.com/zed-industries/zed/issues/23621
                     let keystrokes = keymap
                         .bindings_for_action(action.as_ref())
+                        .rev()
                         .find_or_first(|binding| {
                             binding.predicate().is_none_or(|predicate| {
                                 predicate.eval(DEFAULT_CONTEXT.get_or_init(|| {
@@ -490,9 +502,14 @@ impl MacPlatform {
                     }
                     item.setEnabled_(if *disabled { NO } else { YES });
 
-                    let tag = actions.len() as NSInteger;
+                    let tag: NSInteger = if *disabled {
+                        0
+                    } else {
+                        let tag = next_menu_tag();
+                        actions.insert(tag, action.boxed_clone());
+                        tag
+                    };
                     let _: () = msg_send![item, setTag: tag];
-                    actions.push(action.boxed_clone());
                     item
                 }
                 MenuItem::Submenu(Menu {
@@ -1193,10 +1210,9 @@ impl Platform for MacPlatform {
     fn set_menus(&self, menus: Vec<Menu>, keymap: &Keymap) {
         unsafe {
             let app: id = msg_send![APP_CLASS, sharedApplication];
-            let mut state = self.0.lock();
-            let actions = &mut state.menu_actions;
-            let menu = self.create_menu_bar(&menus, NSWindow::delegate(app), actions, keymap);
-            drop(state);
+            let mut actions = MenuActions::default();
+            let menu = self.create_menu_bar(&menus, NSWindow::delegate(app), &mut actions, keymap);
+            self.0.lock().menu_actions = actions;
             app.setMainMenu_(menu);
         }
         self.0.lock().menus = Some(menus.into_iter().map(|menu| menu.owned()).collect());
@@ -1209,9 +1225,10 @@ impl Platform for MacPlatform {
     fn set_dock_menu(&self, menu: Vec<MenuItem>, keymap: &Keymap) {
         unsafe {
             let app: id = msg_send![APP_CLASS, sharedApplication];
+            let mut actions = MenuActions::default();
+            let new = self.create_dock_menu(menu, NSWindow::delegate(app), &mut actions, keymap);
             let mut state = self.0.lock();
-            let actions = &mut state.menu_actions;
-            let new = self.create_dock_menu(menu, NSWindow::delegate(app), actions, keymap);
+            state.dock_actions = actions;
             if let Some(old) = state.dock_menu.replace(new) {
                 CFRelease(old as _)
             }
@@ -1540,16 +1557,27 @@ extern "C" fn open_urls(this: &mut Object, _: Sel, _: id, urls: id) {
     }
 }
 
+// AppKit can still validate a stale item while replacing its menu. Never
+// recycle a tag into a different action or hold the lock during callbacks.
+type MenuActions = std::collections::HashMap<NSInteger, Box<dyn Action>>;
+fn next_menu_tag() -> NSInteger {
+    static NEXT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as NSInteger
+}
+
 extern "C" fn handle_menu_item(this: &mut Object, _: Sel, item: id) {
     unsafe {
         let platform = get_mac_platform(this);
         let mut lock = platform.0.lock();
         if let Some(mut callback) = lock.menu_command.take() {
             let tag: NSInteger = msg_send![item, tag];
-            let index = tag as usize;
-            if let Some(action) = lock.menu_actions.get(index) {
-                let action = action.boxed_clone();
-                drop(lock);
+            let action = lock
+                .menu_actions
+                .get(&tag)
+                .or_else(|| lock.dock_actions.get(&tag))
+                .map(|a| a.boxed_clone());
+            drop(lock);
+            if let Some(action) = action {
                 callback(&*action);
             }
             platform.0.lock().menu_command.get_or_insert(callback);
@@ -1564,10 +1592,13 @@ extern "C" fn validate_menu_item(this: &mut Object, _: Sel, item: id) -> bool {
         let mut lock = platform.0.lock();
         if let Some(mut callback) = lock.validate_menu_command.take() {
             let tag: NSInteger = msg_send![item, tag];
-            let index = tag as usize;
-            if let Some(action) = lock.menu_actions.get(index) {
-                let action = action.boxed_clone();
-                drop(lock);
+            let action = lock
+                .menu_actions
+                .get(&tag)
+                .or_else(|| lock.dock_actions.get(&tag))
+                .map(|a| a.boxed_clone());
+            drop(lock);
+            if let Some(action) = action {
                 result = callback(action.as_ref());
             }
             platform

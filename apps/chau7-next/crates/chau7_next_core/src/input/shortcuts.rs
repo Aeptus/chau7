@@ -121,6 +121,15 @@ pub fn default_shortcuts() -> Vec<KeyboardShortcut> {
     use KeyboardShortcut as S;
     vec![
         S::new("newTab", "t", &["cmd"]),
+        S::new("closeWindow", "w", &["cmd", "shift"]),
+        S::new("closeOtherTabs", "w", &["cmd", "opt"]),
+        S::new("reopenClosedTab", "t", &["cmd", "shift"]),
+        S::new("commandPalette", "p", &["cmd", "shift"]),
+        S::new("closePane", "w", &["cmd", "ctrl"]),
+        S::new("keyboardShortcuts", "/", &["cmd"]),
+        S::new("minimalMode", "m", &["cmd", "shift"]),
+        S::new("clearScreen", "k", &["cmd"]),
+        S::new("addBookmark", "b", &["cmd"]),
         S::new("closeTab", "w", &["cmd"]),
         S::new("find", "f", &["cmd"]),
         S::new("findNext", "g", &["cmd"]),
@@ -255,6 +264,16 @@ pub fn canonical_action(name: &str) -> &str {
 
 /// `KeyAction` raw values, in Swift order.
 pub const KEY_ACTIONS: &[&str] = &[
+    "closePane",
+    "commandPalette",
+    "tabOverview",
+    "mergeWindows",
+    "checkUpdates",
+    "keyboardShortcuts",
+    "minimalMode",
+    "clearScreen",
+    "showHelp",
+    "closeOtherTabs",
     "newTab",
     "closeTab",
     "reopenClosedTab",
@@ -368,30 +387,71 @@ pub fn action_display_name(action: &str) -> String {
 
 /// Groups of the Keyboard Shortcuts window (`KeyboardShortcutsEditorView`).
 pub const EDITOR_GROUPS: &[(&str, &[&str])] = &[
+    ("Chau7", &["checkUpdates"]),
     (
-        "Tabs",
-        &["newTab", "closeTab", "nextTab", "previousTab", "renameTab"],
+        "File",
+        &[
+            "newWindow",
+            "newTab",
+            "reopenClosedTab",
+            "closePane",
+            "closeTab",
+            "closeOtherTabs",
+            "closeWindow",
+        ],
     ),
     (
         "Edit",
         &[
             "copy",
             "paste",
+            "selectAll",
             "find",
             "findNext",
             "findPrevious",
-            "snippets",
+            "showClipboardHistory",
         ],
     ),
-    ("View", &["zoomIn", "zoomOut", "zoomReset", "clear"]),
     (
-        "Window",
+        "View",
         &[
-            "newWindow",
+            "commandPalette",
+            "zoomIn",
+            "zoomOut",
+            "zoomReset",
+            "minimalMode",
+            "openTextEditor",
+            "showChangedFiles",
+            "toggleFullscreen",
+        ],
+    ),
+    (
+        "Terminal",
+        &[
             "splitHorizontal",
             "splitVertical",
-            "openTextEditor",
+            "previousInputLine",
+            "nextInputLine",
+            "snippets",
+            "addBookmark",
+            "showBookmarks",
+            "clearScreen",
+            "clear",
+            "toggleBroadcast",
+        ],
+    ),
+    (
+        "Tabs",
+        &["tabOverview", "previousTab", "nextTab", "renameTab"],
+    ),
+    ("Window", &["mergeWindows"]),
+    (
+        "Help",
+        &[
+            "showHelp",
+            "keyboardShortcuts",
             "debugConsole",
+            "refreshTabBar",
         ],
     ),
 ];
