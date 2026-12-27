@@ -37,7 +37,7 @@ impl Clone for PaletteCommand {
     }
 }
 
-pub(in crate::workspace) fn commands(window: &Window, cx: &App) -> Vec<PaletteCommand> {
+pub(in crate::workspace) fn commands(window: &Window, cx: &mut App) -> Vec<PaletteCommand> {
     let state = &cx.global::<AppData>().menu_titles;
     let mut menus = app_menus(state);
     if cfg!(target_os = "macos") {
@@ -65,7 +65,8 @@ pub(in crate::workspace) fn commands(window: &Window, cx: &App) -> Vec<PaletteCo
         crate::actions::menus::visit(menu.items, "", &mut |title, action, disabled| {
             if disabled
                 || action.partial_eq(&ToggleCommandPalette)
-                || !window.is_action_available(action.as_ref(), cx)
+                || (!window.is_action_available(action.as_ref(), cx)
+                    && !cx.is_action_available(action.as_ref()))
             {
                 return;
             }

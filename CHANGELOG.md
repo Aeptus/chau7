@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Localized new commands and kept macOS AutoFill and detected password entry out of broadcast input.
 - Reorganized the menus around terminal, tab and window tasks. Search open tabs, reopen a specific closed tab, merge windows and see broadcast destinations before sharing input.
 
 ## [0.6.0] - Prepared for release

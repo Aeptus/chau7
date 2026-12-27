@@ -369,7 +369,7 @@ fn localize_menus(menus: Vec<Menu>, lang: chau7_next_core::l10n::Lang) -> Vec<Me
     menus.into_iter().map(|m| menu(m, lang, true)).collect()
 }
 
-pub(super) fn visit(
+pub(crate) fn visit(
     items: Vec<MenuItem>,
     prefix: &str,
     callback: &mut impl FnMut(String, Box<dyn Action>, bool),

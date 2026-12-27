@@ -757,7 +757,11 @@ impl EntityInputHandler for TerminalView {
                 self.apply_local_echo(text.as_bytes(), cx);
                 self.write(text.as_bytes(), cx);
             } else {
-                self.paste_text(text, cx);
+                // System insertions can be credentials, including native Passwords.
+                let bytes =
+                    key_encoding::encode_paste(text, self.session.read(cx).is_bracketed_paste());
+                self.input.line_sensitive = true;
+                self.write_without_broadcast(&bytes, cx);
             }
         }
         cx.notify();

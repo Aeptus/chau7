@@ -48,7 +48,9 @@ impl Workspace {
         for color in TabColor::ALL {
             colors = colors.menu(capitalize(color.name()), op(TabMenuOp::SetColor(color)));
         }
-        menu = menu.submenu(crate::l10n::tr("Color"), colors).separator();
+        menu = menu
+            .submenu(crate::l10n::tr("Tab Color…"), colors)
+            .separator();
         if let Some(group) = meta.repo_group_id.clone() {
             if self.state.group_members(&group).len() > 1 {
                 menu = menu
@@ -80,7 +82,7 @@ impl Workspace {
         }
         menu = menu
             .submenu(
-                crate::l10n::tr("Move to Window"),
+                crate::l10n::tr("Move Tab to Window"),
                 self.window_submenu(cx, |index| op(TabMenuOp::MoveToWindow(index))),
             )
             .separator();
@@ -90,7 +92,10 @@ impl Workspace {
             } else {
                 "Exclude from Broadcast"
             };
-            menu = menu.menu(label, op(TabMenuOp::ToggleBroadcastInclusion));
+            menu = menu.menu(
+                crate::l10n::tr(label),
+                op(TabMenuOp::ToggleBroadcastInclusion),
+            );
         }
         menu = menu.menu(crate::l10n::tr("Close Tab"), op(TabMenuOp::Close));
         menu.show(position, window, cx);
@@ -207,6 +212,9 @@ impl Workspace {
             TabMenuOp::Rename => self.begin_rename(id, window, cx),
             TabMenuOp::Close => self.request_close_tab(id, window, cx),
             TabMenuOp::ToggleBroadcastInclusion => {
+                if !self.broadcast {
+                    return;
+                }
                 if !self.broadcast_excluded.remove(&id) {
                     self.broadcast_excluded.insert(id);
                 }
