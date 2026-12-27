@@ -320,14 +320,14 @@ jobs:
             export HOME="$(mktemp -d "$RUNNER_TEMP/chau7-cli.XXXXXXXX")"
             installer="$PWD/target/production-candidate/Chau7.app/Contents/Resources/install-chau7-cli.sh"
             cd "$HOME"
-            "$installer"
-            "$installer"
+            /bin/bash "$installer"
+            /bin/bash "$installer"
             cli="$HOME/.local/bin/chau7"
             test "$("$cli" --version)" = "Chau7 CLI $RELEASE_VERSION"
             "$cli" skills list | grep 'bundled valid'
             mv "$cli" "$HOME/original-link"
             echo preserved > "$cli"
-            if "$installer"; then exit 1; fi
+            if /bin/bash "$installer"; then exit 1; fi
             test "$(cat "$cli")" = preserved
           )
           tar -C target/production-candidate -czf "$RUNNER_TEMP/Chau7-Production-local-macOS-arm64.tar.gz" \

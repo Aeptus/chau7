@@ -22,6 +22,8 @@ See the [migration and rollback guide](https://github.com/Aeptus/chau7/blob/v0.6
 
 ## [0.6.0 development history]
 
+- Production packages now check the executable inventory before signing. The CLI installer runs through Bash and stays outside the five executable files tracked by the updater.
+
 - Parallel reading room CLI tests now use unique temporary directories to prevent intermittent setup failures on macOS.
 
 - The macOS updater can acknowledge multiple Codex panes without session IDs. Each requires its own tab and pane ID on every run.
