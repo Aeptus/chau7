@@ -116,6 +116,11 @@ impl Library {
         })
     }
 
+    /// The same repository used by both the reader and its operator controls.
+    pub fn repository_root(&self) -> &std::path::Path {
+        &self.root
+    }
+
     /// Call on a background worker. Every page is bound to the initial generation.
     pub fn fetch(&self, query: Query, cancel: &Cancellation) -> Result<Page, Failure> {
         let start = std::time::Instant::now();

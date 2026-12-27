@@ -474,3 +474,8 @@ The starting tree includes all eight reconciled drafts. Locations below refer to
 
 - A · apps/chau7-next/crates/chau7_next/src/views/help_window/reader.rs:163–171 clones a pinned query and overwrites that same revision on every reply, even for history traversal. Pin the displayed query once and clone it only on insertion. Keep optional diagnostic values, guest state, and the first-page compatibility case. Proxy task.go:425–445 already uses validated aggregate values.
 - B–D · The redundant repin was caught at line 164 in 46 ms. The revised gate passed in 75 ms. The reader harness, 27 service fixtures, formatting, Ruff and desktop graph checks passed. The history limit, ordering, persistence, pending-read cancellation and page revision are unchanged.
+
+#### #14 · Layers
+
+- A · apps/chau7-next/crates/chau7_next/src/views/help_window/reader.rs:49–54 rereads CHAU7_KNOWLEDGE_ROOT after core Library::configured validated the path. Separate reads can disagree about which repository owns saved state. Reviewed design uses a borrowed repository path on the internal desktop Library. The UI passes it to persistence and has no independent authority over the root. Preserve DataRoot and all public SDK and protocol interfaces. Core remains independent of GPUI and the CLI stays in its adapter.
+- B–D · The new reader check rejected the second root lookup in 49 ms. Boundary checks passed in 45 ms and native layering in 83 ms. All 27 service fixtures, including Worker cycles and root escapes, passed alongside the focused reader suite and Clippy. Reviewed dependency direction and lifetime of the borrowed path. No new dependency or changed key encoding.

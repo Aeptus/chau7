@@ -62,6 +62,13 @@ reader = app / "views/help_window/reader"
 rules.append(
     (
         reader.with_suffix(".rs"),
+        r"\bCHAU7_KNOWLEDGE_ROOT\b|\bCommand::new\(",
+        "obtain the repository and transport from the configured library",
+    )
+)
+rules.append(
+    (
+        reader.with_suffix(".rs"),
         r"let\s+mut\s+(\w+)\s*=\s*page\.query\.clone\(\);\s*\1\.revision\s*=",
         "reuse the pinned page query when recording history",
     )
