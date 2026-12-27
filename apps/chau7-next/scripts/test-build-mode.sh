@@ -322,6 +322,8 @@ sed "s|/usr/bin/xcrun|$FAKE_BIN/xcrun|" "$APP_ROOT/scripts/bundle-macos.sh" > "$
 chmod 755 "$FIXTURE_APP/scripts/bundle-macos.sh"
 cp "$APP_ROOT/../../LICENSE" "$APP_ROOT/../../THIRD_PARTY_NOTICES.md" "$FIXTURE_ROOT/"
 cp "$APP_ROOT/scripts/build-mode.sh" "$FIXTURE_APP/scripts/build-mode.sh"
+cp "$APP_ROOT/scripts/install-chau7-cli.sh" "$FIXTURE_APP/scripts/"
+cp "$APP_ROOT/resources/licenses/dependencies.txt" "$FIXTURE_APP/resources/licenses/"
 cp "$APP_ROOT/scripts/install-chau7-next-cli.sh" "$FIXTURE_APP/scripts/install-chau7-next-cli.sh"
 printf 'version = "0.1.0"\n' > "$FIXTURE_APP/Cargo.toml"
 printf 'fixture skill\n' > "$FIXTURE_APP/resources/skills/chau7-next-build/SKILL.md"
@@ -382,6 +384,7 @@ run_fake_bundle() {
   # Bundling must preserve both upstream license notices and their provenance.
   local notice
   local licenses="$output_dir/$app_name.app/Contents/Resources/licenses"
+  cmp "$APP_ROOT/resources/licenses/dependencies.txt" "$licenses/dependencies.txt" || fail "bundled dependency notices differ"
   for notice in LICENSE THIRD_PARTY_NOTICES.md; do
     cmp "$FIXTURE_ROOT/$notice" "$licenses/$notice" || fail "bundled notice differs: $notice"
   done
@@ -453,6 +456,7 @@ assert info["CFBundleShortVersionString"] == manifest["version"]
 assert info["CFBundleVersion"] == manifest["buildNumber"]
 installer = bundle / "Contents/Resources/install-chau7-next-cli.sh"
 assert installer.exists() == (channel == "next")
+assert (bundle / "Contents/Resources/install-chau7-cli.sh").exists() == (channel == "production")
 if mode == "fast":
     assert manifest["rustDsym"] is None
     symbols = manifest["rustSymbols"]

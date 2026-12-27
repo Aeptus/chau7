@@ -2,6 +2,8 @@
 
 This repository contains third-party code and third-party-derived code that is shipped or maintained as part of Chau7.
 
+The [Apple Silicon dependency inventory](apps/chau7-next/resources/licenses/dependencies.txt) lists package versions, source references and license texts. The macOS bundle ships the same file under `Contents/Resources/licenses/`. Review it whenever the production Cargo tree or either Go helper changes.
+
 ### Ondine / native Mermaid previews
 
 Chau7 links the MIT-licensed Rust compiler from <https://github.com/wevm/ondine>, pinned to commit `6a1586e5af980e67c104239593ae931837157b8b`. Ondine contains MIT-licensed code derived from Pele by kepano (<https://github.com/obsidianmd/pele>).

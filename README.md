@@ -62,6 +62,18 @@ brew install --cask chau7
 
 Or grab the DMG from the [latest release](https://github.com/aeptus/chau7/releases/latest). Check the release notes for the version and upgrade instructions.
 
+## Command-line tools
+
+After moving Chau7 0.6.0 or later to Applications, run these commands in Terminal to install and check the optional skills CLI.
+
+```bash
+/bin/bash /Applications/Chau7.app/Contents/Resources/install-chau7-cli.sh
+~/.local/bin/chau7 --version
+~/.local/bin/chau7 skills list
+```
+
+The installer creates a link in `~/.local/bin` and refuses to replace an existing command. Check `type -a chau7` if another launcher appears first on your PATH. The link follows future app updates at the same location.
+
 ## Build
 
 ```bash

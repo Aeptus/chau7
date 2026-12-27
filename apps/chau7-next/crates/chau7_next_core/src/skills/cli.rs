@@ -1,6 +1,6 @@
-//! All current Swift skill commands, using only Next ownership and state.
+//! Skill commands for the production and isolated development channels.
 use super::{installer, manifest, models::*, targets, validator};
-use crate::data_root::{DataRoot, HOME_ROOT_ENV};
+use crate::data_root::{APP_NAME, DataRoot, HOME_ROOT_ENV, PRODUCTION_CHANNEL};
 use std::{
     collections::HashMap,
     io,
@@ -56,9 +56,10 @@ impl Runner {
     pub fn run(&self, args: &[String]) -> Result {
         match args.first().map(String::as_str) {
             None | Some("-h" | "--help" | "help") => Result::success(usage()),
-            Some("--version" | "version") => {
-                Result::success(format!("Chau7 Next CLI {}\n", env!("CARGO_PKG_VERSION")))
-            }
+            Some("--version" | "version") => Result::success(format!(
+                "{APP_NAME} CLI {}\n",
+                option_env!("CHAU7_CLI_VERSION").unwrap_or(env!("CARGO_PKG_VERSION"))
+            )),
             Some("skills") => match args.get(1).map(String::as_str) {
                 None | Some("-h" | "--help" | "help") => Result::success(skills_usage()),
                 Some(
@@ -290,9 +291,9 @@ impl Runner {
             .max()
             .unwrap_or(0);
         let title = match command {
-            "list" | "doctor" => "Chau7 Next Skills".to_string(),
+            "list" | "doctor" => format!("{APP_NAME} Skills"),
             other => format!(
-                "Chau7 Next Skills {}",
+                "{APP_NAME} Skills {}",
                 match other {
                     "validate" => "Validate",
                     "install" => "Install",
@@ -424,10 +425,12 @@ impl Runner {
                                         | InstallState::UnmanagedConflict
                                 ));
                         let result = if should_run {
-                            let mut options = installer::Options::for_root(&DataRoot::with_home(
-                                opts.home.clone(),
-                                true,
-                            ));
+                            let mut options =
+                                installer::Options::for_root(&DataRoot::with_channel(
+                                    opts.home.clone(),
+                                    true,
+                                    PRODUCTION_CHANNEL,
+                                ));
                             options.force = opts.force;
                             Some(installer::install(source, &target, &detection, &options)?)
                         } else {
@@ -508,12 +511,27 @@ fn repository_root(start: &Path) -> PathBuf {
 }
 fn usage() -> String {
     format!(
-        "Chau7 Next CLI\n\nUsage:\n  chau7-next skills <command>\n  chau7-next-cli skills <command>\n\n{}",
+        "{APP_NAME} CLI\n\nUsage:\n  {} skills <command>\n\n{}",
+        if PRODUCTION_CHANNEL {
+            "chau7"
+        } else {
+            "chau7-next-cli"
+        },
         skills_usage()
     )
 }
 fn skills_usage() -> String {
-    "Skills commands:\n  chau7-next skills list [--scope user|repo] [--source-root PATH] [--repo PATH]\n  chau7-next skills doctor [--scope user|repo] [--source-root PATH] [--home PATH] [--repo PATH]\n  chau7-next skills install [skill-id|all] [--scope user|repo] [--provider claude|codex|all] [--home PATH] [--repo PATH] [--force]\n  chau7-next skills update [skill-id|all] [--scope user|repo] [--provider claude|codex|all] [--home PATH] [--repo PATH]\n  chau7-next skills uninstall [skill-id|all] [--scope user|repo] [--provider claude|codex|all] [--home PATH] [--repo PATH] [--force]\n  chau7-next skills validate [skill-id|all|PATH] [--scope user|repo] [--source-root PATH] [--repo PATH]\n  chau7-next skills diff [skill-id|all] [--scope user|repo] [--provider claude|codex|all] [--home PATH] [--repo PATH]\n  chau7-next skills sync [skill-id|all] [--scope user|repo] [--provider claude|codex|all] [--home PATH] [--repo PATH] [--force]\n\nDirect binary form:\n  chau7-next-cli skills <command>\n\nRepo scope defaults:\n  source: <repo>/.chau7/skills/<skill-id> (read only)\n  targets: <repo>/.claude/skills/<skill-id>, <repo>/.codex/skills/<skill-id>\n\nNext state overrides: CHAU7_NEXT_HOME, CHAU7_NEXT_HOME_ROOT, CHAU7_NEXT_REPO_ROOT, CHAU7_NEXT_SKILLS_SOURCE_ROOT.\n".into()
+    let help = "Skills commands:\n  chau7-next skills list [--scope user|repo] [--source-root PATH] [--repo PATH]\n  chau7-next skills doctor [--scope user|repo] [--source-root PATH] [--home PATH] [--repo PATH]\n  chau7-next skills install [skill-id|all] [--scope user|repo] [--provider claude|codex|all] [--home PATH] [--repo PATH] [--force]\n  chau7-next skills update [skill-id|all] [--scope user|repo] [--provider claude|codex|all] [--home PATH] [--repo PATH]\n  chau7-next skills uninstall [skill-id|all] [--scope user|repo] [--provider claude|codex|all] [--home PATH] [--repo PATH] [--force]\n  chau7-next skills validate [skill-id|all|PATH] [--scope user|repo] [--source-root PATH] [--repo PATH]\n  chau7-next skills diff [skill-id|all] [--scope user|repo] [--provider claude|codex|all] [--home PATH] [--repo PATH]\n  chau7-next skills sync [skill-id|all] [--scope user|repo] [--provider claude|codex|all] [--home PATH] [--repo PATH] [--force]\n\nDirect binary form:\n  chau7-next-cli skills <command>\n\nRepo scope defaults:\n  source: <repo>/.chau7/skills/<skill-id> (read only)\n  targets: <repo>/.claude/skills/<skill-id>, <repo>/.codex/skills/<skill-id>\n\nNext state overrides: CHAU7_NEXT_HOME, CHAU7_NEXT_HOME_ROOT, CHAU7_NEXT_REPO_ROOT, CHAU7_NEXT_SKILLS_SOURCE_ROOT.\n";
+    if PRODUCTION_CHANNEL {
+        help.replace("chau7-next skills", "chau7 skills")
+            .replace(
+                "Direct binary form:\n  chau7-next-cli skills <command>\n\n",
+                "",
+            )
+            .replace("Next state overrides:", "State overrides:")
+    } else {
+        help.into()
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -567,11 +585,14 @@ mod tests {
     #[test]
     fn all_help_version_errors_and_parser_constraints() {
         let f = Fixture::new();
-        assert!(f.run(&[]).stdout.contains("chau7-next-cli"));
+        assert_eq!(
+            f.run(&[]).stdout.contains("chau7-next-cli"),
+            !PRODUCTION_CHANNEL
+        );
         assert!(
             f.run(&["--version"])
                 .stdout
-                .contains(env!("CARGO_PKG_VERSION"))
+                .contains(option_env!("CHAU7_CLI_VERSION").unwrap_or(env!("CARGO_PKG_VERSION")))
         );
         for args in [
             vec!["unknown"],
