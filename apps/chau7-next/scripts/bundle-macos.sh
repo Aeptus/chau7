@@ -143,8 +143,10 @@ cp -R "$ROOT/resources/skills" "$APP/Contents/Resources/Skills"
 installer=install-chau7-next-cli.sh
 if [ "$CHANNEL" = production ]; then
   installer=install-chau7-cli.sh
+  sed "s/@CHAU7_BUNDLE_ID@/$BUNDLE_IDENTIFIER/g" "$ROOT/scripts/$installer" > "$APP/Contents/Resources/$installer"
+else
+  cp "$ROOT/scripts/$installer" "$APP/Contents/Resources/$installer"
 fi
-cp "$ROOT/scripts/$installer" "$APP/Contents/Resources/$installer"
 chmod 755 "$APP/Contents/Resources/$installer"
 cp "$ROOT/resources/AppDockIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 

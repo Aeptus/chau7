@@ -456,7 +456,10 @@ assert info["CFBundleShortVersionString"] == manifest["version"]
 assert info["CFBundleVersion"] == manifest["buildNumber"]
 installer = bundle / "Contents/Resources/install-chau7-next-cli.sh"
 assert installer.exists() == (channel == "next")
-assert (bundle / "Contents/Resources/install-chau7-cli.sh").exists() == (channel == "production")
+stable_installer = bundle / "Contents/Resources/install-chau7-cli.sh"
+assert stable_installer.exists() == (channel == "production")
+if channel == "production":
+    assert f'== "{info["CFBundleIdentifier"]}"' in stable_installer.read_text()
 if mode == "fast":
     assert manifest["rustDsym"] is None
     symbols = manifest["rustSymbols"]
