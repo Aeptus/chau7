@@ -439,3 +439,16 @@ passed three rounds of 215 Node, nine Python and 197 Rust tests each, with
 two Rust tests ignored. Clippy, Ruff, ShellCheck and actionlint passed.
 Three local and three network-isolated loopback Bazel rounds restored all
 five actions and reran two after editing. Distributed performance is unknown.
+
+## Third audit on main 4af79d04
+
+The starting tree includes all eight reconciled drafts. Locations below refer to that tree. The existing checklist records the original work. This pass repeats the gates in wave order and emphasizes changes since f1eb96a. Aethyme was unavailable. Work used a clean Git worktree and repository hooks.
+
+### Wave 1
+
+#### #4 · Reachability
+
+- A · scripts/quality/check-exports.mjs:5,25 treats examples in strings or block comments as live Worker imports, masking an orphan. Ignore literal examples while retaining side-effect and literal dynamic imports. apps/chau7-next/scripts/check-rust-reachability.mjs:111–139 follows GPUI but skips disconnected private core modules. Add core library and Cargo binary roots to the traversal.
+- A · The two Worker entries, both Go executables, Rust library and GPUI entries, and iOS app and widget passed existing preflights. The reader is mounted from views/help_window.rs:18,91 and the input controls from TerminalView.swift:74,205. Keep platform fixtures, framework callbacks and external SDK exports. No deletion was justified.
+- A · apps/chau7-ios/Scripts/audit.mjs:89,209 treats every ButtonStyle as an entry. An unused copy of RemoteActionStyle passes. Follow style declarations from real controls and preserve makeBody callbacks.
+- B–D · New fixtures rejected the old gates for both SwiftUI style protocols, four Worker examples and a disconnected Rust module pair. The repaired checks passed on 284 core and 327 GPUI files in 498 ms, Worker exports in 97 ms, Go in 116 ms and iOS in 137 ms. All 28 named Node cases and the Rust fixtures passed. Reviewed only tooling changes. The Worker scanner remains lexical and cannot resolve computed paths.

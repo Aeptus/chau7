@@ -109,6 +109,22 @@ try {
   process.stdout.write(`Rejected desktop suppressions in ${suppressionMs.toFixed(1)} ms\n`);
   writeFileSync(repository, "// #[allow(dead_code)]\npub fn branch() {}");
   writeFileSync(recorder, "#[cfg_attr(not(unix), allow(dead_code))]\nfn platform_hook() {}");
+  const lib = "mod query;\nmod state;\npub fn stray_export() {}\n";
+  writeFileSync(join(core, "lib.rs"), lib);
+  mkdirSync(join(core, "bin/tool"), { recursive: true });
+  writeFileSync(join(core, "bin/cli.rs"), "fn main() {}");
+  writeFileSync(join(core, "bin/tool/main.rs"), "fn main() {}");
+  writeFileSync(join(core, "bin/tool/args.rs"), "");
+  mkdirSync(join(core, "library"));
+  writeFileSync(join(core, "library.rs"), "mod wire;");
+  writeFileSync(join(core, "library/wire.rs"), "");
+  const disconnected = run();
+  assert.equal(disconnected.status, 1, disconnected.stderr);
+  assert.match(disconnected.stderr, /bin\/tool\/args\.rs:1 unreachable core module/);
+  assert.match(disconnected.stderr, /library\.rs:1 unreachable core module/);
+  assert.match(disconnected.stderr, /library\/wire\.rs:1 unreachable core module/);
+  writeFileSync(join(core, "bin/tool/main.rs"), "mod args;\nfn main() {}");
+  writeFileSync(join(core, "lib.rs"), lib + "pub mod library;\n");
   const good = run();
   assert.equal(good.status, 0, good.stderr);
 } finally {
