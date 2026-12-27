@@ -19,6 +19,32 @@ mod results;
 #[cfg(all(feature = "native-parity-fixture", target_os = "macos"))]
 pub(crate) use native::verify_native_fixture;
 
+#[derive(Default)]
+enum ReviewPreview {
+    #[default]
+    Empty,
+    Rejected(&'static str),
+    Ready(handoff::ReviewAction, String),
+}
+
+impl ReviewPreview {
+    fn ready(&self) -> Option<(handoff::ReviewAction, &str)> {
+        match self {
+            Self::Ready(action, text) => Some((*action, text)),
+            Self::Empty | Self::Rejected(_) => None,
+        }
+    }
+}
+
+#[test]
+fn only_ready_previews_may_be_copied_or_delivered() {
+    use handoff::ReviewAction::Summarize;
+    assert_eq!(ReviewPreview::default().ready(), None);
+    assert_eq!(ReviewPreview::Rejected("stale").ready(), None);
+    let valid = ReviewPreview::Ready(Summarize, "verified".into());
+    assert_eq!(valid.ready(), Some((Summarize, "verified")));
+}
+
 pub(super) struct ReadingRoom {
     client: Library,
     operator: operator::State,
@@ -32,8 +58,7 @@ pub(super) struct ReadingRoom {
     storage_warning: Option<&'static str>,
     filter: Option<(String, String)>,
     review_selection: Vec<String>,
-    review_preview: Option<String>,
-    review_action: Option<handoff::ReviewAction>,
+    review_preview: ReviewPreview,
     destination: Option<handoff::Target>,
     delivery_status: Option<String>,
 }
@@ -66,8 +91,7 @@ impl ReadingRoom {
             storage_warning: None,
             filter: None,
             review_selection: Vec::new(),
-            review_preview: None,
-            review_action: None,
+            review_preview: ReviewPreview::Empty,
             destination: None,
             delivery_status: None,
         })
@@ -125,8 +149,7 @@ impl ReadingRoom {
         self.error = None;
         self.filter = None;
         self.review_selection.clear();
-        self.review_preview = None;
-        self.review_action = None;
+        self.review_preview = ReviewPreview::Empty;
         self.destination = None;
         self.delivery_status = None;
     }

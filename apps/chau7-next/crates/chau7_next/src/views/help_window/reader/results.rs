@@ -94,20 +94,16 @@ impl HelpView {
                             {
                                 room.destination = None;
                                 room.delivery_status = None;
-                                room.review_action = None;
-                                match handoff::prepare_preview(
+                                room.review_preview = match handoff::prepare_preview(
                                     action,
                                     &page.query,
                                     &page.revision,
                                     &page.items,
                                     &room.review_selection,
                                 ) {
-                                    Ok(packet) => {
-                                        room.review_action = Some(action);
-                                        room.review_preview = Some(packet.text);
-                                    }
-                                    Err(error) => room.review_preview = Some(error.into()),
-                                }
+                                    Ok(packet) => ReviewPreview::Ready(action, packet.text),
+                                    Err(error) => ReviewPreview::Rejected(error),
+                                };
                             }
                             cx.notify();
                         },
@@ -118,8 +114,7 @@ impl HelpView {
                 button("review-clear", "Clear", chrome).on_click(cx.listener(|this, _, _, cx| {
                     if let Some(room) = this.room.as_mut() {
                         room.review_selection.clear();
-                        room.review_preview = None;
-                        room.review_action = None;
+                        room.review_preview = ReviewPreview::Empty;
                         room.destination = None;
                         room.delivery_status = None;
                     }
@@ -128,35 +123,37 @@ impl HelpView {
             );
             panel = panel.child(actions);
         }
-        if let Some(preview) = &room.review_preview {
-            panel = panel
-                .child(
-                    div()
-                        .id("review-preview")
-                        .max_h(px(180.))
-                        .overflow_y_scroll()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(chrome.border)
-                        .p_2()
-                        .child(preview.clone()),
-                )
-                .child(
-                    button("review-copy-preview", "Copy review preview", chrome).on_click(
-                        cx.listener(move |this, _, _, cx| {
-                            if let Some(preview) =
-                                this.room.as_ref().and_then(|r| r.review_preview.as_ref())
-                            {
-                                cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                    preview.clone(),
-                                ));
-                            }
-                        }),
-                    ),
-                );
-        }
-        if room.review_action.is_some() && room.review_preview.is_some() {
-            panel = panel.child(self.delivery_controls(room, chrome, cx));
+        match &room.review_preview {
+            ReviewPreview::Empty => {}
+            ReviewPreview::Rejected(message) => panel = panel.child(*message),
+            ReviewPreview::Ready(_, preview) => {
+                panel = panel
+                    .child(
+                        div()
+                            .id("review-preview")
+                            .max_h(px(180.))
+                            .overflow_y_scroll()
+                            .rounded_md()
+                            .border_1()
+                            .border_color(chrome.border)
+                            .p_2()
+                            .child(preview.clone()),
+                    )
+                    .child(
+                        button("review-copy-preview", "Copy review preview", chrome).on_click(
+                            cx.listener(move |this, _, _, cx| {
+                                if let Some((_, text)) =
+                                    this.room.as_ref().and_then(|r| r.review_preview.ready())
+                                {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                        text.to_owned(),
+                                    ));
+                                }
+                            }),
+                        ),
+                    );
+                panel = panel.child(self.delivery_controls(room, chrome, cx));
+            }
         }
         for (i, c) in page.items.iter().enumerate() {
             let facets = c.facets();
@@ -232,8 +229,7 @@ impl HelpView {
                         } else if room.review_selection.len() < handoff::MAX_CITATIONS {
                             room.review_selection.push(citation_id.clone());
                         }
-                        room.review_preview = None;
-                        room.review_action = None;
+                        room.review_preview = ReviewPreview::Empty;
                         room.destination = None;
                         room.delivery_status = None;
                     }

@@ -197,12 +197,12 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
     click(window, "help-content", "review-action-Summarize", cx).await?;
     let preview_bytes = cx.update(|cx| -> Result<usize> {
         let room = view.read(cx).room.as_ref().unwrap();
-        let preview = room
+        let (action, preview) = room
             .review_preview
-            .as_ref()
+            .ready()
             .context("missing review preview")?;
         ensure!(
-            room.review_action == Some(handoff::ReviewAction::Summarize)
+            action == handoff::ReviewAction::Summarize
                 && room.review_selection == vec![target.text.clone()]
                 && preview.contains(&target.text)
                 && preview.contains(&search.revision),
