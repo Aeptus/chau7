@@ -38,7 +38,8 @@ impl Default for Runner {
         Self {
             environment: std::env::vars().collect(),
             current_directory: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            executable: std::env::current_exe().ok(),
+            // macOS may return the installed symlink instead of the bundle path.
+            executable: std::env::current_exe().and_then(std::fs::canonicalize).ok(),
         }
     }
 }

@@ -316,6 +316,20 @@ jobs:
           assert receipt["appSignatureVerified"] is True
           assert receipt["sourceRevision"] == subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
           PY_VALIDATE
+          (
+            export HOME="$(mktemp -d "$RUNNER_TEMP/chau7-cli.XXXXXXXX")"
+            installer="$PWD/target/production-candidate/Chau7.app/Contents/Resources/install-chau7-cli.sh"
+            cd "$HOME"
+            "$installer"
+            "$installer"
+            cli="$HOME/.local/bin/chau7"
+            test "$("$cli" --version)" = "Chau7 CLI $RELEASE_VERSION"
+            "$cli" skills list | grep 'bundled valid'
+            mv "$cli" "$HOME/original-link"
+            echo preserved > "$cli"
+            if "$installer"; then exit 1; fi
+            test "$(cat "$cli")" = preserved
+          )
           tar -C target/production-candidate -czf "$RUNNER_TEMP/Chau7-Production-local-macOS-arm64.tar.gz" \
             Chau7.app Chau7-Production-aarch64-apple-darwin-fast.json
 

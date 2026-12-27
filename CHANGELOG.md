@@ -16,7 +16,7 @@ Chau7 for Apple Silicon now uses Rust and GPUI. Help includes a reading room wit
 - Save your work, quit the previous app normally and keep a backup. Running jobs do not transfer.
 - On first launch, choose **Earlier release** for a 0.5.1 workspace or **Development profile** for a separate test profile. Check the preview before importing. The original profiles remain available for rollback.
 - Verify your windows, tabs, splits and agent conversations before removing backups. A saved conversation needs its provider history to resume.
-- For optional command-line tools, see the [installation instructions](https://github.com/Aeptus/chau7#command-line-tools). The installer leaves existing commands alone.
+- For optional command-line tools, see the [installation instructions](https://github.com/Aeptus/chau7#command-line-tools). The installer leaves existing commands alone. The installed command finds bundled skills from any working directory.
 
 See the [migration and rollback guide](https://github.com/Aeptus/chau7/blob/v0.6.0/docs/rust-port/PRODUCTION-RELEASE.md) for manual recovery and the [privacy disclosure](https://github.com/Aeptus/chau7/blob/v0.6.0/PRIVACY.md) for data locations.
 
