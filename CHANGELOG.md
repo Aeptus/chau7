@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Live generation rate and usage accounting now share one stream buffer. Large completion events still contribute usage.
 
+- Help restores bookmarks and history using the same read operations, request bounds and retention limit as the live reader.
+
 - The proxy extracts the model and task preview together and avoids building object trees for entire request histories.
 
 - Narrow terminal views now fold rows in the existing snapshot buffer, reducing memory use while rendering remote sessions.

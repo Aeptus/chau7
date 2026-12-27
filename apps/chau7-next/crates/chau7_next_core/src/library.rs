@@ -101,6 +101,33 @@ const READ_METHODS: &[&str] = &[
     "neighborhood",
 ];
 
+impl Query {
+    fn read_operation(name: &str) -> Option<&'static str> {
+        READ_METHODS.iter().copied().find(|&op| op == name)
+    }
+
+    fn within_bounds(text: &str, cursor: usize) -> bool {
+        text.len() <= 2048 && cursor < 32
+    }
+
+    /// Restore a read-only query without silently losing its revision pin.
+    pub fn pinned(operation: &str, text: &str, pin: &str, cursor: usize) -> Option<Self> {
+        if !Self::within_bounds(text, cursor)
+            || pin.is_empty()
+            || pin.len() > 256
+            || pin.chars().any(char::is_control)
+        {
+            return None;
+        }
+        Some(Self {
+            operation: Self::read_operation(operation)?,
+            text: text.to_owned(),
+            revision: Some(pin.to_owned()),
+            cursor,
+        })
+    }
+}
+
 impl Library {
     /// Explicit operator configuration, independent of the focused terminal.
     pub fn configured() -> Option<Self> {
@@ -124,10 +151,9 @@ impl Library {
     /// Call on a background worker. Every page is bound to the initial generation.
     pub fn fetch(&self, query: Query, cancel: &Cancellation) -> Result<Page, Failure> {
         let start = std::time::Instant::now();
-        if query.text.len() > 2048
-            || query.cursor >= 32
+        if !Query::within_bounds(&query.text, query.cursor)
             || (query.cursor != 0 && query.revision.is_none())
-            || !READ_METHODS.contains(&query.operation)
+            || Query::read_operation(query.operation).is_none()
         {
             return Err(Failure::Invalid);
         }
