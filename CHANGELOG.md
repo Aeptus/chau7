@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Audit checks now find disconnected Rust core modules and SwiftUI button styles. Commented or quoted Worker imports no longer hide unused modules.
+
 - Fixed the iOS simulator linker search path for Rust archives containing both Apple Silicon and Intel slices.
 
 - Fixed the SwiftFormat check for the remote frame helpers and their wire-format tests. Encoded frame bytes are unchanged.

@@ -86,7 +86,7 @@ function unreachableFiles(sources, core) {
   for (const [file, { code: text, words }] of Object.entries(sources)) {
     // Conservatively root non-UI files and framework entry points. A view
     // file must be reached from outside its own group of references.
-    if (!/^(?:(?:private|fileprivate|internal) )?struct \w+:\s*View\b/m.test(text) ||
+    if (!/^(?:(?:private|fileprivate|internal) )?struct \w+:\s*(?:View|ButtonStyle|PrimitiveButtonStyle)\b/m.test(text) ||
         /@(?:main|UIApplicationMain)\b/.test(text)) queue.push(words);
     else index(file, text, words);
   }
@@ -206,7 +206,7 @@ export function audit({ sources, images, resources, project, settings = [], core
       const at = file + ":" + (index + 1);
       if (file.endsWith("View.swift") && /try\? await Task\.sleep/.test(line) &&
           !lines[index + 1]?.includes("Task.isCancelled")) failures.push(at + " guard cancellation after sleep");
-      const declaration = line.match(/^\s*(?:(?:private|fileprivate) )?struct (\w+):\s*View\b/) ??
+      const declaration = line.match(/^\s*(?:(?:private|fileprivate) )?struct (\w+):\s*(?:View|ButtonStyle|PrimitiveButtonStyle)\b/) ??
         line.match(/^\s*(?:private|fileprivate) (?:static )?func (\w+)\s*\(/) ??
         line.match(/^\s*(?:(?:private|fileprivate) )?var (\w+): Bool \{\s*self == \./);
       if (declaration && !/@(?:objc|IBAction|main)\b/.test(lines[index - 1] ?? "")) {

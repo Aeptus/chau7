@@ -251,3 +251,14 @@ test("the Xcode input list tracks every terminal source", () => {
   assert.match(check("", { ...fixture, rustSources: [...rustSources, "new.rs"] }).join(), /Missing Rust build input .*new.rs/);
   assert.match(check("", { ...fixture, rustSources: rustSources.slice(1) }).join(), /Unexpected Rust build input/);
 });
+
+test("SwiftUI styles require a reachable consumer", () => {
+  for (const kind of ["ButtonStyle", "PrimitiveButtonStyle"]) {
+    const file = "Chau7RemoteApp/ActionStyle.swift";
+    const style = "struct ActionStyle: " + kind + " {}";
+    const sources = { [file]: style, "Chau7RemoteApp/Host.swift": "let hint = \"ActionStyle()\"" };
+    assert.match(check("", { sources }).join(), /unreferenced ActionStyle/);
+    sources["Chau7RemoteApp/Host.swift"] = "let control = action.buttonStyle(ActionStyle())";
+    assert.deepEqual(check("", { sources }), []);
+  }
+});

@@ -32,3 +32,21 @@ test("test imports and disconnected cycles do not mount Worker modules", () => {
   sources.set(src + "nested/a.js", "import './b.js';\nexport const orphan = 1;");
   assert.deepEqual(unusedExports(sources), [src + "nested/a.js:2 unused export orphan"]);
 });
+
+test("documentation cannot mount a Worker module or consume its exports", () => {
+  const src = "services/chau7-relay/src/";
+  const root = src + "worker.ts";
+  const child = src + "helper.ts";
+  const sources = new Map([[child, "export function read() {}"]]);
+  for (const example of [
+    "/* import {read} from './helper' */",
+    'const note = "import {read} from \'./helper\'";',
+    "doWork(); // import {read} from './helper'",
+    "const hint = `import('./helper')`;",
+  ]) {
+    sources.set(root, example);
+    assert.deepEqual(unusedExports(sources), [child + ":1 unreachable Worker module"]);
+    sources.set(root, example + "\nimport './helper';");
+    assert.deepEqual(unusedExports(sources), [child + ":1 unused export read"]);
+  }
+});

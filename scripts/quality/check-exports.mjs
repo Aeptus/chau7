@@ -5,6 +5,11 @@ const entry = /^services\/chau7-(?:issues|relay)\/src\/worker\.[jt]s$/;
 const modulePath = /^services\/chau7-(?:issues|relay)\/src\/.*\.[jt]s$/;
 const relative = /\b(?:import|export)\s*(?:type\s+)?(?:\w+\s*,\s*)?(\{[^}]*\}|\*[^'";]*|\w+)\s*from\s*['"](\.[^'"]+)['"]|\bimport\s*(\(\s*)?['"](\.[^'"]+)['"]/g;
 
+// Consume comments and quoted examples before looking for the next edge.
+// An actual import consumes its own specifier, including both quotes.
+const literal = /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60/;
+const tokens = new RegExp(literal.source + "|" + relative.source, "g");
+
 export function resolveRelative(sources, file, specifier) {
   const target = path.posix.join(path.posix.dirname(file), specifier);
   return ["", ".ts", ".js", "/index.ts", "/index.js"]
@@ -22,7 +27,8 @@ export function unusedExports(sources) {
     if (entry.test(file)) reachable.add(file);
     const children = new Set();
     edges.set(file, children);
-    for (const [, bindings, specifier, dynamic, bare] of text.replace(/^\s*\/\/.*$/gm, "").matchAll(relative)) {
+    for (const [, bindings, specifier, dynamic, bare] of text.matchAll(tokens)) {
+      if (!specifier && !bare) continue;
       const key = resolveRelative(sources, file, specifier ?? bare);
       if (!key) continue;
       children.add(key);
