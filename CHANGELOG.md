@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In Help, select public citations to preview a review request and copy it or insert it into a confirmed, idle agent tab. Chau7 rechecks the catalogue and destination before inserting a draft. You decide when to submit it.
 - The optional Aethyme library remembers up to 24 bookmarks and 24 recent pages per repository. Use Back, Forward, or Clear history. If a clear fails, Help keeps the entries visible so you can retry. Paste a public link to reopen its pinned revision. Timing reports separate Aethyme, resource, repository and CI waits. Bundled Help remains available offline.
 
+- Help avoids copying the same revision twice when recording a page in history.
+
 - Proxy builds trim checkout paths and use UTC commit time by default so the same revision can be rebuilt byte for byte.
 
 - Xcode now reuses the terminal archive across unchanged builds and isolates device and simulator configurations.
