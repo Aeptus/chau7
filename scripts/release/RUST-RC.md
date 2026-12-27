@@ -10,7 +10,7 @@ The shared build job packages once with `CHANNEL=production`, `RELEASE_VERSION` 
 
 The bundle reports `CFBundleShortVersionString` as the numeric SemVer core (for example `0.6.0`) and `CFBundleVersion` as the numeric workflow run number. The external build manifest records the full `releaseVersion` (for example `0.6.0-rc.1`) and the `cargoPackageVersion` used by the current Rust workspace, so prerelease labels and internal crate versions remain distinguishable.
 
-The Rust production RC intentionally omits the opt-in Next CLI installer. That installer writes the beta `chau7-next` command and must not redirect a user's stable `chau7` command to the beta. Stable CLI installation remains pending until its production migration is complete.
+The production bundle includes `Contents/Resources/install-chau7-cli.sh`. Test it with a private HOME and check that the resulting `~/.local/bin/chau7 --version` matches the candidate. Confirm a second install is idempotent and a conflicting command is preserved. The development installer stays out of production.
 
 ## Signing and candidate outputs
 

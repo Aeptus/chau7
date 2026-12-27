@@ -1,4 +1,5 @@
 //! Explicit, headless restore import. Source profiles are never written.
+pub(crate) mod chooser;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::Read;
@@ -474,27 +475,12 @@ fn parse_options(args: &[String]) -> Result<Options> {
     })
 }
 fn execute(root: &DataRoot, options: Options) -> Result<serde_json::Value> {
-    if has_target_state(root)? {
-        return Err("Destination already has restore data; nothing was overwritten".into());
-    }
-    let plan = if options.source == "swift" {
-        Prepared::Swift(
-            swift_restore_import::prepare_swift_import(&swift_source(&options.home))
-                .map_err(|e| e.to_string())?
-                .ok_or("Swift source contains no saved windows")?,
-        )
-    } else {
-        let source = DataRoot::next_restore_source(options.home);
-        if source.state_dir() == root.state_dir() {
-            return Err("Source and destination profiles must differ".into());
-        }
-        Prepared::Next(prepare_next(&source)?.ok_or("Next source contains no saved windows")?)
-    };
-    plan.validate()?;
-    if !options.dry_run {
+    let dry_run = options.dry_run;
+    let plan = chooser::prepare(root, options)?;
+    if !dry_run {
         publish(root, &plan)?;
     }
-    Ok(plan.report(options.dry_run))
+    Ok(plan.report(dry_run))
 }
 /// Returns before any GUI, helper registration, or normal application startup.
 pub fn run_cli_if_requested(root: &DataRoot) -> Option<i32> {

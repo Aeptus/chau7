@@ -63,9 +63,7 @@ Use `next` to select the Next source. Review the numeric summary, then omit
 `--dry-run` to apply. An existing Rust destination is refused. A second import
 never replaces it. The complete restore bundle is published atomically before
 its lightweight index, so interruption after bundle publication is recoverable
-by the normal loader. The original source is kept intact. A production first
-launch with saved source data refuses to start empty and prints these import
-instructions. A graphical source chooser remains a release acceptance item.
+by the normal loader. The original source is kept intact. On macOS, the first production launch with an empty destination and saved data offers **Earlier release** or **Development profile**. Review the counts and confirm to copy the selected source. Cancellation leaves the destination empty. If the preview finds data it cannot transfer, use the manual dry run above to inspect the warnings.
 
 Use only synthetic data or private copies for headless converter validation.
 Never commit restore files, terminal transcripts, history, credentials or private
@@ -158,9 +156,7 @@ restart with `BUILD_MODE=diagnostic` only when symbols are needed. Keep one warm
 fast cache. Build once from the exact clean source commit; signing and notarizing
 must consume those artifacts rather than recompiling another source tree.
 
-The candidate includes its CLI executable, but deliberately omits the beta
-`chau7-next` installer. Stable public-command installation must be accepted
-separately before public distribution; production must not repoint a beta CLI.
+Check the [optional CLI](../../README.md#command-line-tools) using a private home. Verify that the installed command reports the packaged version and leaves existing files untouched.
 
 A candidate must include every helper and license notice. Verify its receipt,
 source revision, channel, bundle identity, minimum macOS version and executable

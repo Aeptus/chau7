@@ -125,6 +125,7 @@ APP_CARGO_COMMAND=(cargo build "${CARGO_BUILD_ARGS[@]}" --target "$TARGET" \
 if [ "${#APP_CARGO_FEATURES[@]}" -gt 0 ]; then
   APP_CARGO_COMMAND+=(--features "${APP_CARGO_FEATURES[*]}")
 fi
+export CHAU7_CLI_VERSION="$RELEASE_VERSION"
 run_cargo "${APP_CARGO_COMMAND[@]}"
 RELEASE_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/$TARGET/release"
 BIN="$RELEASE_DIR/chau7-next"
@@ -139,17 +140,20 @@ cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
 cp "$BRIDGE" "$APP/Contents/MacOS/chau7-next-mcp-bridge"
 cp "$RELEASE_DIR/chau7-next-cli" "$APP/Contents/MacOS/chau7-next-cli"
 cp -R "$ROOT/resources/skills" "$APP/Contents/Resources/Skills"
-# The Next installer is opt-in and must not redirect the production CLI to the
-# beta binary. Production CLI installation remains unavailable until migrated.
-if [ "$CHANNEL" = "next" ]; then
-  cp "$ROOT/scripts/install-chau7-next-cli.sh" "$APP/Contents/Resources/install-chau7-next-cli.sh"
-  chmod 755 "$APP/Contents/Resources/install-chau7-next-cli.sh"
+installer=install-chau7-next-cli.sh
+if [ "$CHANNEL" = production ]; then
+  installer=install-chau7-cli.sh
+  sed "s/@CHAU7_BUNDLE_ID@/$BUNDLE_IDENTIFIER/g" "$ROOT/scripts/$installer" > "$APP/Contents/Resources/$installer"
+else
+  cp "$ROOT/scripts/$installer" "$APP/Contents/Resources/$installer"
 fi
+chmod 755 "$APP/Contents/Resources/$installer"
 cp "$ROOT/resources/AppDockIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 
 # Ship the license and link to the exact source used by this build.
 LICENSE_DIR="$APP/Contents/Resources/licenses"
 mkdir -p "$LICENSE_DIR"
+cp "$ROOT/resources/licenses/dependencies.txt" "$LICENSE_DIR/"
 cp "$ROOT/../../LICENSE" "$ROOT/../../THIRD_PARTY_NOTICES.md" "$LICENSE_DIR/"
 printf 'https://github.com/Aeptus/chau7/tree/%s\n' "$SOURCE_REVISION" > "$LICENSE_DIR/SOURCE.txt"
 
