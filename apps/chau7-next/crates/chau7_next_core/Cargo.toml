@@ -2,7 +2,7 @@
 name = "chau7_next_core"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 [features]
 # Explicit opt-in for production packaging; beta builds remain isolated.

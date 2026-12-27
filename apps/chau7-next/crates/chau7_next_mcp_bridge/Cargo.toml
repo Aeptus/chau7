@@ -2,7 +2,7 @@
 name = "chau7_next_mcp_bridge"
 version.workspace = true
 edition.workspace = true
-license.workspace = true
+license-file.workspace = true
 
 # stdio <-> Unix socket bridge that AI CLIs launch to reach the Chau7 Next
 # MCP server.
