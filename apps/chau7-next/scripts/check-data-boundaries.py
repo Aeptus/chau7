@@ -51,6 +51,13 @@ controls = core / "library/controls.rs"
 rules.append(
     (
         controls,
+        r"\bthread::spawn\s*\(",
+        "handle worker startup failure and reap the operator child",
+    )
+)
+rules.append(
+    (
+        controls,
         r'Command::new\(\s*"|\.arg\(frame|std::fs::|\.env\(',
         "operator processes require fixed host configuration",
     )

@@ -1,7 +1,7 @@
 //! Fixed, short-lived operator processes. Read sessions never gain write permission.
 use super::*;
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 impl Library {
@@ -73,38 +73,55 @@ fn exchange(mut command: Command, bytes: Vec<u8>) -> Result<Value, Failure> {
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| Failure::Unavailable)?;
+    run(&mut child, bytes, Instant::now() + Duration::from_secs(8))
+}
+
+fn run(child: &mut Child, bytes: Vec<u8>, deadline: Instant) -> Result<Value, Failure> {
+    let result = communicate(child, bytes, deadline);
+    if result.is_err() {
+        // This also covers pipe setup and failure to start the I/O worker.
+        // kill and wait are harmless if try_wait already reaped the process.
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    result
+}
+
+fn communicate(child: &mut Child, bytes: Vec<u8>, deadline: Instant) -> Result<Value, Failure> {
+    use std::sync::mpsc::{self, RecvTimeoutError};
     let mut input = child.stdin.take().ok_or(Failure::Unavailable)?;
     let output = child.stdout.take().ok_or(Failure::Unavailable)?;
-    let (sender, receiver) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let mut buf = Vec::new();
-        let result = input.write_all(&bytes);
-        drop(input);
-        let _ = sender.send(
-            result
-                .and_then(|_| output.take(65537).read_to_end(&mut buf))
-                .map(|_| buf),
-        );
-    });
-    let deadline = Instant::now() + Duration::from_secs(8);
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(exit)) => break exit,
-            Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(12)),
-            _ => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(Failure::Timeout);
-            }
-        }
-    };
+    let (sender, receiver) = mpsc::channel();
+    std::thread::Builder::new()
+        .name("operator-io".into())
+        .spawn(move || {
+            let mut buf = Vec::new();
+            let result = input.write_all(&bytes);
+            drop(input);
+            let _ = sender.send(
+                result
+                    .and_then(|_| output.take(65537).read_to_end(&mut buf))
+                    .map(|_| buf),
+            );
+        })
+        .map_err(|_| Failure::Unavailable)?;
     let buf = receiver
         .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-        .map_err(|_| Failure::Timeout)?
+        .map_err(|err| match err {
+            RecvTimeoutError::Timeout => Failure::Timeout,
+            RecvTimeoutError::Disconnected => Failure::Unavailable,
+        })?
         .map_err(|_| Failure::Unavailable)?;
     if buf.len() > 65536 {
         return Err(Failure::TooLarge);
     }
+    let status = loop {
+        match child.try_wait().map_err(|_| Failure::Unavailable)? {
+            Some(exit) => break exit,
+            None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(12)),
+            None => return Err(Failure::Timeout),
+        }
+    };
     let result: Value = serde_json::from_slice(&buf).map_err(|_| Failure::Incompatible)?;
     if !result["ok"].is_boolean()
         || !result["status"].is_string()
@@ -114,3 +131,6 @@ fn exchange(mut command: Command, bytes: Vec<u8>) -> Result<Value, Failure> {
     }
     Ok(result)
 }
+
+#[cfg(all(test, unix))]
+mod tests;
