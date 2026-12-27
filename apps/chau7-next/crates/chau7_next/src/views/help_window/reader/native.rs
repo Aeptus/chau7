@@ -102,7 +102,12 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
             room.history.is_empty() && room.bookmarks.is_empty(),
             "fixture started with existing reading history"
         );
-        Ok::<_, anyhow::Error>((view.selected, room.state_path.clone()))
+        Ok::<_, anyhow::Error>((
+            view.selected,
+            room.state_path
+                .clone()
+                .context("missing writable reading state")?,
+        ))
     })?;
     cx.update_window(window, |_, window, _| -> Result<()> {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -140,7 +145,7 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
             room.bookmarks == vec![target.clone()],
             "Save did not store the pinned selection"
         );
-        let saved = persistence::load(&room.state_path);
+        let saved = persistence::load(&state_path)?;
         ensure!(
             saved.bookmarks == room.bookmarks,
             "bookmark was not persisted in the isolated profile"
@@ -261,7 +266,7 @@ async fn verify(cx: &mut AsyncApp) -> Result<Value> {
         Ok(())
     })??;
 
-    let persisted = persistence::load(&state_path);
+    let persisted = persistence::load(&state_path)?;
     ensure!(
         !persisted.history.is_empty() && persisted.bookmarks == vec![target.clone()],
         "isolated reading state was not retained"
