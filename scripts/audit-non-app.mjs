@@ -79,6 +79,12 @@ export function audit(sources) {
     }
     if (/^services\/.+\/src\//.test(file) && /\bcatch\s*(?:\([^)]*\))?\s*(?:=>\s*)?\{\s*\}|\.catch\(\s*\(\)\s*=>\s*\{\s*\}/.test(text))
       fail(file, "handle rejected operations");
+    if (file === "services/chau7-proxy/proxy.go") {
+      for (const match of text.matchAll(/(?:diagnosticLogf|p\.logError|http\.Error)\([^;{}]*?\)\s*$/gm)) {
+        if (/\bupstreamURL\b|\.logError\(.*\berr\.Error\(|Upstream request failed:.*\berr\.Error\(/.test(match[0]))
+          fail(file + ":" + text.slice(0, match.index).split("\n").length, "keep upstream URLs out of error reports");
+      }
+    }
     if (/^services\/chau7-proxy\/(?:main|baseline|mockup)\.go$/.test(file)) {
       for (const [line, statement] of text.split("\n").entries()) {
         if (/(?:log\.Printf|diagnosticLogf)\(.*(?:Aethyme|Mockup|context pack)/.test(statement) &&

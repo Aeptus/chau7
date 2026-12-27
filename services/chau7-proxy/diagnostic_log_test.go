@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"errors"
 	"log"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -24,5 +27,34 @@ func TestDiagnosticLogEscapesUntrustedControls(t *testing.T) {
 	diagnosticLogf("provider=%s error=%s", "model\nFAKE", "failed\rSPOOF")
 	if strings.Count(buffer.String(), "\n") != 1 || !strings.Contains(buffer.String(), `model\nFAKE`) || !strings.Contains(buffer.String(), `failed\rSPOOF`) {
 		t.Fatalf("unsafe log record: %q", buffer.String())
+	}
+}
+
+func TestProxyKeepsSignedQueriesOutOfDiagnostics(t *testing.T) {
+	proxy, db := setupTestProxy(t)
+	proxy.config.LogLevel = "debug"
+	const marker = "private-query-marker"
+	proxy.client.Transport = roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Query().Get("signature") != marker {
+			t.Fatal("upstream query missing")
+		}
+		return nil, errors.New("connection failed")
+	})
+	var diagnostics bytes.Buffer
+	previous := log.Writer()
+	log.SetOutput(&diagnostics)
+	defer log.SetOutput(previous)
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/v1/responses?signature="+marker, strings.NewReader("{}"))
+	proxy.ServeHTTP(w, req)
+	if w.Code != http.StatusBadGateway || !strings.HasPrefix(w.Body.String(), "Upstream request failed: ") {
+		t.Errorf("wrong upstream failure status or format: %d", w.Code)
+	}
+	calls, err := db.GetRecentCalls(1)
+	if err != nil || len(calls) != 1 || calls[0].ErrorMessage != "provider request failed" {
+		t.Fatal("expected a classified failure in call history")
+	}
+	if strings.Contains(diagnostics.String(), marker) || strings.Contains(w.Body.String(), marker) {
+		t.Fatal("upstream query appeared in an error report")
 	}
 }

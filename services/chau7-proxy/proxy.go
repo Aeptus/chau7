@@ -134,14 +134,14 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Log the request (if debug)
 	if p.config.LogLevel == "debug" {
-		diagnosticLogf("[DEBUG] %s %s -> %s (provider: %s, model: %s, task: %s)",
-			r.Method, r.URL.Path, upstreamURL, provider, model, taskID)
+		diagnosticLogf("[DEBUG] %s %s (provider: %s, model: %s, task: %s)",
+			r.Method, r.URL.Path, provider, model, taskID)
 	}
 
 	// Create upstream request
 	upstream, err := http.NewRequestWithContext(r.Context(), r.Method, upstreamURL, bytes.NewReader(bodyBytes))
 	if err != nil {
-		p.logError(headers, provider, model, r.URL.Path, err.Error(), startTime)
+		p.logError(headers, provider, model, r.URL.Path, providerLogError(err).Error(), startTime)
 		http.Error(w, "Failed to create upstream request", http.StatusInternalServerError)
 		return
 	}
@@ -152,8 +152,9 @@ func (p *ProxyHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Forward the request
 	resp, err := p.client.Do(upstream) // #nosec G704 -- GetUpstreamURL fixes the origin to the configured provider table or chatgpt.com; incoming path/query cannot select a host
 	if err != nil {
-		p.logError(headers, provider, model, r.URL.Path, err.Error(), startTime)
-		http.Error(w, "Upstream request failed: "+err.Error(), http.StatusBadGateway)
+		detail := providerLogError(err).Error()
+		p.logError(headers, provider, model, r.URL.Path, detail, startTime)
+		http.Error(w, "Upstream request failed: "+detail, http.StatusBadGateway)
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -496,18 +497,18 @@ func (p *ProxyHandler) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	provider := DetectProvider(r)
 	upstreamURL := GetUpstreamURL(provider, r)
 
-	diagnosticLogf("[INFO] WebSocket upgrade: %s -> %s", r.URL.Path, upstreamURL)
+	diagnosticLogf("[INFO] WebSocket upgrade: %s (provider: %s)", r.URL.Path, provider)
 
 	// Parse upstream URL to get host:port for TLS dial
 	upstreamParsed, err := url.Parse(upstreamURL)
 	if err != nil {
-		diagnosticLogf("[ERROR] WebSocket: bad upstream URL: %v", err)
+		diagnosticLogf("[ERROR] WebSocket: bad upstream URL: %v", providerLogError(err))
 		http.Error(w, "Bad upstream URL", http.StatusBadGateway)
 		return
 	}
 	upgradeRequest, err := buildWebSocketUpgradeRequest(r, upstreamParsed)
 	if err != nil {
-		diagnosticLogf("[ERROR] WebSocket: failed to build upgrade request: %v", err)
+		diagnosticLogf("[ERROR] WebSocket: failed to build upgrade request: %v", providerLogError(err))
 		http.Error(w, "Failed to build upgrade", http.StatusBadGateway)
 		return
 	}
