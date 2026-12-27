@@ -321,18 +321,18 @@ func (c *MockupClient) backgroundFlush() {
 		case <-c.ctx.Done():
 			// Final flush on shutdown
 			if err := c.Flush(); err != nil {
-				log.Printf("[WARN] Mockup final flush failed: %v", err)
+				log.Printf("[WARN] Mockup final flush failed: %v", providerLogError(err))
 			}
 			return
 
 		case <-ticker.C:
 			if err := c.Flush(); err != nil {
-				log.Printf("[WARN] Mockup periodic flush failed: %v", err)
+				log.Printf("[WARN] Mockup periodic flush failed: %v", providerLogError(err))
 			}
 
 		case <-c.flushChan:
 			if err := c.Flush(); err != nil {
-				log.Printf("[WARN] Mockup batch flush failed: %v", err)
+				log.Printf("[WARN] Mockup batch flush failed: %v", providerLogError(err))
 			}
 		}
 	}

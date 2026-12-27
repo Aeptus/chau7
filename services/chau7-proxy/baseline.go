@@ -22,7 +22,7 @@ func (c *AethymeClient) contextBaseline(id string, input, output int) *BaselineE
 	}
 	pack, err := c.GetContextPack(id)
 	if err != nil {
-		diagnosticLogf("pricing: context pack metrics unavailable: %v", err)
+		diagnosticLogf("pricing: context pack metrics unavailable: %v", providerLogError(err))
 		return nil
 	}
 	if pack == nil || pack.ID != id || pack.TokensSaved <= 0 ||
