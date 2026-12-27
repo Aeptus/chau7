@@ -3230,3 +3230,4 @@
 "menu.command.InputwillgotoalllistedtabsinthiswindowNewtabsareexcluded" = "سيُرسَل الإدخال إلى علامات التبويب المدرجة في هذه النافذة دون الجديدة.";
 "menu.command.StartBroadcastingPrompt" = "بدء البث؟";
 "menu.command.StartBroadcasting" = "بدء البث";
+"menu.command.HideChau7" = "إخفاء Chau7";

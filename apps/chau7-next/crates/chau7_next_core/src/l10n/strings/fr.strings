@@ -3264,3 +3264,4 @@
 "menu.command.InputwillgotoalllistedtabsinthiswindowNewtabsareexcluded" = "La saisie sera envoyée aux onglets indiqués de cette fenêtre. Les nouveaux onglets seront exclus.";
 "menu.command.StartBroadcastingPrompt" = "Démarrer la diffusion ?";
 "menu.command.StartBroadcasting" = "Démarrer la diffusion";
+"menu.command.HideChau7" = "Masquer Chau7";

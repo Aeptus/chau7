@@ -3262,3 +3262,4 @@
 "menu.command.InputwillgotoalllistedtabsinthiswindowNewtabsareexcluded" = "Input will go to all listed tabs in this window. New tabs are excluded.";
 "menu.command.StartBroadcastingPrompt" = "Start Broadcasting?";
 "menu.command.StartBroadcasting" = "Start Broadcasting";
+"menu.command.HideChau7" = "Hide Chau7";

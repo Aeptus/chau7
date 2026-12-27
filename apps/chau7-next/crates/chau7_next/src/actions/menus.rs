@@ -347,14 +347,33 @@ fn tabs(s: &MenuState) -> Menu {
     }
     menu("Tabs", items)
 }
+pub(crate) fn category(lang: chau7_next_core::l10n::Lang, name: &str) -> String {
+    let key = match name {
+        "File" => "menu.file",
+        "Edit" => "menu.edit",
+        "View" => "menu.view",
+        "Terminal" => "menu.terminal",
+        "Tabs" => "palette.category.tabs",
+        "Window" => "menu.window",
+        "Help" => "menu.help",
+        _ => return name.to_owned(),
+    };
+    chau7_next_core::l10n::localized(lang, key, name)
+}
+
 fn localize_menus(menus: Vec<Menu>, lang: chau7_next_core::l10n::Lang) -> Vec<Menu> {
     use chau7_next_core::l10n::translate;
-    fn menu(m: Menu, lang: chau7_next_core::l10n::Lang, _top: bool) -> Menu {
+    fn menu(m: Menu, lang: chau7_next_core::l10n::Lang, top: bool) -> Menu {
         let keep = matches!(
             m.name.as_ref(),
             "Select Tab" | "Recently Closed Tabs" | "Move Tab to Window"
         );
-        let name = translate(lang, &m.name).into();
+        let name = if top {
+            category(lang, &m.name)
+        } else {
+            translate(lang, &m.name)
+        }
+        .into();
         let items = m
             .items
             .into_iter()
@@ -436,6 +455,8 @@ mod tests {
         for selected in [42, 11] {
             state.selected = Some(selected);
             let groups = localize_menus(vec![tabs(&state)], Lang::Fr);
+            assert_eq!(category(Lang::Fr, "Edit"), "Édition");
+            assert_eq!(category(Lang::Fr, "Window"), "Fenêtre");
             let rows = groups[0]
                 .items
                 .iter()
@@ -463,7 +484,7 @@ mod tests {
             [
                 APP_NAME, "File", "Edit", "View", "Terminal", "Tabs", "Window", "Help"
             ]
-            .map(|name| chau7_next_core::l10n::translate(lang, name))
+            .map(|name| category(lang, name))
         );
         let mut actions = vec![];
         for m in menus {

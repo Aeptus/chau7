@@ -151,7 +151,7 @@ pub(in crate::workspace) fn matches(command: &PaletteCommand, query: &str) -> bo
         || alias.contains(&query)
         || command.title.to_lowercase().contains(&query)
         || command.category.to_lowercase().contains(&query)
-        || crate::l10n::tr(command.category)
+        || crate::actions::menus::category(chau7_next_core::l10n::current(), command.category)
             .to_lowercase()
             .contains(&query)
 }

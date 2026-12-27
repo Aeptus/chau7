@@ -73,7 +73,7 @@ fn common_bindings(p: &str) -> Vec<KeyBinding> {
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys(default_bindings());
-    bind_layout_keys(cx);
+    bind_layout_keys(cx, &[]);
 }
 
 /// The fixed default bindings of this platform (without the
@@ -166,7 +166,7 @@ fn layout_actions() -> Vec<Box<dyn Action>> {
 /// on AZERTY Cmd+& selects tab 1 and Cmd+à resets the size, as in Swift
 /// (`tabNumberForKeyCode`). GPUI's key equivalents map the US key to the
 /// key at the same place in the current layout. Off macOS, Alt+N.
-fn bind_layout_keys(cx: &mut App) {
+fn bind_layout_keys(cx: &mut App, remapped: &[Box<dyn Action>]) {
     let select_mod = if cfg!(target_os = "macos") {
         "cmd"
     } else {
@@ -190,6 +190,11 @@ fn bind_layout_keys(cx: &mut App) {
     }
     load(format!("{}-0", primary()), Box::new(ResetFontSize));
     bindings.extend(tab_bindings());
+    bindings.retain(|binding| {
+        !remapped
+            .iter()
+            .any(|a| binding.action().partial_eq(a.as_ref()))
+    });
     cx.bind_keys(bindings);
 }
 
@@ -228,11 +233,12 @@ fn other_platform_tab_bindings() -> Vec<KeyBinding> {
 /// defaults captured at startup ([`capture_default_keymap`]): a removed or
 /// remapped shortcut stops working at once and nothing accumulates.
 pub fn bind_shortcut_settings(input: &InputSettings, cx: &mut App) {
+    let list = input.shortcuts();
+    let remapped: Vec<_> = shortcuts::changed_from_defaults(&list)
+        .iter()
+        .filter_map(|s| action_for_swift_name(&s.action))
+        .collect();
     if let Some(defaults) = cx.try_global::<DefaultKeymap>() {
-        let remapped: Vec<_> = shortcuts::changed_from_defaults(&input.shortcuts())
-            .iter()
-            .filter_map(|s| action_for_swift_name(&s.action))
-            .collect();
         let mut defaults = defaults.0.clone();
         defaults.retain(|binding| {
             binding
@@ -246,8 +252,7 @@ pub fn bind_shortcut_settings(input: &InputSettings, cx: &mut App) {
         cx.clear_key_bindings();
         cx.bind_keys(defaults);
     }
-    bind_layout_keys(cx);
-    let list = input.shortcuts();
+    bind_layout_keys(cx, &remapped);
     let tabs_customized = shortcuts::changed_from_defaults(&list)
         .iter()
         .any(|s| s.action == "nextTab" || s.action == "previousTab");
@@ -747,6 +752,16 @@ mod tests {
 
             bind_shortcut_settings(&InputSettings::default(), cx);
             assert!(bound(cx).is_empty());
+            input.keybindings = vec![("cmd+shift+u".into(), "zoomReset".into())];
+            bind_shortcut_settings(&input, cx);
+            assert_eq!(
+                cx.key_bindings()
+                    .borrow()
+                    .bindings()
+                    .filter(|b| b.action().partial_eq(&ResetFontSize))
+                    .count(),
+                1
+            );
         });
     }
 

@@ -3312,3 +3312,4 @@
 "menu.command.InputwillgotoalllistedtabsinthiswindowNewtabsareexcluded" = "La entrada se enviará a las pestañas indicadas de esta ventana. Se excluyen las nuevas.";
 "menu.command.StartBroadcastingPrompt" = "¿Iniciar difusión?";
 "menu.command.StartBroadcasting" = "Iniciar difusión";
+"menu.command.HideChau7" = "Ocultar Chau7";

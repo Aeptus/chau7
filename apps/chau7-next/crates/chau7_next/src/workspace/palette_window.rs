@@ -278,12 +278,12 @@ impl Render for PalettePanel {
                             .flex()
                             .flex_col()
                             .child(div().text_sm().child(command.title.clone()))
-                            .child(
-                                div()
-                                    .text_size(px(10.0))
-                                    .text_color(muted)
-                                    .child(crate::l10n::tr(command.category)),
-                            ),
+                            .child(div().text_size(px(10.0)).text_color(muted).child(
+                                crate::actions::menus::category(
+                                    chau7_next_core::l10n::current(),
+                                    command.category,
+                                ),
+                            )),
                     )
                     .when_some(command.shortcut.clone(), |d, shortcut| {
                         d.child(
