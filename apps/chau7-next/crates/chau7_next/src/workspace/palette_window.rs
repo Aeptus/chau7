@@ -13,7 +13,6 @@ use gpui::{
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::pickers::palette::{self, PaletteCommand, PaletteIcon};
-use super::{AppData, Workspace};
 use crate::actions::ToggleCommandPalette;
 use crate::theme::Chrome;
 
@@ -43,7 +42,10 @@ pub(super) fn toggle(window: &mut Window, cx: &mut App) {
     if close_open_palette(cx) {
         return;
     }
-    open(window, palette::commands(window, cx), "Command Palette", cx);
+    window.defer(cx, |window, cx| {
+        let commands = palette::commands(window, cx);
+        open(window, commands, "Command Palette", cx);
+    });
 }
 pub(super) fn overview(window: &mut Window, cx: &mut App) {
     close_open_palette(cx);
@@ -182,15 +184,9 @@ impl PalettePanel {
         self.close(window, cx);
         let target = self.target;
         cx.defer(move |cx| {
-            let workspace = AppData::live(cx)
-                .into_iter()
-                .find(|(handle, _)| *handle == target)
-                .map(|(_, ws)| ws);
             let _ = target.update(cx, |_, window, cx| {
                 window.activate_window();
-                if let Some(ws) = &workspace {
-                    ws.update(cx, |ws: &mut Workspace, cx| ws.focus_selected(window, cx));
-                }
+                // Preserve the actual responder, including a search field or editor.
                 let action = command.action.boxed_clone();
                 window.defer(cx, move |window, cx| window.dispatch_action(action, cx));
             });

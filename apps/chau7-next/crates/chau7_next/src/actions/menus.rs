@@ -4,6 +4,34 @@ use crate::commands::{ManageSnippets, ShowSshManager};
 use chau7_next_core::data_root::{APP_NAME, PRODUCTION_CHANNEL};
 use gpui::{Menu, MenuItem, SystemMenuType};
 use gpui_kit::component::input;
+pub(crate) fn needs_edit_validation(action: &dyn Action) -> bool {
+    action.partial_eq(&input::Copy)
+        || action.partial_eq(&input::Paste)
+        || action.partial_eq(&PasteEscaped)
+}
+
+pub(crate) fn edit_enabled(action: &dyn Action, window: &gpui::Window, cx: &gpui::App) -> bool {
+    use gpui::Focusable;
+    if !needs_edit_validation(action) {
+        return true;
+    }
+    let Some(view) = crate::workspace::AppData::live(cx)
+        .into_iter()
+        .find(|(h, _)| *h == window.window_handle())
+        .and_then(|(_, ws)| ws.read(cx).selected_panes())
+        .and_then(|panes| panes.read(cx).focused_view())
+    else {
+        return true;
+    };
+    let terminal = view.read(cx);
+    if !terminal.focus_handle(cx).is_focused(window) {
+        return true;
+    }
+    if action.partial_eq(&input::Copy) {
+        return terminal.selection_for_copy(cx).is_some();
+    }
+    cx.read_from_clipboard().and_then(|i| i.text()).is_some()
+}
 fn item(name: impl Into<gpui::SharedString>, action: impl Action) -> MenuItem {
     MenuItem::action(name, action)
 }
@@ -272,8 +300,8 @@ fn terminal(s: &MenuState) -> Menu {
 fn tabs(s: &MenuState) -> Menu {
     let mut items = vec![
         item("Show All Tabs…", TabOverview),
-        item("Show Previous Tab", PreviousTab),
-        item("Show Next Tab", NextTab),
+        item("Show Previous Tab", PreviousTab).disabled(s.tabs.len() < 2),
+        item("Show Next Tab", NextTab).disabled(s.tabs.len() < 2),
     ];
     if !s.tabs.is_empty() {
         items.push(sub(
@@ -292,8 +320,8 @@ fn tabs(s: &MenuState) -> Menu {
         item("Rename Tab…", RenameTab),
         item("Tab Color…", ShowTabColorPicker),
         sep(),
-        item("Move Tab Left", MoveTabLeft),
-        item("Move Tab Right", MoveTabRight),
+        item("Move Tab Left", MoveTabLeft).disabled(s.tabs.len() < 2),
+        item("Move Tab Right", MoveTabRight).disabled(s.tabs.len() < 2),
     ]);
     if let Some(tab) = s.selected {
         let op = |op| TabMenu { tab, op };
@@ -398,9 +426,45 @@ pub(crate) fn visit(
 mod tests {
     use super::*;
     #[test]
+    fn selection_survives_translation_and_state_changes() {
+        use chau7_next_core::l10n::Lang;
+        let mut state = MenuState {
+            tabs: vec![(11, "File".into()), (42, "View".into())],
+            selected: Some(42),
+            ..Default::default()
+        };
+        for selected in [42, 11] {
+            state.selected = Some(selected);
+            let groups = localize_menus(vec![tabs(&state)], Lang::Fr);
+            let rows = groups[0]
+                .items
+                .iter()
+                .find_map(|m| match m {
+                    MenuItem::Submenu(menu) => Some(&menu.items),
+                    _ => None,
+                })
+                .unwrap();
+            for (row, (id, label)) in rows.iter().zip(&state.tabs) {
+                let MenuItem::Action { name, checked, .. } = row else {
+                    panic!("expected tab")
+                };
+                assert_eq!(name.as_ref(), label.as_str());
+                assert_eq!(*checked, *id == selected);
+            }
+        }
+    }
+
+    #[test]
     fn menu_structure_and_safety() {
         let menus = app_menus(&MenuState::default());
-        assert_eq!(menus.len(), 8);
+        let lang = chau7_next_core::l10n::current();
+        assert_eq!(
+            menus.iter().map(|m| m.name.to_string()).collect::<Vec<_>>(),
+            [
+                APP_NAME, "File", "Edit", "View", "Terminal", "Tabs", "Window", "Help"
+            ]
+            .map(|name| chau7_next_core::l10n::translate(lang, name))
+        );
         let mut actions = vec![];
         for m in menus {
             assert!(!matches!(m.items.first(), Some(MenuItem::Separator)));

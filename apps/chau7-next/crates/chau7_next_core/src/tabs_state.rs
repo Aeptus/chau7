@@ -1012,6 +1012,19 @@ mod tests {
     }
 
     #[test]
+    fn reopen_specific_preserves_newer_entries() {
+        let mut s = state_with(4);
+        let id = s.get(2).unwrap().uuid;
+        s.close(2, None);
+        s.close(3, None);
+        assert_eq!(s.reopen_by_id(20, id).unwrap().meta.uuid, id);
+        assert!(s.reopen_by_id(21, id).is_none());
+        assert_eq!(s.closed_count(), 1);
+        assert!(s.reopen_closed(22).is_some());
+        assert_eq!(s.closed_count(), 0);
+    }
+
+    #[test]
     fn reopen_restores_position() {
         let mut s = state_with(4);
         s.close(2, Some("/tmp".into()));

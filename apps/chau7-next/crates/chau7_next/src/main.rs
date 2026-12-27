@@ -474,6 +474,12 @@ fn main() {
             .detach();
             cx.on_window_closed(|cx, _| {
                 save_after_terminal_window_close(cx);
+                if AppData::live(cx).is_empty()
+                    && cx.global::<AppData>().menu_titles.owner.is_some()
+                {
+                    cx.global_mut::<AppData>().menu_titles = Default::default();
+                    cx.set_menus(actions::app_menus(&Default::default()));
+                }
                 if cx.windows().is_empty() && !cfg!(target_os = "macos") {
                     cx.quit();
                 }

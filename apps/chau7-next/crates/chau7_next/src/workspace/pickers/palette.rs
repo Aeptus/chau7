@@ -65,6 +65,7 @@ pub(in crate::workspace) fn commands(window: &Window, cx: &mut App) -> Vec<Palet
         crate::actions::menus::visit(menu.items, "", &mut |title, action, disabled| {
             if disabled
                 || action.partial_eq(&ToggleCommandPalette)
+                || !crate::actions::menus::edit_enabled(action.as_ref(), window, cx)
                 || (!window.is_action_available(action.as_ref(), cx)
                     && !cx.is_action_available(action.as_ref()))
             {
