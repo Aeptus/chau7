@@ -142,5 +142,15 @@ func IsStreamingRequest(provider Provider, body []byte) bool {
 	if provider != ProviderAnthropic && provider != ProviderOpenAI {
 		return false
 	}
-	return bytes.Contains(body, []byte(`"stream":true`)) || bytes.Contains(body, []byte(`"stream": true`))
+	// Keep both accepted spellings and keep looking after an earlier false.
+	for {
+		_, rest, found := bytes.Cut(body, []byte(`"stream":`))
+		if !found {
+			return false
+		}
+		if bytes.HasPrefix(rest, []byte("true")) || bytes.HasPrefix(rest, []byte(" true")) {
+			return true
+		}
+		body = rest
+	}
 }

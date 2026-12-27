@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
 	"net/http/httptest"
 	"testing"
@@ -290,6 +291,36 @@ func TestProviderConfigs(t *testing.T) {
 		}
 		if cfg.BaseURL == "" {
 			t.Errorf("Empty BaseURL for provider %s", p)
+		}
+	}
+}
+
+func TestStreamMarkerVariants(t *testing.T) {
+	for _, body := range []string{
+		`{"stream":false,"stream":true}`, `"stream":"stream": true`, `"stream":  true`,
+		`"stream": true`, `{"stream":false}`, `"stream":`, ``,
+	} {
+		data := []byte(body)
+		want := bytes.Contains(data, []byte(`"stream":true`)) || bytes.Contains(data, []byte(`"stream": true`))
+		for _, provider := range []Provider{ProviderAnthropic, ProviderOpenAI} {
+			if IsStreamingRequest(provider, data) != want {
+				t.Errorf("wrong stream classification for %s %q", provider, body)
+			}
+		}
+		if IsStreamingRequest(ProviderGemini, data) {
+			t.Errorf("unexpected Gemini stream for %q", body)
+		}
+	}
+}
+
+func BenchmarkStreamMarkerAbsent(b *testing.B) {
+	data := append([]byte(`{"input":"`), bytes.Repeat([]byte("x"), 512<<10)...)
+	data = append(data, `"}`...)
+	b.SetBytes(int64(len(data)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if IsStreamingRequest(ProviderOpenAI, data) {
+			b.Fatal("unexpected streaming request")
 		}
 	}
 }

@@ -24,7 +24,7 @@ export function readSources() {
     "services/chau7-proxy/mockup.go", "services/chau7-proxy/task.go", "services/chau7-proxy/baseline.go", "services/chau7-proxy/proxy.go", "services/chau7-proxy/db.go",
     "services/chau7-relay/tsconfig.json",
     "services/chau7-proxy/main.go", "services/chau7-proxy/pricing.go",
-    "services/chau7-proxy/ipc.go", "services/chau7-proxy/streaming_rate.go",
+    "services/chau7-proxy/router.go", "services/chau7-proxy/ipc.go", "services/chau7-proxy/streaming_rate.go",
   ]) read(file);
   return sources;
 }
@@ -103,6 +103,8 @@ export function audit(sources) {
     if (file.endsWith("/mockup.go") &&
         (!text.includes("defer ticker.Stop()") || !text.includes("CloseIdleConnections()") ||
          !text.includes("c.ctx.Err()"))) fail(file, "stop admission and release flusher resources");
+    if (file.endsWith("/router.go") && /bytes\.Contains\(body,[^\n]+\|\|\s*bytes\.Contains\(body,/.test(text))
+      fail(file, "scan streaming markers in one pass");
     if (file.endsWith("/proxy.go") && /\btls\.Dial\(/.test(text))
       fail(file, "use a cancellable TLS dial");
     if (file.endsWith("/proxy.go") && /\.AddPendingCall\(\w+\.TabID,/.test(text))
