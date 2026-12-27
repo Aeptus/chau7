@@ -1,4 +1,5 @@
 use super::*;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 const LIMIT: usize = 24;
@@ -16,28 +17,45 @@ pub(super) fn path(config: &Path, root: &Path) -> PathBuf {
     config.join(format!("reading-room-{:016x}.json", key.finish()))
 }
 
-pub(super) fn load(path: &Path) -> SavedState {
-    if path.is_symlink()
-        || !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() <= 256 * 1024)
+const MAX_BYTES: u64 = 256 * 1024;
+
+/// Never grant a write destination after an unsuccessful read. An older
+/// client must not replace a newer file just because the user opened Help.
+pub(super) fn open(path: PathBuf) -> (Option<PathBuf>, SavedState) {
+    match load(&path) {
+        Ok(saved) => (Some(path), saved),
+        Err(_) => (None, SavedState::default()),
+    }
+}
+
+pub(super) fn load(path: &Path) -> io::Result<SavedState> {
+    let metadata = match std::fs::symlink_metadata(path) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(SavedState::default()),
+        result => result?,
+    };
+    let invalid = || io::Error::from(io::ErrorKind::InvalidData);
+    if !metadata.is_file() || metadata.len() > MAX_BYTES {
+        return Err(invalid());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_BYTES {
+        return Err(invalid());
+    }
+    let value: serde_json::Value = serde_json::from_slice(&bytes)?;
+    if value.get("version").and_then(serde_json::Value::as_u64) != Some(1)
+        || ["bookmarks", "history"]
+            .iter()
+            .any(|key| value.get(*key).is_some_and(|v| !v.is_array()))
     {
-        return SavedState::default();
+        return Err(invalid());
     }
-    let Ok(bytes) = std::fs::read(path) else {
-        return SavedState::default();
-    };
-    if bytes.len() > 256 * 1024 {
-        return SavedState::default();
-    }
-    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
-        return SavedState::default();
-    };
-    if value.get("version").and_then(serde_json::Value::as_u64) != Some(1) {
-        return SavedState::default();
-    }
-    SavedState {
+    Ok(SavedState {
         bookmarks: queries(value.get("bookmarks")),
         history: queries(value.get("history")),
-    }
+    })
 }
 
 pub(super) fn save(path: &Path, bookmarks: &[Query], history: &[Query]) -> std::io::Result<()> {
@@ -47,7 +65,7 @@ pub(super) fn save(path: &Path, bookmarks: &[Query], history: &[Query]) -> std::
         "history": history.iter().map(encode).collect::<Vec<_>>(),
     });
     let bytes = serde_json::to_vec(&value)?;
-    if bytes.len() > 256 * 1024 || path.is_symlink() {
+    if bytes.len() as u64 > MAX_BYTES || path.is_symlink() {
         return Err(std::io::Error::other("unsafe reading-room state file"));
     }
     chau7_next_core::atomic_file::write(path, &bytes)
@@ -133,12 +151,12 @@ mod tests {
             std::slice::from_ref(&query),
         )
         .unwrap();
-        let state = load(&file);
+        let state = load(&file).unwrap();
         assert_eq!(state.bookmarks.len(), 1);
         assert_eq!(state.bookmarks[0], query);
         assert_eq!(state.history, vec![query]);
         save(&file, &state.bookmarks, &[]).unwrap();
-        let cleared = load(&file);
+        let cleared = load(&file).unwrap();
         assert_eq!(cleared.bookmarks, state.bookmarks);
         assert!(cleared.history.is_empty());
         assert!(
@@ -150,17 +168,36 @@ mod tests {
             let link = dir.join("link");
             std::os::unix::fs::symlink(&file, &link).unwrap();
             assert!(save(&link, &[], &[]).is_err());
-            assert_eq!(load(&file).bookmarks, state.bookmarks);
+            assert_eq!(load(&file).unwrap().bookmarks, state.bookmarks);
         }
         std::fs::write(
             &file,
             br#"{"version":1,"bookmarks":[{"operation":"shell","text":"bad"},{"operation":"read","text":"ok","revision":"r","cursor":0}]}"#,
         )
         .unwrap();
-        let state = load(&file);
+        let state = load(&file).unwrap();
         assert_eq!(state.bookmarks.len(), 1);
         assert_eq!(state.bookmarks[0].text, "ok");
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_a_missing_or_supported_file_enables_saving() {
+        let dir = std::env::temp_dir().join(format!("reading-state-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("state.json");
+        assert!(open(file.clone()).0.is_some());
+        assert!(open(dir.clone()).0.is_none());
+        for malformed in [r#"{"version":2}"#, "{", r#"{"version":1,"history":false}"#] {
+            std::fs::write(&file, malformed).unwrap();
+            assert!(open(file.clone()).0.is_none());
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), malformed);
+        }
+        std::fs::write(&file, " ".repeat(256 * 1024 + 1)).unwrap();
+        assert!(open(file.clone()).0.is_none());
+        std::fs::write(&file, r#"{"version":1,"history":[]}"#).unwrap();
+        assert!(open(file).0.is_some());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

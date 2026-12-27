@@ -54,7 +54,7 @@ pub(super) struct ReadingRoom {
     history: Vec<Query>,
     forward: Vec<Query>,
     bookmarks: Vec<Query>,
-    state_path: std::path::PathBuf,
+    state_path: Option<std::path::PathBuf>,
     storage_warning: Option<&'static str>,
     filter: Option<(String, String)>,
     review_selection: Vec<String>,
@@ -74,7 +74,10 @@ impl ReadingRoom {
         let client = Library::configured()?;
         let root = chau7_next_core::data_root::DataRoot::from_env();
         let state_path = persistence::path(root.config_dir(), client.repository_root());
-        let saved = persistence::load(&state_path);
+        let (state_path, saved) = persistence::open(state_path);
+        let storage_warning = state_path.is_none().then_some(
+            "Saved data could not be read. Changes stay in this window. Reopen Help to retry.",
+        );
         Some(Self {
             client,
             operator: Default::default(),
@@ -85,7 +88,7 @@ impl ReadingRoom {
             forward: Vec::new(),
             bookmarks: saved.bookmarks,
             state_path,
-            storage_warning: None,
+            storage_warning,
             filter: None,
             review_selection: Vec::new(),
             review_preview: ReviewPreview::Empty,
@@ -104,15 +107,19 @@ impl ReadingRoom {
     }
 
     fn persist(&mut self) {
-        self.storage_warning = persistence::save(&self.state_path, &self.bookmarks, &self.history)
+        let Some(path) = &self.state_path else { return };
+        self.storage_warning = persistence::save(path, &self.bookmarks, &self.history)
             .err()
             .map(|_| "Could not save reading history and bookmarks to disk.");
     }
 
     fn clear_history(&mut self) {
-        if persistence::save(&self.state_path, &self.bookmarks, &[]).is_err() {
-            self.storage_warning = Some("Could not clear reading history. Try again.");
-            return;
+        if let Some(path) = &self.state_path {
+            if persistence::save(path, &self.bookmarks, &[]).is_err() {
+                self.storage_warning = Some("Could not clear reading history. Try again.");
+                return;
+            }
+            self.storage_warning = None;
         }
         // A page load resets the current page. Cancel it before its completion
         // can record the old query. A draft delivery keeps its page and may finish.
@@ -121,16 +128,17 @@ impl ReadingRoom {
         }
         self.history.clear();
         self.forward.clear();
-        self.storage_warning = None;
     }
 
     fn clear_bookmarks(&mut self) {
-        if persistence::save(&self.state_path, &[], &self.history).is_err() {
-            self.storage_warning = Some("Could not clear bookmarks. Try again.");
-            return;
+        if let Some(path) = &self.state_path {
+            if persistence::save(path, &[], &self.history).is_err() {
+                self.storage_warning = Some("Could not clear bookmarks. Try again.");
+                return;
+            }
+            self.storage_warning = None;
         }
         self.bookmarks.clear();
-        self.storage_warning = None;
     }
 
     pub(super) fn stop(&mut self) {

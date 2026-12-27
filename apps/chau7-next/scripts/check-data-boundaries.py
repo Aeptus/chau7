@@ -74,6 +74,13 @@ reader = app / "views/help_window/reader"
 rules.append(
     (
         reader.with_suffix(".rs"),
+        r"review_(?:action|preview)\s*:\s*Option<(?:handoff::ReviewAction|String)>",
+        "keep rejected and ready review previews distinct",
+    )
+)
+rules.append(
+    (
+        reader.with_suffix(".rs"),
         r"\bCHAU7_KNOWLEDGE_ROOT\b|\bCommand::new\(",
         "obtain the repository and transport from the configured library",
     )
@@ -83,6 +90,13 @@ rules.append(
         reader.with_suffix(".rs"),
         r"let\s+mut\s+(\w+)\s*=\s*page\.query\.clone\(\);\s*\1\.revision\s*=",
         "reuse the pinned page query when recording history",
+    )
+)
+rules.append(
+    (
+        reader / "persistence.rs",
+        r"return SavedState::default\(\)",
+        "distinguish a missing reading-room file from a failed load",
     )
 )
 for path in [reader.with_suffix(".rs"), reader / "navigation.rs", reader / "persistence.rs"]:
