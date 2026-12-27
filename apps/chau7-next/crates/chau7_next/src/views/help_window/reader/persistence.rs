@@ -2,7 +2,7 @@ use super::*;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-const LIMIT: usize = 24;
+pub(super) const LIMIT: usize = 24;
 
 #[derive(Default)]
 pub(super) struct SavedState {
@@ -86,38 +86,16 @@ fn queries(value: Option<&serde_json::Value>) -> Vec<Query> {
         .into_iter()
         .flatten()
         .filter_map(|row| {
-            let operation = row.get("operation")?.as_str()?;
-            let operation = match operation {
-                "search" => "search",
-                "read" => "read",
-                "impact" => "impact",
-                "context" => "context",
-                "review" => "review",
-                "explain" => "explain",
-                "neighborhood" => "neighborhood",
-                "telemetry" => "telemetry",
-                "health" => "health",
-                _ => return None,
-            };
-            let text = row.get("text")?.as_str()?;
-            if text.len() > 2048 {
-                return None;
-            }
-            let pin = row.get("revision")?.as_str()?;
-            if pin.is_empty() || pin.len() > 256 || pin.chars().any(char::is_control) {
-                return None;
-            }
-            let revision = Some(pin.to_owned());
             let cursor = match row.get("cursor") {
                 Some(value) => usize::try_from(value.as_u64()?).ok()?,
                 None => 0,
             };
-            (cursor < 32).then(|| Query {
-                operation,
-                text: text.to_owned(),
-                revision,
+            Query::pinned(
+                row.get("operation")?.as_str()?,
+                row.get("text")?.as_str()?,
+                row.get("revision")?.as_str()?,
                 cursor,
-            })
+            )
         })
         .rev()
         .take(LIMIT)
@@ -198,6 +176,21 @@ mod tests {
         std::fs::write(&file, r#"{"version":1,"history":[]}"#).unwrap();
         assert!(open(file).0.is_some());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn restores_only_the_newest_valid_pins_in_order() {
+        let mut rows: Vec<_> = (0..=LIMIT)
+            .map(|i| serde_json::json!({"operation":"read","text":i.to_string(),"revision":"r"}))
+            .collect();
+        rows.push(serde_json::json!({"operation":"write","text":"bad","revision":"r"}));
+        let saved = queries(Some(&serde_json::Value::Array(rows)));
+        assert_eq!(saved.len(), LIMIT);
+        assert_eq!(saved[0].text, "1");
+        assert_eq!(saved[LIMIT - 1].text, LIMIT.to_string());
+        assert!(Query::pinned("read", &"x".repeat(2049), "r", 0).is_none());
+        assert!(Query::pinned("search", "x", "r\n", 0).is_none());
+        assert!(Query::pinned("search", "x", "r", 31).is_some());
     }
 
     #[test]

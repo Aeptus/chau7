@@ -114,6 +114,20 @@ rules.append(
         "only consume the confirmed destination on async return",
     )
 )
+rules.extend(
+    [
+        (
+            reader / "persistence.rs",
+            r"match\s+operation\s*\{|cursor\s*<\s*32\b",
+            "use the core pinned-query policy when restoring saved entries",
+        ),
+        (
+            reader.with_suffix(".rs"),
+            r"(?:bookmarks|history)\.len\(\)\s*>=\s*\d",
+            "use the same retention limit when saving and restoring queries",
+        ),
+    ]
+)
 # A review draft must use guarded, single-recipient input without submitting.
 for path in sorted(reader.rglob("*.rs")):
     rules.append(

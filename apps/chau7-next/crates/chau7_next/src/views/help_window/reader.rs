@@ -99,7 +99,7 @@ impl ReadingRoom {
 
     fn save(&mut self, query: Query) {
         self.bookmarks.retain(|q| q != &query);
-        if self.bookmarks.len() >= 24 {
+        if self.bookmarks.len() >= persistence::LIMIT {
             self.bookmarks.remove(0);
         }
         self.bookmarks.push(query);
@@ -191,7 +191,7 @@ impl HelpView {
                         page.query.revision = Some(page.revision.clone());
                         if record && room.history.last() != Some(&page.query) {
                             room.forward.clear();
-                            if room.history.len() >= 24 {
+                            if room.history.len() >= persistence::LIMIT {
                                 room.history.remove(0);
                             }
                             room.history.push(page.query.clone());
