@@ -108,20 +108,27 @@ for (const { path, name, index, i } of declarations) {
   process.exitCode = 1;
 }
 
-// Follow file modules from the GPUI binary, including all cfg branches.
-// This covers the app's top-level mod declarations and literal #[path]
+// Follow file modules from the core library and binaries across cfg branches.
+// This covers both crates' top-level mod declarations and literal #[path]
 // overrides. Inline modules with external children or generated includes
 // need explicit support if introduced.
 const app = "chau7_next/src/";
 const modules = new Map();
+const roots = new Set();
 for (const [i, file] of files.entries()) {
-  if (file.startsWith(app)) modules.set(file.slice(app.length), sources[i]);
+  if (!file.startsWith(app) && !file.startsWith(core)) continue;
+  modules.set(file, sources[i]);
+  // Cargo discovers bin/name.rs and bin/name/main.rs, but other files
+  // nested under bin/name must be reached through module declarations.
+  const relative = file.slice(file.startsWith(app) ? app.length : core.length);
+  if (/^(?:lib|main|bin\/[^/]+(?:\/main)?)\.rs$/.test(relative)) roots.add(file);
 }
-if (!modules.has("main.rs")) throw new Error("Missing GPUI entry point");
-const reached = new Set(["main.rs"]);
+if (!roots.has(app + "main.rs")) throw new Error("Missing GPUI entry point");
+if (!roots.has(core + "lib.rs")) throw new Error("Missing core entry point");
+const reached = new Set(roots);
 for (const file of reached) {
   const dir = posix.dirname(file);
-  const base = file === "main.rs" || posix.basename(file) === "mod.rs" ? dir : file.slice(0, -3);
+  const base = roots.has(file) || posix.basename(file) === "mod.rs" ? dir : file.slice(0, -3);
   const pattern = /^(?:#\[path\s*=\s*"([^"]+)"\]\s*)?(?:pub(?:\([^)]*\))?\s+)?mod\s+(\w+);/gm;
   for (const [, override, name] of modules.get(file).matchAll(pattern)) {
     const children = override
@@ -134,6 +141,7 @@ for (const file of reached) {
 }
 for (const file of modules.keys()) {
   if (reached.has(file)) continue;
-  console.error('crates/' + app + file + ':1 unreachable GPUI module');
+  const kind = file.startsWith(core) ? "core" : "GPUI";
+  console.error('crates/' + file + ':1 unreachable ' + kind + ' module');
   process.exitCode = 1;
 }
