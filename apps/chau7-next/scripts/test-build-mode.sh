@@ -501,6 +501,10 @@ assert manifest["cargoCommands"]["app"] == expected_command
 assert set(manifest["cargoCommands"]) == {"app"}
 assert not (bundle / "Contents/MacOS/chau7-md").exists()
 assert set(manifest["artifacts"]) == set(expected)
+if channel == "production":
+    executables = {path.relative_to(bundle).as_posix() for path in (bundle / "Contents").rglob("*")
+                   if path.is_file() and not path.is_symlink() and path.stat().st_mode & 0o111}
+    assert executables == {entry["path"] for entry in manifest["artifacts"].values()}, executables
 assert manifest["profile"]["optLevel"] == 3
 assert manifest["profile"]["codegenUnits"] == 64
 assert manifest["profile"]["lto"] == "off"

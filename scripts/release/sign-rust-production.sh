@@ -87,6 +87,26 @@ for executable in "${EXPECTED_EXECUTABLES[@]}"; do
   }
 done
 
+# Reject unreceipted executables before spending a notarization submission.
+python3 - "$APP_PATH" "${EXPECTED_EXECUTABLES[@]}" <<'PY_INVENTORY'
+import os
+import stat
+import sys
+from pathlib import Path
+
+bundle = Path(sys.argv[1])
+expected = {f"Contents/MacOS/{name}" for name in sys.argv[2:]}
+actual = set()
+for root, _, names in os.walk(bundle / "Contents", followlinks=False):
+    for name in names:
+        path = Path(root) / name
+        mode = path.lstat().st_mode
+        if stat.S_ISREG(mode) and mode & 0o111:
+            actual.add(path.relative_to(bundle).as_posix())
+if actual != expected:
+    raise SystemExit(f"Unexpected production executable inventory difference: {sorted(actual ^ expected)}")
+PY_INVENTORY
+
 verify_team() {
   local path="$1"
   local expected_identifier="$2"
