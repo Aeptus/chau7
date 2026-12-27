@@ -131,6 +131,12 @@ source revision, receipt, executable hashes and signatures before waiting for
 you to quit Chau7 normally. It does not quit or launch Chau7 itself. Keep the
 app closed until the updater reports completion.
 
+When a saved Codex pane has no session ID, check for a pending request first.
+If you accept that its conversation cannot resume automatically, pass
+`--allow-missing-codex-pane <tab-uuid>:<pane-id>` once per affected pane to
+both the dry run and apply. Review the acknowledged count. A stale or duplicate
+pair, an omitted pane or an unavailable history with a known ID stops the update.
+
 The updater requires existing Rust state, preserves both Rust profile directories,
 backs up the current application and saved data, and stages the complete candidate
 on the destination volume before replacing the app. It retains a rollback bundle

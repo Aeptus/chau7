@@ -32,7 +32,9 @@ BUILD = "202610160001"
 
 class ProductionUpdaterTests(unittest.TestCase):
     def setUp(self):
-        self.temporary = tempfile.TemporaryDirectory(prefix="chau7-production-update-", dir="/private/tmp")
+        self.temporary = tempfile.TemporaryDirectory(
+            prefix="chau7-production-update-", dir=Path(tempfile.gettempdir()).resolve()
+        )
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         self.app = self.root / f"{CORE.EXPECTED_EXECUTABLE}.app"
@@ -249,26 +251,46 @@ class ProductionUpdaterTests(unittest.TestCase):
             CORE.require_codex_resume_histories(state, self.root)
         self.assertEqual(CORE.audit_codex_resume_histories(state, self.root)[0]["status"], "missing_identity")
 
+    def test_repeated_acknowledgements_are_exact_and_fail_closed(self):
+        tabs = [str(uuid.uuid4()) for _ in range(3)]
+        panes = {i: {"ai_provider": "codex"} for i in range(1, 4)}
+        state = {"identity": {"panes": panes, "tabs": {tab: {"panes": {i: panes[i]}} for i, tab in enumerate(tabs, 1)}}}
+        args = ["--dry-run", "--app", "a", "--receipt", "r", "--expected-sha", REVISION]
+        for i, tab in enumerate(tabs, 1):
+            args.extend(["--allow-missing-codex-pane", f"{tab}:{i}"])
+        selected = CORE.make_parser().parse_args(args).allow_missing_codex_pane
+
+        def audit(pairs):
+            return CORE.require_codex_resume_histories(state, self.root, allowed_missing_panes=pairs)
+
+        self.assertEqual([entry["status"] for entry in audit(selected)], ["acknowledged_missing_identity"] * 3)
+        for invalid in [selected[:-1], selected + selected[:1], [(tabs[1], 1)] + selected[1:]]:
+            with self.assertRaises(CORE.UpdateError):
+                audit(invalid)
+        panes[2]["ai_session_id"] = str(uuid.uuid4())
+        with self.assertRaises(CORE.UpdateError):
+            audit(selected)
+
     def test_native_resume_audit_acknowledges_only_the_specified_missing_pane(self):
         tab_uuid = str(uuid.uuid4())
         pane = {"ai_provider": "codex"}
         identity = {"tabs": {tab_uuid: {"panes": {1: pane}}}, "panes": {1: pane}}
         state = {"identity": identity}
         selector = CORE.parse_saved_pane(f"{tab_uuid}:1")
-        entries = CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=selector)
+        entries = CORE.require_codex_resume_histories(state, self.root, allowed_missing_panes=[selector])
         self.assertEqual(entries[0]["status"], "acknowledged_missing_identity")
 
         identity["panes"][2] = {"ai_provider": "codex"}
         with self.assertRaisesRegex(CORE.UpdateError, "1 active saved Codex"):
-            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=selector)
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_panes=[selector])
         with self.assertRaisesRegex(CORE.UpdateError, "absent from the specified saved tab"):
-            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=(tab_uuid, 2))
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_panes=[(tab_uuid, 2)])
         with self.assertRaisesRegex(CORE.UpdateError, "absent from the specified saved tab"):
-            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=(str(uuid.uuid4()), 1))
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_panes=[(str(uuid.uuid4()), 1)])
 
         pane["ai_session_id"] = str(uuid.uuid4())
         with self.assertRaisesRegex(CORE.UpdateError, "no longer has a missing native identity"):
-            CORE.require_codex_resume_histories(state, self.root, allowed_missing_pane=selector)
+            CORE.require_codex_resume_histories(state, self.root, allowed_missing_panes=[selector])
 
     def test_native_resume_audit_reports_archived_recovery_without_reactivating_it(self):
         result = CORE.require_codex_resume_histories(
@@ -548,7 +570,7 @@ class ProductionUpdaterTests(unittest.TestCase):
         self.assertEqual(lock_path.read_bytes(), original)
 
     def test_only_known_runtime_socket_nodes_are_omitted_from_state_backup(self):
-        with tempfile.TemporaryDirectory(prefix="c7u-", dir="/private/tmp") as temporary:
+        with tempfile.TemporaryDirectory(prefix="c7u-", dir=Path(tempfile.gettempdir()).resolve()) as temporary:
             short_root = Path(temporary).resolve()
             state = short_root / CORE.STATE_RELATIVES[0]
             state.mkdir(parents=True)
