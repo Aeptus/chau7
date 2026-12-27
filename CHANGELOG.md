@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Proxy startup and transport failure logs omit optional provider URLs and context identifiers. HTTP status diagnostics remain available.
+
 - Audit checks now find disconnected Rust core modules and SwiftUI button styles. Commented or quoted Worker imports no longer hide unused modules.
 
 - Fixed the iOS simulator linker search path for Rust archives containing both Apple Silicon and Intel slices.

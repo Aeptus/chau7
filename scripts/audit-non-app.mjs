@@ -79,6 +79,14 @@ export function audit(sources) {
     }
     if (/^services\/.+\/src\//.test(file) && /\bcatch\s*(?:\([^)]*\))?\s*(?:=>\s*)?\{\s*\}|\.catch\(\s*\(\)\s*=>\s*\{\s*\}/.test(text))
       fail(file, "handle rejected operations");
+    if (/^services\/chau7-proxy\/(?:main|baseline|mockup)\.go$/.test(file)) {
+      for (const [line, statement] of text.split("\n").entries()) {
+        if (/(?:log\.Printf|diagnosticLogf)\(.*(?:Aethyme|Mockup|context pack)/.test(statement) &&
+            /(?:\.baseURL\b|,\s*err\s*\))/.test(statement)) {
+          fail(file + ":" + (line + 1), "keep provider URLs out of logs");
+        }
+      }
+    }
     if (/\/(?:mockup|aethyme)\.go$/.test(file) && /io\.ReadAll\(\w+\.Body\)/.test(text))
       fail(file, "keep provider bodies out of errors");
     if (file.endsWith("/inject.go") && /repoCache\s+map\[/.test(text))

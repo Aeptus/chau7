@@ -4,14 +4,29 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"syscall"
 	"time"
 )
+
+// providerLogError strips endpoint paths and identifiers from wrapped net/http
+// errors at the logging boundary. Callers still receive the original cause.
+func providerLogError(err error) error {
+	var request *url.Error
+	if errors.As(err, &request) {
+		if request.Timeout() {
+			return errors.New("provider request timed out")
+		}
+		return errors.New("provider request failed")
+	}
+	return err
+}
 
 // watchParentProcess exits the proxy when the parent Chau7 app dies. An
 // orphaned proxy keeps holding the listen port, and the relaunched app's new
@@ -64,10 +79,10 @@ func main() {
 	if config.EnableBaseline && config.AethymeURL != "" {
 		client, err := NewAethymeClient(config.AethymeURL, config.AethymeAPIKey)
 		if err != nil {
-			log.Printf("[WARN] Aethyme integration disabled: %v", err)
+			log.Printf("[WARN] Aethyme integration disabled: check CHAU7_AETHYME_URL")
 		} else {
 			aethymeClient = client
-			log.Printf("[INFO] Aethyme integration enabled: %s", client.baseURL)
+			log.Printf("[INFO] Aethyme integration enabled")
 		}
 	}
 
@@ -76,10 +91,10 @@ func main() {
 	if config.MockupURL != "" {
 		client, err := NewMockupClient(config.MockupURL, config.MockupAPIKey)
 		if err != nil {
-			log.Printf("[WARN] Mockup analytics disabled: %v", err)
+			log.Printf("[WARN] Mockup analytics disabled: check CHAU7_MOCKUP_URL")
 		} else {
 			mockupClient = client
-			log.Printf("[INFO] Mockup analytics enabled: %s", client.baseURL)
+			log.Printf("[INFO] Mockup analytics enabled")
 			defer func() { _ = mockupClient.Close() }()
 		}
 	}
