@@ -29,7 +29,7 @@ pub(super) fn negotiate(caps: &Value, q: &Query) -> Result<String, Failure> {
     }
     let rev = caps["revision"]
         .as_str()
-        .filter(|s| !s.is_empty() && s.len() <= 256)
+        .filter(|s| !s.is_empty() && s.len() <= 256 && !s.chars().any(char::is_control))
         .ok_or(Failure::Incompatible)?;
     if q.revision.as_deref().is_some_and(|r| r != rev) {
         return Err(Failure::Stale);
