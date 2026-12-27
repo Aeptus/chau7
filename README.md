@@ -2,7 +2,7 @@
 
 Your coding agents are running. All of them. Across models, across windows, sometimes at 3 AM. Chau7 is the macOS terminal that notices they exist, tracks what they cost, and lets you steer from the outside. Named after a sock. We're not even sorry.
 
-> **Release status:** Chau7 for macOS is the Rust/GPUI app in [`apps/chau7-next`](apps/chau7-next/README.md). The former SwiftUI/AppKit app has been removed from this repository; it remains in git history and in prior release tags. Releases from `v*` tags publish the Rust production build. See the [production release guide](docs/rust-port/PRODUCTION-RELEASE.md) and [parity status](docs/rust-port/PARITY.md).
+> **Chau7 for macOS** uses Rust and GPUI. See the [macOS source](apps/chau7-next/README.md) and [production release guide](docs/rust-port/PRODUCTION-RELEASE.md).
 
 [![Release](https://github.com/aeptus/chau7/actions/workflows/release.yml/badge.svg)](https://github.com/aeptus/chau7/actions/workflows/release.yml)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-blue)
@@ -60,22 +60,18 @@ brew tap aeptus/chau7
 brew install --cask chau7
 ```
 
-Or grab the DMG from the [latest release](https://github.com/aeptus/chau7/releases/latest). Release builds are Developer ID signed and notarized; a release published before the Rust switch contains the former Swift app.
+Or grab the DMG from the [latest release](https://github.com/aeptus/chau7/releases/latest). Check the release notes for the version and upgrade instructions.
 
 ## Build
 
 ```bash
 cd apps/chau7-next
-cargo run                         # development build, runs as "Chau7 Next"
-cargo test --workspace            # verify you didn't break anything
-./scripts/bundle-macos.sh         # optimized "Chau7 Next.app" bundle in target/bundle
+CHANNEL=production RELEASE_VERSION=0.6.0 BUILD_NUMBER="$(date -u +%Y%m%d%H%M)" ./scripts/bundle-macos.sh
 ```
 
-Local builds default to the side-by-side `next` channel (`com.chau7.next`, its own
-data folders). `CHANNEL=production RELEASE_VERSION=<semver> BUILD_NUMBER=<n>
-./scripts/bundle-macos.sh` builds the production `Chau7.app` that releases ship.
-See the [Chau7 Next README](apps/chau7-next/README.md) for build modes and data
-locations.
+This creates `target/bundle/Chau7.app` without installing it. For development with
+a separate profile, see the [macOS build guide](apps/chau7-next/README.md).
+The directory name `chau7-next` is historical.
 
 Requirements: macOS 13+, Xcode 26.6 and the tool baseline in [mise.toml](mise.toml). The bundle script also builds the Go helpers (`services/chau7-proxy`, `services/chau7-remote`) and the shared `crates/` tools when Go is installed. See [contributor setup](CONTRIBUTING.md#setting-up).
 

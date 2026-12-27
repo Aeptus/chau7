@@ -4,7 +4,7 @@ This repository contains third-party code and third-party-derived code that is s
 
 ### Ondine / native Mermaid previews
 
-Chau7 Next links the MIT-licensed Rust compiler from <https://github.com/wevm/ondine>, pinned to commit `6a1586e5af980e67c104239593ae931837157b8b`. Ondine contains MIT-licensed code derived from Pele by kepano (<https://github.com/obsidianmd/pele>).
+Chau7 links the MIT-licensed Rust compiler from <https://github.com/wevm/ondine>, pinned to commit `6a1586e5af980e67c104239593ae931837157b8b`. Ondine contains MIT-licensed code derived from Pele by kepano (<https://github.com/obsidianmd/pele>).
 
 The upstream licenses and revision record are preserved in `apps/chau7-next/resources/licenses/ondine/` and copied to `Contents/Resources/licenses/ondine/` when packaging the native app. No JavaScript renderer is bundled.
 

@@ -66,6 +66,6 @@ Protocol: [`services/chau7-remote/docs/PROTOCOL.md`](services/chau7-remote/docs/
 
 ## MCP server
 
-The MCP server exposes tools over a Unix socket at `~/.chau7/rust-v1/mcp.sock` (`~/.chau7-next/mcp.sock` for the side-by-side Chau7 Next build) with permissions `0600` (owner-only). Any process running as your user can connect. The tools can read terminal output, send input, manage tabs, and query history. The socket is local. A connected client can pass tool results to a remote AI provider or run network commands.
+The MCP server exposes tools over a Unix socket at `~/.chau7/rust-v1/mcp.sock` (`~/.chau7-next/mcp.sock` for isolated development builds) with permissions `0600` (owner-only). Any process running as your user can connect. The tools can read terminal output, send input, manage tabs, and query history. The socket is local. A connected client can pass tool results to a remote AI provider or run network commands.
 
 Source: [`apps/chau7-next/crates/chau7_next/src/mcp/`](apps/chau7-next/crates/chau7_next/src/mcp/)
