@@ -42,33 +42,30 @@ pub(super) fn decode(mut v: Value, query: Query, revision: String) -> Result<Pag
     if v["revision"] != revision {
         return Err(Failure::Stale);
     }
-    let result = &mut v["result"];
-    if !result.is_object() {
-        return Err(Failure::Incompatible);
-    }
+    let result = v
+        .get_mut("result")
+        .filter(|r| r.is_object())
+        .ok_or(Failure::Incompatible)?;
     let panel = matches!(query.operation, "telemetry" | "health");
-    let items: Vec<Citation> = if panel {
-        Vec::new()
+    let (items, end): (Vec<Citation>, _) = if panel {
+        (Vec::new(), query.cursor)
     } else {
         let citations = result
             .get_mut("citations")
             .ok_or(Failure::Incompatible)?
             .take();
-        serde_json::from_value(citations).map_err(|_| Failure::Incompatible)?
+        let count = citations.as_array().ok_or(Failure::Incompatible)?.len();
+        let end = query.cursor.checked_add(count).ok_or(Failure::TooLarge)?;
+        if count > 6 || end > 32 {
+            return Err(Failure::TooLarge);
+        }
+        let items = serde_json::from_value(citations).map_err(|_| Failure::Incompatible)?;
+        (items, end)
     };
     let diagnostics = summary(query.operation, result);
-    if items.len() > 6 || items.len() + query.cursor > 32 {
-        return Err(Failure::TooLarge);
-    }
     let next = match v.get("next_cursor") {
         Some(Value::Null) => None,
-        Some(n)
-            if !items.is_empty()
-                && n.as_u64() == Some((query.cursor + items.len()) as u64)
-                && query.cursor + items.len() < 32 =>
-        {
-            Some(query.cursor + items.len())
-        }
+        Some(n) if !items.is_empty() && end < 32 && n.as_u64() == Some(end as u64) => Some(end),
         _ => return Err(Failure::Incompatible),
     };
     Ok(Page {
