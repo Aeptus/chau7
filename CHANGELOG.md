@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Help → Timing & quality shows an optional offline Playground comparison from Aethyme. Precision, recall, grounding and safety include paired counts, missing values and uncertainty when available.
 
+- Help only offers Copy and Insert for a valid review preview. A rejected selection shows the reason.
+
 - In Help, select public citations to preview a review request and copy it or insert it into a confirmed, idle agent tab. Chau7 rechecks the catalogue and destination before inserting a draft. You decide when to submit it.
 - The optional Aethyme library remembers up to 24 bookmarks and 24 recent pages per repository. Use Back, Forward, or Clear history. If a clear fails, Help keeps the entries visible so you can retry. Paste a public link to reopen its pinned revision. Timing reports separate Aethyme, resource, repository and CI waits. Bundled Help remains available offline.
 

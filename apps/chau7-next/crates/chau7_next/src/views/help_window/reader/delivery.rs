@@ -95,13 +95,12 @@ impl HelpView {
         if room.destination.as_ref() != Some(&expected) || room.pending.is_some() {
             return;
         }
-        let (Some(action), Some(page), Some(preview)) = (
-            room.review_action,
-            room.page.as_ref(),
-            room.review_preview.clone(),
-        ) else {
+        let (Some((action, preview)), Some(page)) =
+            (room.review_preview.ready(), room.page.as_ref())
+        else {
             return;
         };
+        let preview = preview.to_owned();
         let query = page.query.clone();
         let selected = room.review_selection.clone();
         let client = room.client.clone();
@@ -109,26 +108,62 @@ impl HelpView {
         room.pending = Some(cancel.clone());
         let token = cancel.clone();
         let job = cx.background_spawn(async move { client.fetch(query, &token) });
-        cx.spawn(async move|this,cx|{
-            let result=job.await;
-            let _=this.update(cx,|this,cx|{
-                if cancel.stopped(){return;}
-                let Some(room)=this.room.as_mut() else{return;};
-                room.pending=None;
-                room.destination=None;
-                let accepted=result.ok().is_some_and(|page|{
-                    let Some((live,_,view))=destinations(cx).into_iter().find(|(t,_,_)|t==&expected) else{return false;};
-                    let Ok(packet)=handoff::prepare(action,&expected,&live,&page.query,&page.revision,&page.items,&selected) else{return false;};
-                    if packet.text!=preview || selected!=room.review_selection || room.review_preview.as_ref()!=Some(&preview){return false;}
-                    let draft=handoff::single_line(&packet);
-                    if draft.is_empty(){return false;}
-                    let bytes=key_encoding::encode_paste(&draft,true);
-                    view.update(cx,|v,cx|v.send_guarded_steps(vec![InputStep{bytes,delay_ms:0}],cx))
+        cx.spawn(async move |this, cx| {
+            let result = job.await;
+            let _ = this.update(cx, |this, cx| {
+                if cancel.stopped() {
+                    return;
+                }
+                let Some(room) = this.room.as_mut() else {
+                    return;
+                };
+                room.pending = None;
+                room.destination = None;
+                let accepted = result.ok().is_some_and(|page| {
+                    if selected != room.review_selection
+                        || room.review_preview.ready() != Some((action, preview.as_str()))
+                    {
+                        return false;
+                    }
+                    let Some((live, _, view)) = destinations(cx)
+                        .into_iter()
+                        .find(|(t, _, _)| t == &expected)
+                    else {
+                        return false;
+                    };
+                    let Ok(packet) = handoff::prepare(
+                        action,
+                        &expected,
+                        &live,
+                        &page.query,
+                        &page.revision,
+                        &page.items,
+                        &selected,
+                    ) else {
+                        return false;
+                    };
+                    if packet.text != preview {
+                        return false;
+                    }
+                    let draft = handoff::single_line(&packet);
+                    if draft.is_empty() {
+                        return false;
+                    }
+                    let bytes = key_encoding::encode_paste(&draft, true);
+                    view.update(cx, |v, cx| {
+                        v.send_guarded_steps(vec![InputStep { bytes, delay_ms: 0 }], cx)
+                    })
                 });
-                room.delivery_status=Some(if accepted{"Draft passed to the tab’s input guard. Check the tab before submitting."}else{"Draft withheld. Refresh the evidence and select the intended idle agent again."}.into());
+                let message = if accepted {
+                    "Draft passed to the tab’s input guard. Check the tab before submitting."
+                } else {
+                    "Draft withheld. Refresh the evidence and select the intended idle agent again."
+                };
+                room.delivery_status = Some(message.into());
                 cx.notify();
             });
-        }).detach();
+        })
+        .detach();
         cx.notify();
     }
 }
