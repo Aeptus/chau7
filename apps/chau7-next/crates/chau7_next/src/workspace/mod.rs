@@ -65,6 +65,7 @@ pub(crate) use native_restore_fixture::{
 mod restore_lifecycle;
 mod shell_loading;
 mod tab_bar_view;
+mod tab_presentation;
 mod tasks;
 mod timeline;
 pub(crate) mod widgets;
@@ -172,6 +173,7 @@ pub struct Workspace {
     /// Slide of the incoming terminal on tab switch (key 0).
     switch_anim: TabAnimations,
     scroll: TabScroll,
+    presentation: tab_presentation::TabPresentation,
     hover: Option<HoverState>,
     idle_open: bool,
     rename: Option<RenameState>,
@@ -339,6 +341,7 @@ impl Workspace {
             anims: TabAnimations::default(),
             switch_anim: TabAnimations::default(),
             scroll: TabScroll::default(),
+            presentation: Default::default(),
             hover: None,
             idle_open: false,
             rename: None,
@@ -1688,7 +1691,9 @@ impl Workspace {
     /// `numbered_shortcuts_visible_only` is on.
     fn select_number(&mut self, number: usize, window: &mut Window, cx: &mut Context<Self>) {
         let target = if Settings::get(cx).tabs.numbered_shortcuts_visible_only {
-            self.state.visible_number_target(number, AppData::now(cx))
+            self.visible_numbers(AppData::now(cx))
+                .get(number.saturating_sub(1))
+                .copied()
         } else {
             self.state.number_target(number)
         };
@@ -1736,6 +1741,7 @@ impl Render for Workspace {
             self.log_visual_state(reason, cx);
         }
         window::apply_window_style(window, cx);
+        self.sync_presentation(cx);
         if self.window_active {
             self.sync_window_menu(cx);
         }
@@ -1757,9 +1763,16 @@ impl Render for Workspace {
         // APR-011: the tab bar and title bar are a dark HUD whatever the
         // color scheme (on macOS; see `tab_bar_uses_hud`).
         let bar_chrome = Chrome::tab_bar(cx);
-        let tab_bar = self
+        let position = self.presentation.position;
+        let mut tab_bar = self
             .tab_bar_visible(cx)
             .then(|| self.render_tab_bar(bar_chrome, cx));
+        let title_content = if position.vertical() {
+            self.tab_bar_visible(cx)
+                .then(|| self.render_capsules(bar_chrome, cx))
+        } else {
+            tab_bar.take()
+        };
         let content = self.selected_panes();
         let switch_offset = self.switch_anim.offset(0);
         let loading = self.render_shell_loading(chrome, cx);
@@ -1833,34 +1846,47 @@ impl Render for Workspace {
                     TitleBar::new()
                         .bg(crate::theme::hud_titlebar_background(&bar_chrome))
                         .border_color(bar_chrome.border)
-                        .children(tab_bar),
+                        .children(title_content),
                 )
             })
             .child(
                 div()
-                    .relative()
+                    .flex()
+                    .flex_row()
                     .flex_1()
                     .min_h_0()
-                    .bg(chrome.terminal_bg)
-                    .when_some(content, |d, panes| {
-                        d.child(
-                            div()
-                                .size_full()
-                                .relative()
-                                .left(px(switch_offset))
-                                .child(panes),
-                        )
+                    .w_full()
+                    .when(position == crate::settings::TabBarPosition::Left, |row| {
+                        row.children(tab_bar.take())
                     })
-                    .children(loading)
-                    .children(shortcut_hint)
-                    .children(search)
-                    .children(rename)
-                    .children(bookmarks)
-                    .children(explain)
-                    .children(tasks)
-                    .children(timeline)
-                    .children(dashboard)
-                    .children(provider_health_border),
+                    .child(
+                        div()
+                            .min_w_0()
+                            .relative()
+                            .flex_1()
+                            .min_h_0()
+                            .bg(chrome.terminal_bg)
+                            .when_some(content, |d, panes| {
+                                d.child(
+                                    div()
+                                        .size_full()
+                                        .relative()
+                                        .left(px(switch_offset))
+                                        .child(panes),
+                                )
+                            })
+                            .children(loading)
+                            .children(shortcut_hint)
+                            .children(search)
+                            .children(rename)
+                            .children(bookmarks)
+                            .children(explain)
+                            .children(tasks)
+                            .children(timeline)
+                            .children(dashboard)
+                            .children(provider_health_border),
+                    )
+                    .children(tab_bar),
             )
             .children(hover_card)
             .children(idle_popover)

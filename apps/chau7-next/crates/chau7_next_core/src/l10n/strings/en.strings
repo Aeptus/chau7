@@ -3263,3 +3263,14 @@
 "menu.command.StartBroadcastingPrompt" = "Start Broadcasting?";
 "menu.command.StartBroadcasting" = "Start Broadcasting";
 "menu.command.HideChau7" = "Hide Chau7";
+
+// MARK: - Tab bar placement and repository disclosure
+"tabs.bar.TabBarPosition" = "Tab Bar Position";
+"tabs.bar.Top" = "Top";
+"tabs.bar.Left" = "Left";
+"tabs.bar.Right" = "Right";
+"tabs.bar.GroupSidebarTabsbyRepository" = "Group Sidebar Tabs by Repository";
+"tabs.bar.CollapseRepository" = "Collapse Repository";
+"tabs.bar.ExpandRepository" = "Expand Repository";
+"tabs.bar.CollapseAllRepositoryGroups" = "Collapse All Repository Groups";
+"tabs.bar.ExpandAllRepositoryGroups" = "Expand All Repository Groups";

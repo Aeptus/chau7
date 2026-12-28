@@ -15,6 +15,21 @@ pub(super) fn register_menu_actions(
 ) -> Stateful<Div> {
     use crate::actions::{ActivateTab, MergeWindows, ReopenById, TabOverview};
     div.on_action(cx.listener(Workspace::on_tab_menu))
+        .on_action(
+            cx.listener(|_, a: &crate::actions::SetTabBarPosition, _, cx| {
+                crate::settings_window::update(cx, |s| s.tabs.tab_bar_position = a.0)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &crate::actions::CollapseAllGroups, _, cx| {
+                this.fold_all(true, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &crate::actions::ExpandAllGroups, _, cx| {
+                this.fold_all(false, cx)
+            }),
+        )
         .on_action(cx.listener(|this, a: &ActivateTab, w, cx| {
             if this.state.get(a.0).is_some() {
                 this.select_tab(a.0, w, cx)
@@ -51,8 +66,8 @@ impl Workspace {
         menu = menu
             .submenu(crate::l10n::tr("Tab Color…"), colors)
             .separator();
-        if let Some(group) = meta.repo_group_id.clone() {
-            if self.state.group_members(&group).len() > 1 {
+        if let Some(group) = self.bar_group(id).map(str::to_owned) {
+            if self.bar_members(&group).len() > 1 {
                 menu = menu
                     .menu(
                         crate::l10n::tr("Remove from Repo Group"),
@@ -108,7 +123,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let count = self.state.group_members(&group).len();
+        let count = self.bar_members(&group).len();
         let op = |op: GroupMenuOp| {
             Box::new(GroupMenu {
                 group: group.clone(),
@@ -116,6 +131,11 @@ impl Workspace {
             }) as Box<dyn gpui::Action>
         };
         let mut menu = NativeMenu::new()
+            .menu(
+                crate::l10n::tr(self.fold_label(&group)),
+                op(GroupMenuOp::ToggleCollapse),
+            )
+            .separator()
             .submenu(
                 format!("Move \"{}\" to Window", repo_group_name(&group)),
                 self.window_submenu(cx, |index| op(GroupMenuOp::MoveToWindow(index))),
@@ -159,7 +179,7 @@ impl Workspace {
     /// A mixed manual group must not silently mute only one of its repositories.
     fn notification_repo_for_group(&self, group: &str) -> Option<String> {
         let mut root: Option<String> = None;
-        for id in self.state.group_members(group) {
+        for id in self.bar_members(group) {
             let repo = self.state.get(id)?.git_root.as_ref()?;
             if root.as_ref().is_some_and(|root| root != repo) {
                 return None;
@@ -220,7 +240,7 @@ impl Workspace {
                 }
             }
             TabMenuOp::AddToRepoGroup => self.state.add_to_repo_group(id),
-            TabMenuOp::RemoveFromRepoGroup => self.state.remove_from_repo_group(id),
+            TabMenuOp::RemoveFromRepoGroup => self.detach_from_group(id),
             TabMenuOp::GroupAllSameRepo => self.state.group_all_same_repo(id),
             TabMenuOp::MoveToIdle => self.state.force_idle(id),
             TabMenuOp::SetColor(color) => {
@@ -237,8 +257,8 @@ impl Workspace {
                 cx.defer(move |cx| move_tabs_to(me, vec![id], target, cx));
             }
             TabMenuOp::MoveGroupToWindow(target) => {
-                if let Some(group) = self.state.get(id).and_then(|m| m.repo_group_id.clone()) {
-                    let ids = self.state.group_members(&group);
+                if let Some(group) = self.bar_group(id).map(str::to_owned) {
+                    let ids = self.bar_members(&group);
                     let me = cx.entity();
                     let target = *target;
                     cx.defer(move |cx| move_tabs_to(me, ids, target, cx));
@@ -278,13 +298,19 @@ impl Workspace {
                     }
                 }
             }
-            GroupMenuOp::Ungroup => self.state.ungroup(&action.group),
+            GroupMenuOp::ToggleCollapse => self.toggle_fold(&action.group, cx),
+            GroupMenuOp::Ungroup => {
+                for id in self.bar_members(&action.group) {
+                    self.detach_from_group(id);
+                }
+                self.presentation.folded.remove(&action.group);
+            }
             GroupMenuOp::CloseGroup => {
-                let ids = self.state.group_members(&action.group);
+                let ids = self.bar_members(&action.group);
                 self.close_tabs_confirming(ids, window, cx);
             }
             GroupMenuOp::MoveToWindow(target) => {
-                let ids = self.state.group_members(&action.group);
+                let ids = self.bar_members(&action.group);
                 let me = cx.entity();
                 let target = *target;
                 cx.defer(move |cx| move_tabs_to(me, ids, target, cx));

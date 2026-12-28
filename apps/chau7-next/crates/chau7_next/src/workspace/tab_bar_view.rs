@@ -649,6 +649,70 @@ mod tab_scroll_tests {
 
     #[cfg(unix)]
     #[gpui::test]
+    fn sidebar_switches_sides_and_folds_without_replacing_panes(
+        harness: &mut gpui::TestAppContext,
+    ) {
+        use super::super::selection_tests::{headless_tab, init};
+        use crate::settings::{Settings, TabBarPosition};
+        use gpui_kit::test::TestWindowExt;
+        init(harness);
+        harness.update(|cx| {
+            let (handle, workspace) = crate::open_window_for_transfer(cx).unwrap();
+            let (first, _) = headless_tab(handle, &workspace, cx);
+            let (second, view) = headless_tab(handle, &workspace, cx);
+            workspace.update(cx, |ws, cx| {
+                for id in [first, second] {
+                    ws.state.get_mut(id).unwrap().repo_group_id = Some("/repo".into());
+                }
+                cx.notify();
+            });
+            handle
+                .update(cx, |_, window, cx| {
+                    for position in [
+                        TabBarPosition::Left,
+                        TabBarPosition::Right,
+                        TabBarPosition::Top,
+                    ] {
+                        cx.global_mut::<Settings>().tabs.tab_bar_position = position;
+                        workspace.update(cx, |_, cx| cx.notify());
+                        window.render_frame(cx);
+                        window.render_frame(cx);
+                        {
+                            let ws = workspace.read(cx);
+                            let frames = ws.frames.borrow();
+                            let a = frames.tabs[&first];
+                            let b = frames.tabs[&second];
+                            if position.vertical() {
+                                assert!(a.bottom() <= b.top());
+                                assert_eq!(
+                                    a.center().x < window.viewport_size().width / 2.,
+                                    position == TabBarPosition::Left
+                                );
+                            } else {
+                                assert!(a.right() <= b.left());
+                            }
+                        }
+                        workspace.update(cx, |ws, cx| ws.fold_all(true, cx));
+                        window.render_frame(cx);
+                        workspace.update(cx, |ws, cx| {
+                            assert!(ws.visible_numbers(0.).is_empty());
+                            assert_eq!(ws.state.selected(), Some(second));
+                            assert_eq!(
+                                ws.selected_panes().unwrap().read(cx).views()[0].entity_id(),
+                                view.entity_id()
+                            );
+                            ws.toggle_fold("/repo", cx);
+                            assert_eq!(ws.visible_numbers(0.), [first, second]);
+                        });
+                        window.render_frame(cx);
+                    }
+                    window.remove_window();
+                })
+                .unwrap();
+        });
+    }
+    #[cfg(unix)]
+    #[gpui::test]
     fn fitting_tabs_remain_visible_when_selection_changes(harness: &mut gpui::TestAppContext) {
         use super::super::selection_tests::{headless_tab, init};
         use gpui_kit::test::TestWindowExt;
@@ -942,6 +1006,22 @@ impl Workspace {
     /// Advance the scroll animation; true while it runs.
     pub(super) fn tick_scroll(&mut self) -> bool {
         let frame = self.scroll.frame.get();
+        let vertical = self.presentation.position.vertical();
+        let axis = |p: gpui::Point<Pixels>| if vertical { p.y } else { p.x };
+        let offset_point = |value| {
+            if vertical {
+                point(px(0.), value)
+            } else {
+                point(value, px(0.))
+            }
+        };
+        let span = |b: &Bounds<Pixels>| {
+            if vertical {
+                f32::from(b.top())..f32::from(b.bottom())
+            } else {
+                f32::from(b.left())..f32::from(b.right())
+            }
+        };
         if self
             .scroll
             .pending
@@ -950,14 +1030,18 @@ impl Workspace {
             return true;
         }
         if frame.generation > 0 {
-            let viewport_width = f32::from(frame.viewport.size.width);
+            let viewport_width = f32::from(if vertical {
+                frame.viewport.size.height
+            } else {
+                frame.viewport.size.width
+            });
             if frame.content_width <= viewport_width + 0.5 {
                 // Resize, closed tabs or shorter labels can make every tab fit
                 // without a selection event. Discard any old animation too.
                 self.scroll.cancel();
                 let offset = self.scroll.handle.offset();
-                if offset.x != px(0.0) {
-                    self.scroll.handle.set_offset(point(px(0.0), offset.y));
+                if axis(offset) != px(0.0) {
+                    self.scroll.handle.set_offset(offset_point(px(0.0)));
                     return true;
                 }
                 return false;
@@ -965,16 +1049,17 @@ impl Workspace {
         }
         if let Some((id, _)) = self.scroll.pending {
             let frames = self.frames.borrow();
-            match (frames.tabs.get(&id), frames.bar) {
+            let target = if self.is_folded(id) {
+                self.bar_group(id).and_then(|key| frames.groups.get(key))
+            } else {
+                frames.tabs.get(&id)
+            };
+            match (target, frames.bar) {
                 (Some(tab), Some(bar)) => {
-                    let current = f32::from(self.scroll.handle.offset().x);
-                    let max = f32::from(self.scroll.handle.max_offset().x);
-                    let target = scroll_offset_to_reveal_tab(
-                        frame.offset,
-                        max,
-                        f32::from(tab.left())..f32::from(tab.right()),
-                        f32::from(bar.left())..f32::from(bar.right()),
-                    );
+                    let current = f32::from(axis(self.scroll.handle.offset()));
+                    let max = f32::from(axis(self.scroll.handle.max_offset()));
+                    let target =
+                        scroll_offset_to_reveal_tab(frame.offset, max, span(tab), span(&bar));
                     self.scroll.pending = None;
                     if (target - current).abs() > 0.5 {
                         self.scroll.anim = Some((current, target, Instant::now()));
@@ -998,10 +1083,9 @@ impl Workspace {
         };
         // An in-flight reveal can outlive a resize or a closed tab. Keep
         // every animation step within the current natural scroll range too.
-        let max = f32::from(self.scroll.handle.max_offset().x).max(0.0);
+        let max = f32::from(axis(self.scroll.handle.max_offset())).max(0.0);
         let x = (from + (to - from) * ease_in_out(t)).clamp(-max, 0.0);
-        let y = self.scroll.handle.offset().y;
-        self.scroll.handle.set_offset(point(px(x), y));
+        self.scroll.handle.set_offset(offset_point(px(x)));
         if t >= 1.0 {
             self.scroll.anim = None;
             return false;
@@ -1143,7 +1227,9 @@ impl Workspace {
         };
 
         // The title keeps its room; the path shrinks first.
+        let vertical = self.presentation.position.vertical();
         let title_el = div()
+            .when(vertical, |d| d.flex_1())
             .flex_shrink(0.2)
             .min_w(px(24.0))
             .overflow_hidden()
@@ -1197,7 +1283,13 @@ impl Workspace {
             .aria_description(accessibility_description)
             .aria_selected(selected)
             .relative()
-            .left(px(offset))
+            .map(|d| {
+                if vertical {
+                    d.top(px(offset))
+                } else {
+                    d.left(px(offset))
+                }
+            })
             .when(dragging_this, |d| d.opacity(0.92).shadow_md())
             .flex_shrink_0()
             .flex()
@@ -1205,7 +1297,13 @@ impl Workspace {
             .items_center()
             .gap(px(8.0))
             .h(px(TAB_CHIP_HEIGHT))
-            .max_w(px(280.0))
+            .map(|d| {
+                if vertical {
+                    d.w_full().overflow_hidden()
+                } else {
+                    d.max_w(px(280.0))
+                }
+            })
             .px(px(10.0))
             .rounded(px(8.0))
             .text_xs()
@@ -1443,18 +1541,23 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let now = AppData::now(cx);
-        let items = self.state.display_items(now);
+        let items = self.bar_items(now);
+        let vertical = self.presentation.position.vertical();
         let idle_count = self.state.idle_ids(now).len();
         let mut row = div()
             .id("tab-bar")
             .flex()
-            .flex_row()
-            .items_center()
             .gap(px(TAB_SPACING))
-            .h_full()
             .flex_1()
             .min_w_0()
-            .overflow_x_scroll()
+            .min_h_0()
+            .map(|d| {
+                if vertical {
+                    d.flex_col().w_full().overflow_y_scroll()
+                } else {
+                    d.flex_row().items_center().h_full().overflow_x_scroll()
+                }
+            })
             .track_scroll(&self.scroll.handle)
             .on_scroll_wheel(cx.listener(|this, _, _, _| this.scroll.cancel()));
         let mut index = 0;
@@ -1469,9 +1572,7 @@ impl Workspace {
                     let mut members = Vec::new();
                     index += 1;
                     while let Some(TabBarLayoutItem::Tab(id)) = items.get(index) {
-                        if self.state.get(*id).and_then(|t| t.repo_group_id.as_deref())
-                            != Some(group.as_str())
-                        {
+                        if self.bar_group(*id) != Some(group.as_str()) {
                             break;
                         }
                         members.push(*id);
@@ -1487,6 +1588,7 @@ impl Workspace {
                     row = row.child(
                         div()
                             .id("new-tab")
+                            .when(vertical, |d| d.w_full().gap_2())
                             .role(Role::Button)
                             .aria_label("New tab")
                             .aria_description("Opens a new terminal tab")
@@ -1505,6 +1607,7 @@ impl Workspace {
                             .text_color(chrome.text_muted)
                             .hover(|d| d.bg(chrome.tab_hover_bg).text_color(chrome.text))
                             .child("+")
+                            .when(vertical, |d| d.child(crate::l10n::tr("New Tab")))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(|this, _, window, cx| {
                                 this.add_default_tab(window, cx);
@@ -1530,11 +1633,21 @@ impl Workspace {
                     // would otherwise turn fitting content into overflow.
                     let content_width = (0..handle.children_count().saturating_sub(1))
                         .filter_map(|index| handle.bounds_for_item(index))
-                        .map(|child| f32::from(child.right() - viewport.left()))
+                        .map(|child| {
+                            f32::from(if vertical {
+                                child.bottom() - viewport.top()
+                            } else {
+                                child.right() - viewport.left()
+                            })
+                        })
                         .fold(0.0_f32, f32::max);
                     scroll_frame.set(TabScrollFrame {
                         generation: scroll_frame.get().generation.wrapping_add(1),
-                        offset: f32::from(handle.offset().x),
+                        offset: f32::from(if vertical {
+                            handle.offset().y
+                        } else {
+                            handle.offset().x
+                        }),
                         viewport,
                         content_width,
                     });
@@ -1543,6 +1656,47 @@ impl Workspace {
             )
             .map(tab_frame_overlay),
         );
+        if vertical {
+            let width = (f32::from(self.screen_bounds.size.width) * 0.27)
+                .clamp(172., 300.)
+                .min(f32::from(self.screen_bounds.size.width) * 0.46);
+            return div()
+                .id("tab-sidebar")
+                .flex()
+                .flex_col()
+                .flex_shrink_0()
+                .w(px(width))
+                .h_full()
+                .p_2()
+                .bg(chrome.tab_bg)
+                .border_color(chrome.border)
+                .map(|d| {
+                    if self.presentation.position == crate::settings::TabBarPosition::Left {
+                        d.border_r_1()
+                    } else {
+                        d.border_l_1()
+                    }
+                })
+                .child(row)
+                .into_any_element();
+        }
+        self.bar_with_capsules(row, chrome, cx)
+    }
+
+    pub(super) fn render_capsules(
+        &self,
+        chrome: Chrome,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        self.bar_with_capsules(div().flex_1(), chrome, cx)
+    }
+
+    fn bar_with_capsules(
+        &self,
+        row: impl IntoElement,
+        chrome: Chrome,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
         div()
             .flex()
             .flex_row()
@@ -1624,8 +1778,55 @@ impl Workspace {
         let group_for_press = group.clone();
         let group_for_menu = group.clone();
         let group_for_accessibility = group.clone();
+        let vertical = self.presentation.position.vertical();
+        let folded = self.presentation.folded.contains(&group);
+        let count = members.len();
+        let selected = folded
+            && self
+                .state
+                .selected()
+                .is_some_and(|id| members.contains(&id));
+        let attention = folded
+            && members.iter().any(|id| {
+                self.entries
+                    .get(id)
+                    .is_some_and(|e| e.notification.is_some())
+            });
+        let broadcasting = folded
+            && self.broadcast
+            && members
+                .iter()
+                .any(|id| !self.broadcast_excluded.contains(id));
+        let fold_group = group.clone();
+        let accessible_group = group.clone();
+        let disclosure = div()
+            .id(SharedString::from(format!("fold-{group}")))
+            .role(Role::Button)
+            .aria_label(format!(
+                "{} {name} ({count})",
+                crate::l10n::tr(self.fold_label(&group))
+            ))
+            .cursor_pointer()
+            .flex_shrink_0()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(22.))
+            .rounded_md()
+            .text_color(group_color)
+            .hover(|d| d.bg(chrome.tab_hover_bg))
+            .child(if folded { "▸" } else { "▾" })
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_fold(&fold_group, cx)))
+            .on_a11y_action(AccessibleAction::Click, {
+                let weak = cx.entity().downgrade();
+                move |_, _, cx| {
+                    let _ = weak.update(cx, |this, cx| this.toggle_fold(&accessible_group, cx));
+                }
+            });
         let tabs: Vec<_> = members
             .iter()
+            .filter(|_| !folded)
             .map(|id| self.render_tab(*id, true, Some(group_color), chrome, cx))
             .collect();
         let frames_for_paint = frames.clone();
@@ -1633,75 +1834,121 @@ impl Workspace {
         div()
             .id(SharedString::from(format!("group-{group}")))
             .relative()
-            .left(px(offset))
+            .map(|d| {
+                if vertical {
+                    d.top(px(offset))
+                } else {
+                    d.left(px(offset))
+                }
+            })
             .when(dragging, |d| d.opacity(0.5))
             .flex_shrink_0()
             .flex()
-            .flex_row()
-            .items_center()
+            .map(|d| {
+                if vertical {
+                    d.flex_col()
+                        .w_full()
+                        .border_l_2()
+                        .border_color(group_color.opacity(0.55))
+                        .pl_1()
+                } else {
+                    d.flex_row().items_center()
+                }
+            })
             .gap(px(TAB_SPACING))
-            // RepoGroupBracket: the tag, with a bracket on its left.
             .child(
                 div()
-                    .id(SharedString::from(format!("group-tag-{group}")))
-                    .role(Role::Button)
-                    .aria_label(format!("Repository group {name}"))
-                    .flex_shrink_0()
-                    .px(px(4.0))
-                    .h(px(TAB_CHIP_HEIGHT))
                     .flex()
+                    .flex_row()
                     .items_center()
-                    .text_xs()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .text_color(group_color)
-                    .cursor_grab()
-                    .child(name)
+                    .flex_shrink_0()
+                    .rounded_md()
+                    .when(vertical, |d| d.w_full())
+                    .when(selected, |d| d.bg(group_color.opacity(0.25)))
+                    .child(disclosure)
                     .child(
-                        canvas(
-                            |_, _, _| {},
-                            move |bounds, _, window, _| {
-                                paint_bracket(bounds, group_color.opacity(0.5), window)
-                            },
-                        )
-                        .map(tab_frame_overlay),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.begin_press(
-                                DragSubject::Group(group_for_press.clone()),
-                                event.position,
-                                cx,
-                            );
-                        }),
-                    )
-                    .on_mouse_down(
-                        MouseButton::Right,
-                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.show_group_menu(
-                                group_for_menu.clone(),
-                                event.position,
-                                window,
-                                cx,
-                            );
-                        }),
-                    )
-                    .on_a11y_action(AccessibleAction::Click, {
-                        let workspace = cx.entity().downgrade();
-                        move |_, window, cx| {
-                            workspace
-                                .update(cx, |this, cx| {
-                                    this.toggle_dashboard(
-                                        group_for_accessibility.clone(),
+                        div()
+                            .id(SharedString::from(format!("group-tag-{group}")))
+                            .role(Role::Button)
+                            .aria_label(format!("Repository group {name}"))
+                            .map(|d| {
+                                if vertical {
+                                    d.flex_1().min_w_0()
+                                } else {
+                                    d.flex_shrink_0()
+                                }
+                            })
+                            .px(px(4.0))
+                            .h(px(TAB_CHIP_HEIGHT))
+                            .flex()
+                            .items_center()
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(group_color)
+                            .cursor_grab()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
+                                    .child(name),
+                            )
+                            .when(folded || vertical, |d| {
+                                d.child(div().flex_shrink_0().child(count.to_string()))
+                            })
+                            .when(attention, |d| d.child("●"))
+                            .when(broadcasting, |d| d.child("⦿"))
+                            .child(
+                                canvas(
+                                    |_, _, _| {},
+                                    move |bounds, _, window, _| {
+                                        if !vertical {
+                                            paint_bracket(bounds, group_color.opacity(0.5), window)
+                                        }
+                                    },
+                                )
+                                .map(tab_frame_overlay),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.begin_press(
+                                        DragSubject::Group(group_for_press.clone()),
+                                        event.position,
+                                        cx,
+                                    );
+                                }),
+                            )
+                            .on_mouse_down(
+                                MouseButton::Right,
+                                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.show_group_menu(
+                                        group_for_menu.clone(),
+                                        event.position,
                                         window,
                                         cx,
-                                    )
-                                })
-                                .ok();
-                        }
-                    }),
+                                    );
+                                }),
+                            )
+                            .on_a11y_action(AccessibleAction::Click, {
+                                let workspace = cx.entity().downgrade();
+                                move |_, window, cx| {
+                                    workspace
+                                        .update(cx, |this, cx| {
+                                            this.toggle_dashboard(
+                                                group_for_accessibility.clone(),
+                                                window,
+                                                cx,
+                                            )
+                                        })
+                                        .ok();
+                                }
+                            }),
+                    ),
             )
             .children(tabs)
             .child(
@@ -1712,6 +1959,9 @@ impl Workspace {
                     },
                     move |_, _, window, _| {
                         let frames = frames_for_paint.borrow();
+                        if vertical || folded {
+                            return;
+                        }
                         let member_count = member_ids_for_paint.len();
                         for (index, id) in member_ids_for_paint.iter().enumerate() {
                             let Some(tab_bounds) = frames.tabs.get(id).copied() else {

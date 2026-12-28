@@ -41,6 +41,10 @@ fn sep() -> MenuItem {
 
 #[derive(Default, Clone, PartialEq)]
 pub struct MenuState {
+    pub position: crate::settings::TabBarPosition,
+    pub can_collapse: bool,
+    pub can_expand: bool,
+    pub visible_numbers: Option<Vec<TabId>>,
     pub owner: Option<EntityId>,
     pub tabs: Vec<(TabId, String)>,
     pub selected: Option<TabId>,
@@ -157,6 +161,13 @@ pub fn app_menus(state: &MenuState) -> Vec<Menu> {
         item("Decrease Font Size", DecreaseFontSize),
         item("Reset Font Size", ResetFontSize),
         sep(),
+        sub(
+            "Tab Bar Position",
+            crate::settings::TabBarPosition::ALL
+                .into_iter()
+                .map(|p| item(p.label(), SetTabBarPosition(p)).checked(p == state.position))
+                .collect(),
+        ),
         item("Minimal Mode", ToggleMinimalMode).checked(state.minimal),
         sep(),
         item("Show Text Editor", OpenTextEditor),
@@ -310,7 +321,15 @@ fn tabs(s: &MenuState) -> Menu {
                 .iter()
                 .enumerate()
                 .map(|(i, (id, name))| {
-                    item(name.clone(), SelectTabNumber(i + 1)).checked(Some(*id) == s.selected)
+                    let number = match &s.visible_numbers {
+                        None => Some(i),
+                        Some(visible) => visible.iter().position(|v| v == id),
+                    };
+                    match number {
+                        Some(n) => item(name.clone(), SelectTabNumber(n + 1)),
+                        None => item(name.clone(), ActivateTab(*id)),
+                    }
+                    .checked(Some(*id) == s.selected)
                 })
                 .collect(),
         ));
@@ -345,6 +364,11 @@ fn tabs(s: &MenuState) -> Menu {
             ));
         }
     }
+    items.extend([
+        sep(),
+        item("Collapse All Repository Groups", CollapseAllGroups).disabled(!s.can_collapse),
+        item("Expand All Repository Groups", ExpandAllGroups).disabled(!s.can_expand),
+    ]);
     menu("Tabs", items)
 }
 pub(crate) fn category(lang: chau7_next_core::l10n::Lang, name: &str) -> String {

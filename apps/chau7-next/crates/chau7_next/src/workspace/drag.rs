@@ -19,11 +19,14 @@ use crate::tab_bar::{DRAG_THRESHOLD, DragSubject, TAB_SPACING, TabDrag, TabId};
 
 impl Workspace {
     fn visible_order(&self, cx: &App) -> Vec<TabId> {
-        self.state
-            .display_items(AppData::now(cx))
+        self.bar_items(AppData::now(cx))
             .into_iter()
             .filter_map(|item| match item {
-                TabBarLayoutItem::Tab(id) => Some(id),
+                TabBarLayoutItem::Tab(id) if !self.is_folded(id) => Some(id),
+                TabBarLayoutItem::RepoGroupTag {
+                    repo_group_id,
+                    first_tab_id,
+                } if self.presentation.folded.contains(&repo_group_id) => Some(first_tab_id),
                 _ => None,
             })
             .collect()
@@ -36,15 +39,25 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) {
         let ids = self.visible_order(cx);
+        let vertical = self.presentation.position.vertical();
         let frames = self.frames.borrow();
         let widths: Vec<f32> = ids
             .iter()
             .map(|id| {
-                frames
-                    .tabs
-                    .get(id)
-                    .map(|b| f32::from(b.size.width))
-                    .unwrap_or(120.0)
+                (if self.is_folded(*id) {
+                    self.bar_group(*id)
+                        .and_then(|group| frames.groups.get(group))
+                } else {
+                    frames.tabs.get(id)
+                })
+                .map(|b| {
+                    f32::from(if vertical {
+                        b.size.height
+                    } else {
+                        b.size.width
+                    })
+                })
+                .unwrap_or(120.0)
             })
             .collect();
         drop(frames);
@@ -52,7 +65,7 @@ impl Workspace {
             DragSubject::Tab(id) => (ids.iter().position(|t| t == id).unwrap_or(0), ids, widths),
             DragSubject::Group(group) => {
                 // A group moves as one block: collapse its members into one slot.
-                let members = self.state.group_members(group);
+                let members = self.bar_members(group);
                 let mut block_ids = Vec::new();
                 let mut block_widths = Vec::new();
                 let mut home = 0;
@@ -68,7 +81,20 @@ impl Workspace {
                                 .filter(|(i, _)| members.contains(i))
                                 .map(|(_, w)| *w + TAB_SPACING)
                                 .sum();
-                            block_widths.push(group_width);
+                            let extent = self
+                                .frames
+                                .borrow()
+                                .groups
+                                .get(group)
+                                .map(|b| {
+                                    f32::from(if vertical {
+                                        b.size.height
+                                    } else {
+                                        b.size.width
+                                    })
+                                })
+                                .unwrap_or(group_width);
+                            block_widths.push(extent);
                             seen = true;
                         }
                     } else {
@@ -81,6 +107,7 @@ impl Workspace {
         };
         self.drag = Some(TabDrag {
             subject,
+            vertical,
             start: position,
             current: position,
             home_index,
@@ -163,7 +190,7 @@ impl Workspace {
                 }
             }
             DragSubject::Group(group) => {
-                let members = self.state.group_members(group);
+                let members = self.bar_members(group);
                 let rest: Vec<TabId> = self
                     .state
                     .tabs()
@@ -182,7 +209,7 @@ impl Workspace {
                     })
                     .unwrap_or(rest.len());
                 log::info!("TABBAR reorder group={group} to={index}");
-                self.state.move_group(group, index);
+                self.state.move_block(&members, index);
             }
         }
         cx.notify();
@@ -422,7 +449,7 @@ pub(super) fn move_subject_to(
 ) {
     let ids = match subject {
         DragSubject::Tab(id) => vec![id],
-        DragSubject::Group(group) => source.read(cx).state.group_members(&group),
+        DragSubject::Group(group) => source.read(cx).bar_members(&group),
     };
     move_tabs_to(source, ids, Some(target), cx);
 }

@@ -3265,3 +3265,14 @@
 "menu.command.StartBroadcastingPrompt" = "Démarrer la diffusion ?";
 "menu.command.StartBroadcasting" = "Démarrer la diffusion";
 "menu.command.HideChau7" = "Masquer Chau7";
+
+// MARK: - Tab bar placement and repository disclosure
+"tabs.bar.TabBarPosition" = "Position de la barre d’onglets";
+"tabs.bar.Top" = "En haut";
+"tabs.bar.Left" = "À gauche";
+"tabs.bar.Right" = "À droite";
+"tabs.bar.GroupSidebarTabsbyRepository" = "Regrouper les onglets latéraux par dépôt";
+"tabs.bar.CollapseRepository" = "Réduire le dépôt";
+"tabs.bar.ExpandRepository" = "Développer le dépôt";
+"tabs.bar.CollapseAllRepositoryGroups" = "Réduire tous les groupes de dépôts";
+"tabs.bar.ExpandAllRepositoryGroups" = "Développer tous les groupes de dépôts";

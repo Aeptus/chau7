@@ -3231,3 +3231,14 @@
 "menu.command.StartBroadcastingPrompt" = "بدء البث؟";
 "menu.command.StartBroadcasting" = "بدء البث";
 "menu.command.HideChau7" = "إخفاء Chau7";
+
+// MARK: - Tab bar placement and repository disclosure
+"tabs.bar.TabBarPosition" = "موضع شريط علامات التبويب";
+"tabs.bar.Top" = "أعلى";
+"tabs.bar.Left" = "يسار";
+"tabs.bar.Right" = "يمين";
+"tabs.bar.GroupSidebarTabsbyRepository" = "تجميع علامات التبويب الجانبية حسب المستودع";
+"tabs.bar.CollapseRepository" = "طي المستودع";
+"tabs.bar.ExpandRepository" = "توسيع المستودع";
+"tabs.bar.CollapseAllRepositoryGroups" = "طي جميع مجموعات المستودعات";
+"tabs.bar.ExpandAllRepositoryGroups" = "توسيع جميع مجموعات المستودعات";
