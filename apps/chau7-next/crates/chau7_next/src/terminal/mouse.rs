@@ -591,8 +591,9 @@ impl TerminalView {
             self.stop_auto_scroll();
             return false;
         };
-        if !selection.can_send_wheel()
-            || !selection.observe(self.session.read(cx).visible_styled_screen())
+        // The last permitted request may just have produced a new frame.
+        if !selection.observe(self.session.read(cx).visible_styled_screen())
+            || !selection.can_send_wheel()
             || selection.set_endpoint(col as usize, row as usize).is_none()
         {
             self.stop_auto_scroll();
@@ -782,7 +783,11 @@ impl TerminalView {
     ) {
         // Under load the release may be the only event at the final cell,
         // or the only event after the press. Resolve it before copying.
-        if self.reporting_button.is_none() && self.input.mouse.last_position != Some(event.position)
+        // A TUI can redraw after the last timer tick without a pointer move.
+        // Consume that frame before publishing, even at the same coordinates.
+        if self.reporting_button.is_none()
+            && (self.input.mouse.last_position != Some(event.position)
+                || (self.selecting && self.input.mouse.alt_selection.is_some()))
         {
             self.drag_to(event.position, cx);
         }

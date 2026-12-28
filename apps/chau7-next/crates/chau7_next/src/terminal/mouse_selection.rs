@@ -11,7 +11,9 @@ use chau7_terminal::{StyledRow, StyledRun, StyledScreen, StyledSelection};
 /// Per-gesture ceiling for the retained timeline and live screen snapshots.
 /// The backend separately refuses any individual screen snapshot above 8 MiB.
 const MAX_RETAINED_BYTES: usize = 32 * 1024 * 1024;
-const MAX_WHEEL_REPORTS: u16 = 256;
+// Bound requests to an unresponsive TUI. A verified shift earns another
+// budget, so a progressing drag has no arbitrary 25.6 second cutoff.
+const MAX_STALLED_REPORTS: u16 = 256;
 const MIN_MATCHED_ROWS: usize = 2;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,11 +61,12 @@ pub(super) struct AltScreenSelection {
     block: bool,
     band: Option<ContentBand>,
     timeline: VecDeque<StyledRow>,
+    timeline_bytes: usize,
     timeline_first: i64,
     visible_first: i64,
     anchor_line: i64,
     endpoint_line: i64,
-    wheel_reports: u16,
+    stalled_reports: u16,
     frozen: bool,
 }
 
@@ -100,11 +103,12 @@ impl AltScreenSelection {
             block,
             band: None,
             timeline: VecDeque::new(),
+            timeline_bytes: 0,
             timeline_first: 0,
             visible_first: 0,
             anchor_line: 0,
             endpoint_line: 0,
-            wheel_reports: 0,
+            stalled_reports: 0,
             frozen: false,
         })
     }
@@ -135,29 +139,17 @@ impl AltScreenSelection {
             return self.freeze();
         }
 
-        // A stationary frame, including a one-glyph pinned spinner update, is
-        // safe to refresh without changing the logical line IDs.
-        if stationary_frame(&self.plain_rows, &next_plain) {
-            if let Some(band) = self.band {
-                if (band.start..band.end)
-                    .any(|index| !rows_equal(&self.plain_rows[index], &next_plain[index]))
-                {
-                    return self.freeze();
-                }
-                let live_bytes = screen_bytes(&self.screen, &self.plain_rows)
-                    .saturating_add(timeline_bytes(&self.timeline))
-                    .saturating_add(screen_bytes(&screen, &next_plain));
-                if live_bytes > MAX_RETAINED_BYTES {
-                    return self.freeze();
-                }
-                for (row_offset, row) in screen.rows[band.start..band.end].iter().enumerate() {
-                    let id = self.visible_first + row_offset as i64;
-                    if let Some(index) =
-                        timeline_index(id, self.timeline_first, self.timeline.len())
-                    {
-                        self.timeline[index] = row.clone();
-                    }
-                }
+        // A pinned status bar can update elapsed time, progress and a
+        // spinner together. Once the moving body is known, compare it alone.
+        let stationary = match self.band {
+            Some(band) => self.plain_rows[band.start..band.end] == next_plain[band.start..band.end],
+            None => stationary_frame(&self.plain_rows, &next_plain),
+        };
+        if stationary {
+            if let Some(band) = self.band
+                && !self.refresh_timeline(BandShift { delta: 0, band }, &screen, &next_plain)
+            {
+                return self.freeze();
             }
             self.screen = screen;
             self.plain_rows = next_plain;
@@ -166,29 +158,27 @@ impl AltScreenSelection {
             return true;
         }
 
-        let Some(shift) = infer_band_shift(&self.plain_rows, &next_plain) else {
+        let Some(shift) = infer_band_shift(&self.plain_rows, &next_plain, self.band) else {
             return self.freeze();
         };
-        if let Some(current_band) = self.band {
-            if current_band != shift.band {
-                return self.freeze();
-            }
-        } else {
+        if self.band.is_none() {
             if !(shift.band.start..shift.band.end).contains(&self.anchor_row) {
                 return self.freeze();
             }
             let initial_band = self.screen.rows[shift.band.start..shift.band.end].to_vec();
+            self.timeline_bytes = initial_band.iter().map(row_bytes).sum();
             self.timeline = initial_band.into();
             self.timeline_first = 0;
             self.visible_first = 0;
             self.anchor_line = (self.anchor_row - shift.band.start) as i64;
-            self.endpoint_line = self.anchor_line;
             self.band = Some(shift.band);
+            self.endpoint_line = self.line_for_screen_row(self.clamp_screen_row(self.endpoint_row));
         }
 
-        if !self.apply_shift(shift, &screen, &next_plain) {
+        if !self.refresh_timeline(shift, &screen, &next_plain) {
             return self.freeze();
         }
+        self.stalled_reports = 0;
         self.screen = screen;
         self.plain_rows = next_plain;
         self.endpoint_row = self.clamp_screen_row(self.endpoint_row);
@@ -298,11 +288,11 @@ impl AltScreenSelection {
     }
 
     pub(super) fn can_send_wheel(&self) -> bool {
-        !self.frozen && self.wheel_reports < MAX_WHEEL_REPORTS
+        !self.frozen && self.stalled_reports < MAX_STALLED_REPORTS
     }
 
     pub(super) fn note_wheel_sent(&mut self) {
-        self.wheel_reports = self.wheel_reports.saturating_add(1);
+        self.stalled_reports = self.stalled_reports.saturating_add(1);
     }
 
     pub(super) fn selection(&self) -> Option<StyledSelection> {
@@ -328,13 +318,7 @@ impl AltScreenSelection {
         let end_line = anchor.max(endpoint);
         let range_start = (start_line - first) as usize;
         let range_end = (end_line - first) as usize;
-        let rows: Vec<_> = self
-            .timeline
-            .iter()
-            .skip(range_start)
-            .take(range_end - range_start + 1)
-            .cloned()
-            .collect();
+        let rows = self.timeline.range(range_start..=range_end);
         let forward = (anchor, self.anchor_column) <= (endpoint, self.endpoint_column);
         let (start_column, end_column) = if self.block {
             (
@@ -347,40 +331,38 @@ impl AltScreenSelection {
             (self.endpoint_column, self.anchor_column)
         };
         Some(selection_from_ordered_rows(
-            &rows,
+            rows,
             start_column,
             end_column,
             self.block,
         ))
     }
 
-    fn apply_shift(&mut self, shift: BandShift, screen: &StyledScreen, plain: &[PlainRow]) -> bool {
+    fn refresh_timeline(
+        &mut self,
+        shift: BandShift,
+        screen: &StyledScreen,
+        plain: &[PlainRow],
+    ) -> bool {
         let band_len = shift.band.end.saturating_sub(shift.band.start);
         let amount = shift.delta.unsigned_abs();
-        if amount == 0 || amount >= band_len || self.timeline.is_empty() {
+        if amount >= band_len || self.timeline.is_empty() {
             return false;
         }
         let next_visible = self.visible_first + shift.delta as i64;
 
-        // Estimate the exact next timeline before cloning rows. Previously
-        // visited IDs are refreshed in place; reversing direction must never
-        // prepend or append duplicate copies of rows already retained.
-        let timeline_end = self.timeline_first + self.timeline.len() as i64;
-        let mut retained_timeline_bytes = timeline_bytes(&self.timeline);
-        for (row_offset, row) in screen.rows[shift.band.start..shift.band.end]
-            .iter()
-            .enumerate()
-        {
+        // Charge only the incoming viewport and subtract replaced rows.
+        // Scanning all accumulated cells on each tick would make a long
+        // selection quadratic, even when only a pinned status line changed.
+        let mut retained_timeline_bytes = self.timeline_bytes;
+        let incoming = &screen.rows[shift.band.start..shift.band.end];
+        for (row_offset, row) in incoming.iter().enumerate() {
             let line = next_visible + row_offset as i64;
             if let Some(index) = timeline_index(line, self.timeline_first, self.timeline.len()) {
-                retained_timeline_bytes = retained_timeline_bytes
-                    .saturating_sub(row_bytes(&self.timeline[index]))
-                    .saturating_add(row_bytes(row));
-            } else if line < self.timeline_first || line >= timeline_end {
-                retained_timeline_bytes = retained_timeline_bytes.saturating_add(row_bytes(row));
-            } else {
-                return false;
+                retained_timeline_bytes =
+                    retained_timeline_bytes.saturating_sub(row_bytes(&self.timeline[index]));
             }
+            retained_timeline_bytes = retained_timeline_bytes.saturating_add(row_bytes(row));
         }
         let retained = screen_bytes(&self.screen, &self.plain_rows)
             .saturating_add(retained_timeline_bytes)
@@ -389,39 +371,22 @@ impl AltScreenSelection {
             return false;
         }
 
-        let mut prepend = Vec::new();
-        let mut append = Vec::new();
-        for (row_offset, row) in screen.rows[shift.band.start..shift.band.end]
-            .iter()
-            .enumerate()
-        {
-            let line = next_visible + row_offset as i64;
-            if line < self.timeline_first {
-                prepend.push(row.clone());
-            } else if line >= timeline_end {
-                append.push(row.clone());
+        // Reserve preceding slots before replacing the visible range. This
+        // also handles reversals without duplicating already retained rows.
+        while next_visible < self.timeline_first {
+            self.timeline.push_front(StyledRow::default());
+            self.timeline_first -= 1;
+        }
+        let start = (next_visible - self.timeline_first) as usize;
+        for (index, row) in incoming.iter().enumerate() {
+            if let Some(slot) = self.timeline.get_mut(start + index) {
+                slot.clone_from(row);
+            } else {
+                self.timeline.push_back(row.clone());
             }
         }
-        while let Some(row) = prepend.pop() {
-            self.timeline.push_front(row);
-        }
-        self.timeline_first = self.timeline_first.min(next_visible);
-        for row in append {
-            self.timeline.push_back(row);
-        }
+        self.timeline_bytes = retained_timeline_bytes;
         self.visible_first = next_visible;
-
-        // Refresh styles and text for every row that overlaps the new visible
-        // range. New rows outside the prior range were already added above.
-        for (row_offset, row) in screen.rows[shift.band.start..shift.band.end]
-            .iter()
-            .enumerate()
-        {
-            let id = self.visible_first + row_offset as i64;
-            if let Some(index) = timeline_index(id, self.timeline_first, self.timeline.len()) {
-                self.timeline[index] = row.clone();
-            }
-        }
         true
     }
 
@@ -483,10 +448,6 @@ fn screen_bytes(screen: &StyledScreen, plain: &[PlainRow]) -> usize {
         )
 }
 
-fn timeline_bytes(rows: &VecDeque<StyledRow>) -> usize {
-    rows.iter().map(row_bytes).sum()
-}
-
 fn timeline_index(line: i64, first: i64, len: usize) -> Option<usize> {
     let index = line.checked_sub(first)?;
     (index >= 0 && index < len as i64).then_some(index as usize)
@@ -544,7 +505,11 @@ fn stationary_frame(left: &[PlainRow], right: &[PlainRow]) -> bool {
     true
 }
 
-fn infer_band_shift(old: &[PlainRow], new: &[PlainRow]) -> Option<BandShift> {
+fn infer_band_shift(
+    old: &[PlainRow],
+    new: &[PlainRow],
+    known: Option<ContentBand>,
+) -> Option<BandShift> {
     if old.len() != new.len() || old.len() < 4 {
         return None;
     }
@@ -552,6 +517,14 @@ fn infer_band_shift(old: &[PlainRow], new: &[PlainRow]) -> Option<BandShift> {
     let mut candidates = HashSet::new();
     for delta in -((count - 1) as isize)..=(count - 1) as isize {
         if delta == 0 {
+            continue;
+        }
+        // Preserve the established content boundaries across status updates
+        // and blank rows at the edge. Never guess a second band mid-drag.
+        if let Some(band) = known {
+            if valid_band_shift(old, new, delta, band) {
+                candidates.insert(BandShift { delta, band });
+            }
             continue;
         }
         let aligned_start = if delta < 0 { (-delta) as usize } else { 0 };
@@ -666,27 +639,21 @@ fn valid_band_shift(old: &[PlainRow], new: &[PlainRow], delta: isize, band: Cont
     if end.saturating_sub(start) < MIN_MATCHED_ROWS {
         return false;
     }
-    let mut matched = Vec::new();
+    let mut moved = HashSet::new();
     for new_row in start..end {
         let old_row = (new_row as isize + delta) as usize;
         if !rows_equal(&old[old_row], &new[new_row]) {
             return false;
         }
-        // Stable nonempty rows inside the shifted region are pinned content or
-        // repeated-line ambiguity. Blank rows occur inside normal TUI buffers;
-        // they can overlap without changing the line mapping.
-        if !new[new_row].is_empty() && rows_equal(&old[new_row], &new[new_row]) {
-            return false;
-        }
-        if !new[new_row].is_empty() {
-            matched.push(&new[new_row]);
+        // Adjacent repeated lines (such as closing braces) can coincide at
+        // the same screen row. They must match the shift above, but provide
+        // no evidence for it. Require distinct moving rows and a unique
+        // alignment across the whole band.
+        if !new[new_row].is_empty() && !rows_equal(&old[new_row], &new[new_row]) {
+            moved.insert(new[new_row].text.as_str());
         }
     }
-    if matched.len() < MIN_MATCHED_ROWS {
-        return false;
-    }
-    let distinct: HashSet<_> = matched.iter().map(|row| row.text.as_str()).collect();
-    distinct.len() >= MIN_MATCHED_ROWS
+    moved.len() >= MIN_MATCHED_ROWS
 }
 
 fn selection_from_rows(
@@ -701,7 +668,7 @@ fn selection_from_rows(
     let last = anchor_row.max(endpoint_row);
     let forward = (anchor_row, anchor_column) <= (endpoint_row, endpoint_column);
     selection_from_ordered_rows(
-        &rows[first..=last],
+        rows[first..=last].iter(),
         if block {
             anchor_column.min(endpoint_column)
         } else if forward {
@@ -720,22 +687,23 @@ fn selection_from_rows(
     )
 }
 
-fn selection_from_ordered_rows(
-    rows: &[StyledRow],
+fn selection_from_ordered_rows<'a>(
+    rows: impl ExactSizeIterator<Item = &'a StyledRow>,
     start_column: usize,
     end_column: usize,
     block: bool,
 ) -> StyledSelection {
     let mut result = StyledSelection::default();
-    for (index, row) in rows.iter().enumerate() {
+    let count = rows.len();
+    for (index, row) in rows.enumerate() {
         let start = if block || index == 0 { start_column } else { 0 };
-        let end = if block || index + 1 == rows.len() {
+        let end = if block || index + 1 == count {
             end_column
         } else {
             usize::MAX
         };
         result.append(row.selection(start, end));
-        if index + 1 < rows.len() && (block || !row.wrapped) {
+        if index + 1 < count && (block || !row.wrapped) {
             result.push(StyledRun {
                 text: "\n".into(),
                 ..Default::default()
@@ -781,6 +749,82 @@ mod tests {
 
     fn text(selection: Option<StyledSelection>) -> String {
         selection.unwrap().plain_text
+    }
+
+    #[test]
+    fn long_drag_extends_past_256_reports_and_stops_without_verified_scroll() {
+        let frame = |first: usize| {
+            let lines = (first..first + 5)
+                .map(|id| format!("line-{id:04}"))
+                .collect::<Vec<_>>();
+            screen(&lines.iter().map(String::as_str).collect::<Vec<_>>())
+        };
+        let mut drag = AltScreenSelection::start(frame(0), 0, 0, false).unwrap();
+        drag.set_endpoint(8, 4).unwrap();
+        for first in 1..=400 {
+            assert!(drag.can_send_wheel());
+            drag.note_wheel_sent();
+            assert!(drag.observe(frame(first)));
+        }
+        assert_eq!(
+            text(drag.selection()),
+            (0..405)
+                .map(|id| format!("line-{id:04}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+        assert_eq!(
+            drag.timeline_bytes,
+            drag.timeline.iter().map(row_bytes).sum::<usize>()
+        );
+        for _ in 0..MAX_STALLED_REPORTS {
+            assert!(drag.can_send_wheel());
+            drag.note_wheel_sent();
+            assert!(drag.observe(frame(400)));
+        }
+        assert!(!drag.can_send_wheel());
+        assert!(drag.observe(frame(401)));
+        assert!(drag.can_send_wheel());
+    }
+
+    #[test]
+    fn repeated_braces_and_an_updating_footer_do_not_break_a_unique_scroll() {
+        let mut drag = AltScreenSelection::start(
+            screen(&[
+                "header", "alpha", "beta", "}", "}", "gamma", "delta", "time 01",
+            ]),
+            0,
+            1,
+            false,
+        )
+        .unwrap();
+        drag.set_endpoint(6, 6).unwrap();
+        assert!(drag.observe(screen(&[
+            "header", "beta", "}", "}", "gamma", "delta", "epsilon", "time 01"
+        ])));
+        drag.note_wheel_sent();
+        assert!(drag.observe(screen(&[
+            "header", "beta", "}", "}", "gamma", "delta", "epsilon", "time 02"
+        ])));
+        assert_eq!(drag.stalled_reports, 1);
+        assert!(drag.observe(screen(&[
+            "header", "}", "}", "gamma", "delta", "epsilon", "zeta", "time 03"
+        ])));
+        assert_eq!(
+            text(drag.selection()),
+            "alpha\nbeta\n}\n}\ngamma\ndelta\nepsilon\nzeta"
+        );
+        assert!(drag.observe(screen(&[
+            "header", "beta", "}", "}", "gamma", "delta", "epsilon", "time 04"
+        ])));
+        assert_eq!(
+            drag.timeline_bytes,
+            drag.timeline.iter().map(row_bytes).sum::<usize>()
+        );
+        assert_eq!(
+            text(drag.selection()),
+            "alpha\nbeta\n}\n}\ngamma\ndelta\nepsilon"
+        );
     }
 
     #[test]
@@ -883,7 +927,7 @@ mod tests {
             "spinner ⠙ working",
             "Esc to interrupt",
         ]);
-        let shift = infer_band_shift(&plain_rows(&before), &plain_rows(&after)).unwrap();
+        let shift = infer_band_shift(&plain_rows(&before), &plain_rows(&after), None).unwrap();
         assert_eq!(shift.delta, 1);
         assert_eq!(shift.band, ContentBand { start: 1, end: 4 });
 
@@ -902,7 +946,12 @@ mod tests {
         let repeated_before = screen(&["header", "same", "same", "same", "same", "footer"]);
         let repeated_after = screen(&["header", "same", "same", "same", "other", "footer"]);
         assert!(
-            infer_band_shift(&plain_rows(&repeated_before), &plain_rows(&repeated_after)).is_none()
+            infer_band_shift(
+                &plain_rows(&repeated_before),
+                &plain_rows(&repeated_after),
+                None
+            )
+            .is_none()
         );
 
         let repeated = screen(&["same", "same", "same", "same", "same"]);

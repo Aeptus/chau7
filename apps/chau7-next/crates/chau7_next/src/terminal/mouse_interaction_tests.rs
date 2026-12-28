@@ -1114,6 +1114,9 @@ fn alternate_tui_autoscroll_accumulates_redraws_and_copies_after_release(
         "the offscreen logical anchor should not be drawn on the stale row: {visible_selection:?}"
     );
 
+    // The TUI answers the third request immediately before mouse-up. No
+    // timer tick or mouse move is available to pick up the final redraw.
+    inject_fake_tui_frame(harness, fixture, &codex_screen_frame(3, '⠙', false));
     dispatch_up(harness, fixture, outside_bottom, shift(), 1);
     let accumulated = harness.update(|cx| {
         fixture
@@ -1125,6 +1128,7 @@ fn alternate_tui_autoscroll_accumulates_redraws_and_copies_after_release(
     });
     assert!(accumulated.contains("response-001"), "{accumulated:?}");
     assert!(accumulated.contains("response-022"), "{accumulated:?}");
+    assert!(accumulated.contains("response-023"), "{accumulated:?}");
 
     harness.write_to_clipboard(ClipboardItem::new_string("copy-sentinel".into()));
     harness
