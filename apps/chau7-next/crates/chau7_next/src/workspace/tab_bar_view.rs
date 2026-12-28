@@ -649,6 +649,57 @@ mod tab_scroll_tests {
 
     #[cfg(unix)]
     #[gpui::test]
+    fn position_menu_reloads_the_focused_workspace_and_saves_the_choice(
+        harness: &mut gpui::TestAppContext,
+    ) {
+        use super::super::selection_tests::{headless_tab, init};
+        use crate::settings::{TabBarPosition, config_files};
+        use gpui::Focusable;
+        use gpui_kit::test::TestWindowExt;
+        init(harness);
+        let (handle, workspace) = harness.update(|cx| {
+            let path = cx.global::<AppData>().root.config_file();
+            config_files::init(cx, path, Settings::get(cx).clone());
+            let (handle, workspace) = crate::open_window_for_transfer(cx).unwrap();
+            headless_tab(handle, &workspace, cx);
+            (handle, workspace)
+        });
+        harness
+            .update_window(handle, |_, window, _| window.activate_window())
+            .unwrap();
+        harness.run_until_parked();
+        harness
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let focus = workspace.read(cx).focus_handle(cx);
+                window.focus(&focus, cx);
+                window.render_frame(cx);
+                window.dispatch_action(
+                    Box::new(crate::actions::SetTabBarPosition(TabBarPosition::Left)),
+                    cx,
+                );
+            })
+            .unwrap();
+        harness.run_until_parked();
+        harness
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                assert_eq!(
+                    workspace.read(cx).presentation.position,
+                    TabBarPosition::Left
+                );
+                let root = &cx.global::<AppData>().root;
+                assert_eq!(
+                    Settings::load(root).tabs.tab_bar_position,
+                    TabBarPosition::Left
+                );
+                window.remove_window();
+            })
+            .unwrap();
+    }
+
+    #[cfg(unix)]
+    #[gpui::test]
     fn sidebar_switches_sides_and_folds_without_replacing_panes(
         harness: &mut gpui::TestAppContext,
     ) {

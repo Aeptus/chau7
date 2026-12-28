@@ -1033,7 +1033,9 @@ impl Workspace {
                     return;
                 }
                 if answer == Some(2) {
-                    crate::settings_window::update(cx, |s| s.tabs.confirm_close = false);
+                    cx.defer(|cx| {
+                        crate::settings_window::update(cx, |s| s.tabs.confirm_close = false)
+                    });
                 }
                 this.close_tab(id, false, window, cx);
             });
@@ -1295,7 +1297,9 @@ impl Workspace {
                     return;
                 }
                 if answer == Some(2) {
-                    crate::settings_window::update(cx, |s| s.tabs.confirm_close = false);
+                    cx.defer(|cx| {
+                        crate::settings_window::update(cx, |s| s.tabs.confirm_close = false)
+                    });
                 }
                 close_all(this, window, cx);
             });
@@ -1835,11 +1839,11 @@ impl Render for Workspace {
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 this.rename_color_keys(event, window, cx)
             }))
-            .on_action(cx.listener(|_, _: &ToggleMinimalMode, _, cx| {
+            .on_action(|_: &ToggleMinimalMode, _, cx| {
                 crate::settings_window::update(cx, |s| {
                     s.minimal_mode.enabled = !s.minimal_mode.enabled
                 });
-            }))
+            })
             .on_action(cx.listener(|this, _: &ShowTabColorPicker, window, cx| {
                 if let Some(id) = this.state.selected() {
                     this.begin_rename_with(id, true, window, cx);

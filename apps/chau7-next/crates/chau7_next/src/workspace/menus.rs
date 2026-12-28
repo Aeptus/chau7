@@ -15,11 +15,11 @@ pub(super) fn register_menu_actions(
 ) -> Stateful<Div> {
     use crate::actions::{ActivateTab, MergeWindows, ReopenById, TabOverview};
     div.on_action(cx.listener(Workspace::on_tab_menu))
-        .on_action(
-            cx.listener(|_, a: &crate::actions::SetTabBarPosition, _, cx| {
-                crate::settings_window::update(cx, |s| s.tabs.tab_bar_position = a.0)
-            }),
-        )
+        // Applying settings reloads every workspace, including this one.
+        // Use the app context directly so no Workspace borrow spans the reload.
+        .on_action(|a: &crate::actions::SetTabBarPosition, _, cx| {
+            crate::settings_window::update(cx, |s| s.tabs.tab_bar_position = a.0)
+        })
         .on_action(
             cx.listener(|this, _: &crate::actions::CollapseAllGroups, _, cx| {
                 this.fold_all(true, cx)
