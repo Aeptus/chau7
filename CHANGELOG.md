@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Edit commands check the focused terminal selection and clipboard. Utility windows no longer create terminals for unrelated commands.
 - Localized new commands and kept macOS AutoFill and detected password entry out of broadcast input.
 - Reorganized the menus around terminal, tab and window tasks. Search open tabs, reopen a specific closed tab, merge windows and see broadcast destinations before sharing input.
+- Fixed long drag selections in full-screen terminal apps stopping after 256 scroll requests or missing the last rows when released during a redraw.
 
 ## [0.6.0] - Prepared for release
 
