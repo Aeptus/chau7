@@ -138,6 +138,10 @@ pub enum TerminalMenuOp {
 #[derive(Clone, PartialEq, Debug, Action)]
 #[action(namespace = chau7, no_json)]
 pub struct SelectTabNumber(pub usize);
+#[derive(Clone, PartialEq, Debug, Action)]
+#[action(namespace=chau7,no_json)]
+pub struct SetTabBarPosition(pub crate::settings::TabBarPosition);
+actions!(chau7, [CollapseAllGroups, ExpandAllGroups]);
 
 /// Tab context menu: the target tab travels with the action.
 #[derive(Clone, PartialEq, Debug, Action)]
@@ -173,6 +177,7 @@ pub struct GroupMenu {
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum GroupMenuOp {
+    ToggleCollapse,
     MuteNotifications,
     SnoozeNotifications(u32),
     UnmuteNotifications,

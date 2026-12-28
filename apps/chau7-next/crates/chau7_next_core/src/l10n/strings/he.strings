@@ -3231,3 +3231,14 @@
 "menu.command.StartBroadcastingPrompt" = "להתחיל בשידור?";
 "menu.command.StartBroadcasting" = "התחלת השידור";
 "menu.command.HideChau7" = "הסתרת Chau7";
+
+// MARK: - Tab bar placement and repository disclosure
+"tabs.bar.TabBarPosition" = "מיקום סרגל הכרטיסיות";
+"tabs.bar.Top" = "למעלה";
+"tabs.bar.Left" = "משמאל";
+"tabs.bar.Right" = "מימין";
+"tabs.bar.GroupSidebarTabsbyRepository" = "קיבוץ כרטיסיות הצד לפי מאגר";
+"tabs.bar.CollapseRepository" = "כיווץ המאגר";
+"tabs.bar.ExpandRepository" = "הרחבת המאגר";
+"tabs.bar.CollapseAllRepositoryGroups" = "כיווץ כל קבוצות המאגרים";
+"tabs.bar.ExpandAllRepositoryGroups" = "הרחבת כל קבוצות המאגרים";
