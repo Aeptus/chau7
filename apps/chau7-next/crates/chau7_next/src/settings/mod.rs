@@ -56,7 +56,7 @@ pub use notifications::NotificationsSettings;
 pub use productivity::{ProductivitySettings, SnippetInsertMode, UrlHandler};
 pub use proxy::ProxySettings;
 pub use remote::{RemoteSettings, is_placeholder_relay_url};
-pub use tabs::{LastTabClose, RepoGroupingMode, TabsSettings};
+pub use tabs::{LastTabClose, RepoGroupingMode, TabBarPosition, TabsSettings};
 pub use terminal::{BellSound, TerminalSettings};
 
 #[derive(Debug, Clone, Default, PartialEq)]

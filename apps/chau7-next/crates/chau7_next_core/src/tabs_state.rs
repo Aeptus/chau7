@@ -557,10 +557,13 @@ impl TabsState {
     /// Move every tab of a repo group, as a block, so it starts at the slot of
     /// `to_index` in the list without the group.
     pub fn move_group(&mut self, group: &str, to_index: usize) {
-        let (members, rest): (Vec<_>, Vec<_>) = self
-            .tabs
-            .drain(..)
-            .partition(|t| t.repo_group_id.as_deref() == Some(group));
+        self.move_block(&self.group_members(group), to_index);
+    }
+    /// Reorder a display group without changing the saved grouping policy.
+    pub fn move_block(&mut self, ids: &[TabId], to_index: usize) {
+        let ids: HashSet<_> = ids.iter().copied().collect();
+        let (members, rest): (Vec<_>, Vec<_>) =
+            self.tabs.drain(..).partition(|t| ids.contains(&t.id));
         self.tabs = rest;
         let at = to_index.min(self.tabs.len());
         for (offset, meta) in members.into_iter().enumerate() {

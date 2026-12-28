@@ -52,7 +52,21 @@ pub(super) fn section(ctx: &SectionContext) -> gpui::Div {
         if title_only { el.opacity(0.45) } else { el }
     };
 
+    let sides = crate::settings::TabBarPosition::ALL.into_iter().map(|pos| {
+        chip(
+            SharedString::from(format!("tab-bar-{}", pos.label())),
+            pos.label(),
+            s.tab_bar_position == pos,
+            chrome,
+        )
+        .on_click(move |_, _, cx| update(cx, |s| s.tabs.tab_bar_position = pos))
+    });
     let behavior = titled("Tabs", chrome)
+        .child(row(
+            "Tab Bar Position",
+            div().flex().gap_1().children(sides),
+            chrome,
+        ))
         .child(row(
             "New Tab Position",
             div().flex().gap_1().children(positions),
@@ -91,6 +105,13 @@ pub(super) fn section(ctx: &SectionContext) -> gpui::Div {
             "Always Show Tab Bar",
             toggle("always-tab-bar", s.always_show_tab_bar, chrome, |s, v| {
                 s.tabs.always_show_tab_bar = v
+            }),
+            chrome,
+        ))
+        .child(row(
+            "Group Sidebar Tabs by Repository",
+            toggle("sidebar-groups", s.sidebar_group_repos, chrome, |s, v| {
+                s.tabs.sidebar_group_repos = v
             }),
             chrome,
         ))

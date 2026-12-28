@@ -3313,3 +3313,14 @@
 "menu.command.StartBroadcastingPrompt" = "¿Iniciar difusión?";
 "menu.command.StartBroadcasting" = "Iniciar difusión";
 "menu.command.HideChau7" = "Ocultar Chau7";
+
+// MARK: - Tab bar placement and repository disclosure
+"tabs.bar.TabBarPosition" = "Posición de la barra de pestañas";
+"tabs.bar.Top" = "Arriba";
+"tabs.bar.Left" = "Izquierda";
+"tabs.bar.Right" = "Derecha";
+"tabs.bar.GroupSidebarTabsbyRepository" = "Agrupar pestañas laterales por repositorio";
+"tabs.bar.CollapseRepository" = "Contraer repositorio";
+"tabs.bar.ExpandRepository" = "Expandir repositorio";
+"tabs.bar.CollapseAllRepositoryGroups" = "Contraer todos los grupos de repositorios";
+"tabs.bar.ExpandAllRepositoryGroups" = "Expandir todos los grupos de repositorios";

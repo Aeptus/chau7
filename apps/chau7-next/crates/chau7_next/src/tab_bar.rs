@@ -125,6 +125,7 @@ pub enum DragSubject {
 #[derive(Debug, Clone)]
 pub struct TabDrag {
     pub subject: DragSubject,
+    pub vertical: bool,
     /// Window position where the mouse went down.
     pub start: Point<Pixels>,
     /// Current window position.
@@ -145,7 +146,11 @@ pub const TAB_SPACING: f32 = 4.0;
 
 impl TabDrag {
     pub fn translation(&self) -> f32 {
-        f32::from(self.current.x - self.start.x)
+        if self.vertical {
+            f32::from(self.current.y - self.start.y)
+        } else {
+            f32::from(self.current.x - self.start.x)
+        }
     }
 
     /// Destination slot in visible order (`TabDragLayout.destinationIndex`).
@@ -235,6 +240,7 @@ mod tests {
     fn drag(translation: f32) -> TabDrag {
         TabDrag {
             subject: DragSubject::Tab(2),
+            vertical: false,
             start: gpui::point(px(100.0), px(10.0)),
             current: gpui::point(px(100.0 + translation), px(10.0)),
             home_index: 1,
@@ -244,6 +250,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn sidebar_drag_uses_vertical_travel() {
+        let mut d = drag(-150.0);
+        d.vertical = true;
+        d.current.y += px(120.0);
+        assert_eq!(d.destination(), 2);
+        assert_eq!(d.neighbor_offsets(), drag(120.0).neighbor_offsets());
+    }
     #[test]
     fn neighbors_shift_toward_the_gap() {
         // Dragged right past the next tab's center: tab 3 slides left.

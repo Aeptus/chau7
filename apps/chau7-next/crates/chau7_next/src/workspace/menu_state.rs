@@ -72,10 +72,21 @@ impl Workspace {
             tabs: self.destinations(cx),
             windows,
             closed,
+            position: self.presentation.position,
+            can_collapse: self
+                .state
+                .tabs()
+                .iter()
+                .any(|t| self.bar_group(t.id).is_some() && !self.is_folded(t.id)),
+            can_expand: self.state.tabs().iter().any(|t| self.is_folded(t.id)),
+            visible_numbers: Settings::get(cx)
+                .tabs
+                .numbered_shortcuts_visible_only
+                .then(|| self.visible_numbers(AppData::now(cx))),
             minimal: Settings::get(cx).minimal_mode.enabled,
             broadcast: self.broadcast,
             excluded: selected.is_some_and(|id| self.broadcast_excluded.contains(&id)),
-            grouped: current.is_some_and(|t| t.repo_group_id.is_some()),
+            grouped: selected.is_some_and(|id| self.bar_group(id).is_some()),
             repo: current
                 .is_some_and(|t| t.presentation_git_root.is_some() || t.git_root.is_some()),
             split: self

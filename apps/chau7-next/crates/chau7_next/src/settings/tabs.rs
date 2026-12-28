@@ -69,8 +69,31 @@ impl RepoGroupingMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TabBarPosition {
+    #[default]
+    Top,
+    Left,
+    Right,
+}
+impl TabBarPosition {
+    pub const ALL: [Self; 3] = [Self::Top, Self::Left, Self::Right];
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Top => "Top",
+            Self::Left => "Left",
+            Self::Right => "Right",
+        }
+    }
+    pub fn vertical(self) -> bool {
+        self != Self::Top
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct TabsSettings {
+    pub tab_bar_position: TabBarPosition,
+    pub sidebar_group_repos: bool,
     pub new_tab_position: NewTabPosition,
     /// `tabs.newTabsUseCurrentDirectory`, default on.
     pub new_tabs_use_current_directory: bool,
@@ -116,6 +139,8 @@ pub struct TabsSettings {
 impl Default for TabsSettings {
     fn default() -> Self {
         Self {
+            tab_bar_position: TabBarPosition::Top,
+            sidebar_group_repos: true,
             new_tab_position: NewTabPosition::End,
             new_tabs_use_current_directory: true,
             last_tab_close: LastTabClose::KeepWindow,
@@ -154,8 +179,13 @@ impl TabsSettings {
     }
 
     /// The boolean `[next]` keys, with a getter and a setter each.
-    fn bools() -> [BoolField; 13] {
+    fn bools() -> [BoolField; 14] {
         [
+            (
+                "sidebar_group_repos",
+                |s| s.sidebar_group_repos,
+                |s, v| s.sidebar_group_repos = v,
+            ),
             (
                 "new_tabs_use_current_directory",
                 |s| s.new_tabs_use_current_directory,
@@ -219,6 +249,12 @@ impl TabsSettings {
 
 impl SettingsDomain for TabsSettings {
     fn load(&mut self, src: &ConfigSource) {
+        if let Some(position) = src.next("tab_bar_position").and_then(RawValue::as_str) {
+            self.tab_bar_position = TabBarPosition::ALL
+                .into_iter()
+                .find(|p| p.label().eq_ignore_ascii_case(position))
+                .unwrap_or_default();
+        }
         if let Some(general) = &src.file.general {
             if let Some(confirm) = general.confirm_close {
                 self.confirm_close = confirm;
@@ -268,6 +304,10 @@ impl SettingsDomain for TabsSettings {
     }
 
     fn save(&self, out: &mut ConfigSink) {
+        out.set_next(
+            "tab_bar_position",
+            format!("\"{}\"", self.tab_bar_position.label().to_ascii_lowercase()),
+        );
         let general = out.file.general.get_or_insert_with(Default::default);
         general.close_on_exit = Some(self.close_on_exit);
         general.confirm_close = Some(self.confirm_close);
@@ -301,8 +341,23 @@ mod tests {
     use crate::settings::{load_text, round_trip};
 
     #[test]
+    fn tab_positions_are_optional_and_stable() {
+        let old: TabsSettings = load_text("[next]\ntab_bar_position = \"unknown\"\n");
+        assert_eq!(old.tab_bar_position, TabBarPosition::Top);
+        for tab_bar_position in TabBarPosition::ALL {
+            let settings = TabsSettings {
+                tab_bar_position,
+                ..Default::default()
+            };
+            assert_eq!(round_trip(&settings), settings);
+        }
+    }
+
+    #[test]
     fn round_trips() {
         let tabs = TabsSettings {
+            tab_bar_position: TabBarPosition::Right,
+            sidebar_group_repos: false,
             new_tab_position: NewTabPosition::AfterCurrent,
             new_tabs_use_current_directory: false,
             last_tab_close: LastTabClose::CloseWindow,

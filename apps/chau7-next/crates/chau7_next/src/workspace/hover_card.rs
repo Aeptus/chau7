@@ -758,7 +758,23 @@ impl Workspace {
             .bar
             .map(|b| b.bottom())
             .unwrap_or(px(38.0));
-        let anchor = point(x, bar_bottom + px(8.0));
+        let anchor = if self.presentation.position.vertical() {
+            let frames = self.frames.borrow();
+            let bounds = frames
+                .tabs
+                .get(&id)
+                .or(frames.idle_chip.as_ref())
+                .copied()
+                .unwrap_or_default();
+            let x = if self.presentation.position == crate::settings::TabBarPosition::Left {
+                bounds.right() + px(10.)
+            } else {
+                bounds.left() - px(CARD_WIDTH + 10.)
+            };
+            point(x.clamp(px(12.), max_x), bounds.top())
+        } else {
+            point(x, bar_bottom + px(8.))
+        };
         Some(
             deferred(
                 anchored().position(anchor).snap_to_window().child(
