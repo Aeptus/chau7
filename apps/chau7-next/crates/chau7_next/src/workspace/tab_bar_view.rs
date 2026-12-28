@@ -57,6 +57,10 @@ pub(super) fn tab_accessibility_description(lang: Lang, selected: bool) -> Strin
 /// Height of a tab chip (`OverlayLayout.tabChipHeight`).
 pub(super) const TAB_CHIP_HEIGHT: f32 = 24.0;
 
+const REPO_DISCLOSURE_SIZE: f32 = 22.0;
+const REPO_LABEL_PADDING: f32 = 4.0;
+const SIDEBAR_TAB_INDENT: f32 = 16.0;
+
 #[derive(Clone, Copy)]
 pub(super) struct GroupTabLineEdges {
     is_first: bool,
@@ -700,6 +704,37 @@ mod tab_scroll_tests {
 
     #[cfg(unix)]
     #[gpui::test]
+    fn sidebar_tab_title_is_indented_from_the_repository_label(harness: &mut gpui::TestAppContext) {
+        use super::super::selection_tests::{headless_tab, init};
+        use crate::settings::TabBarPosition;
+        use gpui_kit::test::TestWindowExt;
+        init(harness);
+        let (handle, workspace) = harness.update(|cx| {
+            let (handle, workspace) = crate::open_window_for_transfer(cx).unwrap();
+            let (id, _) = headless_tab(handle, &workspace, cx);
+            workspace.update(cx, |ws, cx| {
+                ws.state.get_mut(id).unwrap().repo_group_id = Some("/repo".into());
+                cx.notify();
+            });
+            (handle, workspace)
+        });
+        let mut visual = gpui::VisualTestContext::from_window(handle, harness);
+        for position in [TabBarPosition::Left, TabBarPosition::Right] {
+            visual.update(|window, cx| {
+                cx.global_mut::<Settings>().tabs.tab_bar_position = position;
+                workspace.update(cx, |_, cx| cx.notify());
+                window.render_frame(cx);
+                window.render_frame(cx);
+            });
+            let repo = visual.debug_bounds("repo-title").expect("repository label");
+            let title = visual.debug_bounds("tab-title").expect("tab title");
+            assert!(title.left() >= repo.left() + px(SIDEBAR_TAB_INDENT));
+        }
+        visual.update(|window, _| window.remove_window());
+    }
+
+    #[cfg(unix)]
+    #[gpui::test]
     fn sidebar_switches_sides_and_folds_without_replacing_panes(
         harness: &mut gpui::TestAppContext,
     ) {
@@ -1280,6 +1315,7 @@ impl Workspace {
         // The title keeps its room; the path shrinks first.
         let vertical = self.presentation.position.vertical();
         let title_el = div()
+            .debug_selector(|| "tab-title".into())
             .when(vertical, |d| d.flex_1())
             .flex_shrink(0.2)
             .min_w(px(24.0))
@@ -1355,7 +1391,14 @@ impl Workspace {
                     d.max_w(px(280.0))
                 }
             })
-            .px(px(10.0))
+            // Indent from the label past the disclosure arrow. Padding keeps
+            // the whole row clickable and the trailing controls aligned.
+            .pl(px(if vertical && in_group {
+                REPO_DISCLOSURE_SIZE + REPO_LABEL_PADDING + SIDEBAR_TAB_INDENT
+            } else {
+                10.0
+            }))
+            .pr(px(10.0))
             .rounded(px(8.0))
             .text_xs()
             .bg(background)
@@ -1868,7 +1911,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_center()
-            .size(px(22.))
+            .size(px(REPO_DISCLOSURE_SIZE))
             .rounded_md()
             .text_color(group_color)
             .hover(|d| d.bg(chrome.tab_hover_bg))
@@ -1935,7 +1978,7 @@ impl Workspace {
                                     d.flex_shrink_0()
                                 }
                             })
-                            .px(px(4.0))
+                            .px(px(REPO_LABEL_PADDING))
                             .h(px(TAB_CHIP_HEIGHT))
                             .flex()
                             .items_center()
@@ -1950,6 +1993,7 @@ impl Workspace {
                                     .overflow_hidden()
                                     .whitespace_nowrap()
                                     .text_ellipsis()
+                                    .debug_selector(|| "repo-title".into())
                                     .child(name),
                             )
                             .when(folded || vertical, |d| {
