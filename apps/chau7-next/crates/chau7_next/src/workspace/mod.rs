@@ -892,6 +892,9 @@ impl Workspace {
         cx.notify();
         let previous = self.state.selected().and_then(|p| self.state.index_of(p));
         if self.state.select(id) {
+            if let Some(key) = self.bar_group(id).map(str::to_owned) {
+                self.presentation.folded.remove(&key);
+            }
             // The incoming terminal slides 30 pt in from the side of travel
             // (spring 0.2 s, damping 0.9), unless Reduce Motion is on.
             if let (Some(from), Some(to)) = (previous, self.state.index_of(id))
@@ -1790,6 +1793,9 @@ impl Render for Workspace {
         let shortcut_hint = self.render_shortcut_hint(chrome, cx);
         let drag_listener = self.drag_listener(cx);
         let provider_health_border = self.provider_health_border(cx);
+        // Popovers above need the last painted anchors. Start a fresh set for
+        // prepaint so folded and idle rows leave no stale drag targets.
+        *self.frames.borrow_mut() = Default::default();
 
         div()
             .id("workspace")

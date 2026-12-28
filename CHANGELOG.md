@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- Choose Top, Left or Right in View → Tab Bar Position or Settings → Tabs. Sidebars can group tabs by repository without changing the saved top bar layout. Use the arrow beside a repository or the Tabs menu to collapse and expand groups without closing terminals.
+- Choose Top, Left or Right in View → Tab Bar Position or Settings → Tabs. The sidebar keeps New Tab in reach while scrolling and can group tabs by repository without changing the saved top bar layout. Use the arrow beside a repository or the Tabs menu to collapse and expand groups without closing terminals.
 - Fixed a macOS freeze while inspecting disabled menu items and released obsolete commands after menu changes.
 - Keyboard Shortcuts supports assigning keys to the tab overview, Merge All Windows, broadcast and update checks. Remapped number-row actions release their old bindings.
 - Edit commands check the focused terminal selection and clipboard. Utility windows no longer create terminals for unrelated commands.

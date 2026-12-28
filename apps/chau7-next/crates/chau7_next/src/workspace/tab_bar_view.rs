@@ -1544,6 +1544,7 @@ impl Workspace {
         let items = self.bar_items(now);
         let vertical = self.presentation.position.vertical();
         let idle_count = self.state.idle_ids(now).len();
+        let mut footer = None;
         let mut row = div()
             .id("tab-bar")
             .flex()
@@ -1585,35 +1586,38 @@ impl Workspace {
                     index += 1;
                 }
                 TabBarLayoutItem::NewTabButton => {
-                    row = row.child(
-                        div()
-                            .id("new-tab")
-                            .when(vertical, |d| d.w_full().gap_2())
-                            .role(Role::Button)
-                            .aria_label("New tab")
-                            .aria_description("Opens a new terminal tab")
-                            .flex_shrink_0()
-                            .h(px(TAB_CHIP_HEIGHT))
-                            .px(px(10.0))
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .rounded(px(8.0))
-                            .bg(if chrome.is_dark {
-                                gpui::hsla(0.0, 0.0, 0.0, 0.18)
-                            } else {
-                                gpui::hsla(0.0, 0.0, 0.0, 0.06)
-                            })
-                            .text_color(chrome.text_muted)
-                            .hover(|d| d.bg(chrome.tab_hover_bg).text_color(chrome.text))
-                            .child("+")
-                            .when(vertical, |d| d.child(crate::l10n::tr("New Tab")))
-                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.add_default_tab(window, cx);
-                                this.focus_selected(window, cx);
-                            })),
-                    );
+                    let button = div()
+                        .id("new-tab")
+                        .when(vertical, |d| d.w_full().gap_2())
+                        .role(Role::Button)
+                        .aria_label("New tab")
+                        .aria_description("Opens a new terminal tab")
+                        .flex_shrink_0()
+                        .h(px(TAB_CHIP_HEIGHT))
+                        .px(px(10.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(8.0))
+                        .bg(if chrome.is_dark {
+                            gpui::hsla(0.0, 0.0, 0.0, 0.18)
+                        } else {
+                            gpui::hsla(0.0, 0.0, 0.0, 0.06)
+                        })
+                        .text_color(chrome.text_muted)
+                        .hover(|d| d.bg(chrome.tab_hover_bg).text_color(chrome.text))
+                        .child("+")
+                        .when(vertical, |d| d.child(crate::l10n::tr("New Tab")))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(|this, _, window, cx| {
+                            this.add_default_tab(window, cx);
+                            this.focus_selected(window, cx);
+                        }));
+                    if vertical {
+                        footer = Some(button);
+                    } else {
+                        row = row.child(button);
+                    }
                     index += 1;
                 }
             }
@@ -1677,7 +1681,9 @@ impl Workspace {
                         d.border_l_1()
                     }
                 })
+                .gap_2()
                 .child(row)
+                .children(footer)
                 .into_any_element();
         }
         self.bar_with_capsules(row, chrome, cx)

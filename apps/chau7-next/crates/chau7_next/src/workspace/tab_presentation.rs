@@ -28,7 +28,10 @@ impl TabPresentation {
             .as_deref()
             .or(tab.git_root.as_deref())
             .filter(|s| !s.is_empty())?;
-        (!self.exceptions.get(&tab.id).is_some_and(|s| s == root)).then_some(root)
+        self.exceptions
+            .get(&tab.id)
+            .is_none_or(|s| s != root)
+            .then_some(root)
     }
     fn sync(&mut self, state: &TabsState, settings: &TabsSettings) -> bool {
         let automatic = settings.tab_bar_position.vertical() && settings.sidebar_group_repos;
@@ -59,6 +62,9 @@ impl TabPresentation {
     fn items(&self, state: &TabsState, now: f64) -> Vec<Item<TabId>> {
         // A projected group can span nonconsecutive tabs. Preserve first occurrence
         // and member order without rewriting the underlying session on a view change.
+        if !self.automatic && state.tabs().iter().all(|t| t.repo_group_id.is_none()) {
+            return state.display_items(now);
+        }
         let mut buckets: Vec<Vec<TabBarLayoutTab<TabId>>> = Vec::new();
         let mut indexes = HashMap::new();
         for tab in state.tabs() {
