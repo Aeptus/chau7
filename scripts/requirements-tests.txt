@@ -1,4 +1,4 @@
-annotated-types==0.8.0
+annotated-types==0.9.0
 anyio==4.16.0
 attrs==26.1.0
 certifi==2026.11.20
@@ -13,24 +13,24 @@ httpx-sse==0.4.3
 idna==3.22
 jsonschema==4.26.0
 jsonschema-specifications==2025.9.1
-mcp==2.4.0
+mcp==2.4.1
 pycparser==3.12
 pydantic==2.14.4
 pydantic-settings==2.16.4
 pydantic_core==2.50.5
 PyJWT==2.15.1
-python-dotenv==1.2.4
+python-dotenv==1.2.5
 python-multipart==0.0.37
 referencing==0.37.0
-rpds-py==2026.9.1
+rpds-py==2026.12.2
 sse-starlette==3.7.1
 starlette==1.11.2
 typing-inspection==0.4.5
 typing_extensions==4.16.0
 uvicorn==0.58.0
 
-httpcore2==2.18.1
-httpx2==2.18.1
-mcp-types==2.4.0
+httpcore2==2.18.4
+httpx2==2.18.4
+mcp-types==2.4.1
 opentelemetry-api==1.46.2
 truststore==0.10.5
