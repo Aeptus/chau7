@@ -42,4 +42,4 @@ windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Stor
 [dev-dependencies]
 rusqlite = { workspace = true, features = ["trace"] }
 parking_lot.workspace = true
-resvg = "=0.50.0"
+resvg = "=0.51.0"
