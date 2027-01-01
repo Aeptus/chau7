@@ -23,7 +23,7 @@ python-dotenv==1.2.4
 python-multipart==0.0.37
 referencing==0.37.0
 rpds-py==2026.9.1
-sse-starlette==3.7.1
+sse-starlette==5.0.0
 starlette==1.11.2
 typing-inspection==0.4.5
 typing_extensions==4.16.0
