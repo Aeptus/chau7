@@ -184,14 +184,14 @@ jobs:
 
       - name: Save verified Linux image
         if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.image.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/chau7-linux.tar
           key: ${{ steps.image.outputs.cache-primary-key }}
 
       - name: Save verified Linux compiler cache
         if: runner.os == 'Linux' && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.compiler.outputs.cache-hit != 'true'
-        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/chau7-sccache
           key: ${{ steps.compiler.outputs.cache-primary-key }}
